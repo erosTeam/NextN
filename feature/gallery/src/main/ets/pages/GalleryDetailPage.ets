@@ -18,7 +18,6 @@ import {
   DownloadQueueState,
   FavoriteMutationState,
   HistoryRepository,
-  InlineRetryNotice,
   LocalUserTagEditorSheet,
   LayoutSafeAreaBridge,
   LayoutSafeAreaState,
@@ -1428,7 +1427,21 @@ export struct GalleryDetailPage {
       if (!this.isCurrentRequest(generation)) {
         return
       }
-      this.errorMessage = AppStrings.get('gallery_error_load')
+      const message: string = AppStrings.get('gallery_error_load')
+      if (this.detail.id === 0) {
+        this.errorMessage = message
+      } else if (forceNetwork || !this.isDetailReadyForCurrentGallery) {
+        if (forceNetwork && this.isLoading) {
+          // The failed refresh already invalidated the old supplemental requests.
+          this.relatedLoaded = true
+          this.commentPeekLoaded = true
+        }
+        // Keep failure feedback out of the content list. The title menu
+        // already retries, and a usable cache makes background failure quiet.
+        try {
+          this.toast(message)
+        } catch (_error) {}
+      }
     } finally {
       if (this.isCurrentRequest(generation)) {
         this.isLoading = false
@@ -1629,7 +1642,7 @@ export struct GalleryDetailPage {
 
   /** The full Comments route is useful even while its optional peek is empty. */
   private shouldShowCommentPreview(): boolean {
-    return this.detail.id === this.galleryId
+    return this.detail.id === this.galleryId && (this.isLoading || this.isDetailReadyForCurrentGallery)
   }
 
   private shouldShowRelatedGalleries(): boolean {
@@ -1640,7 +1653,8 @@ export struct GalleryDetailPage {
 
   /** Reserve the related rail while its optional request is still pending. */
   private shouldShowRelatedGalleriesLoading(): boolean {
-    return this.detail.id === this.galleryId && !this.relatedLoaded
+    return this.detail.id === this.galleryId && !this.relatedLoaded &&
+      (this.isLoading || this.isDetailReadyForCurrentGallery)
   }
 
   private galleryPageCountText(): string {
@@ -2258,7 +2272,7 @@ export struct GalleryDetailPage {
               if (this.galleryFavoriteCountText().length > 0) {
                 this.GalleryMetaItem($r('sys.symbol.heart'), this.galleryFavoriteCountText())
               }
-              if (!this.isDetailReadyForCurrentGallery) {
+              if (this.isLoading && !this.isDetailReadyForCurrentGallery) {
                 this.GalleryMetaLoadingRow()
               }
               if (this.galleryUploadDateText().length > 0) {
@@ -3264,6 +3278,8 @@ export struct GalleryDetailPage {
   private shouldShowCompactPreviewLoading(): boolean {
     return !this.usesWideDetailWorkspace() &&
       this.detail.id === this.galleryId &&
+      this.isLoading &&
+      !this.isDetailReadyForCurrentGallery &&
       this.detail.pages.length === 0
   }
 
@@ -3403,18 +3419,6 @@ export struct GalleryDetailPage {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
       .padding({ bottom: ThemeTokens.SPACE_MD })
-    }
-  }
-
-  @Builder
-  private DetailRefreshState() {
-    if (this.errorMessage.length > 0) {
-      InlineRetryNotice({
-        message: this.errorMessage,
-        onRetry: (): void => {
-          this.requestDetailRefresh()
-        },
-      })
     }
   }
 
@@ -3578,11 +3582,6 @@ export struct GalleryDetailPage {
     }) {
       ListItem() {
         this.GalleryHero()
-      }
-      if (this.errorMessage.length > 0 && this.detail.id === this.galleryId) {
-        ListItem() {
-          this.DetailRefreshState()
-        }
       }
       ListItem() {
         this.GalleryInformation()

@@ -174,7 +174,12 @@ NhApiClient.parseGalleryPage
 ### 3.3 详情/阅读/下载链路
 
 - 详情：`NhGalleryDetailCacheService` 公共 DTO 快照 + 再验证；显式刷新
-  绕过两层缓存。
+  绕过两层缓存。普通布局与双栏的详情正文禁止插入加载失败提示或重试按钮，
+  避免网络异常挤动内容。已有快照时保留内容，列表快照加载失败或显式刷新失败时
+  用短暂 Toast 反馈，有可用详情缓存时后台再验证失败静默。通过现有标题栏菜单
+  「重新加载」重试；完全没有内容可显示时由整页错误状态提供重试。
+  涉及详情加载的界面验收须覆盖只有列表快照、已有详情缓存和完全无快照三种失败
+  状态，以及重新加载成功后的恢复。
 - 阅读：`ReaderImageCacheService` 私有页字节缓存，`*.part` 原子提升。
 - 下载：`DownloadQueueRepository` / `DownloadQueueService` 持久队列，
   `context.filesDir` 私有文件。
