@@ -8,7 +8,6 @@ import {
   COMMENT_TRANSLATION_PRIORITY_INTERACTIVE,
   CommentTranslationService,
   CommentTranslationSettingsState,
-  InlineRetryNotice,
   LayoutSafeAreaState,
   NhApiClient,
   AccountSessionState,
@@ -468,7 +467,7 @@ export struct GalleryCommentsPage {
     return generation === this.requestGeneration
   }
 
-  private async loadComments(): Promise<void> {
+  private async loadComments(interactiveRefresh: boolean = false): Promise<void> {
     const generation: number = this.requestGeneration + 1
     this.requestGeneration = generation
     if (this.loadedGalleryId !== this.galleryId) {
@@ -492,10 +491,12 @@ export struct GalleryCommentsPage {
       if (!this.isCurrentRequest(generation)) {
         return
       }
-      // Transport, lifecycle and protocol details are diagnostics, never user
-      // copy. The page owns one localized recovery state with an explicit
-      // retry action regardless of the lower-layer failure classification.
-      this.errorMessage = AppStrings.get('comments_error_load')
+      if (this.initialCommentsResolutionPending()) {
+        this.errorMessage = AppStrings.get('comments_error_load')
+      } else if (interactiveRefresh) {
+        // The refresh scaffold owns transient feedback for a settled list.
+        throw new Error(AppStrings.get('comments_error_load'))
+      }
     } finally {
       if (this.isCurrentRequest(generation)) {
         this.isLoading = false
@@ -1044,22 +1045,6 @@ export struct GalleryCommentsPage {
   }
 
   @Builder
-  private RefreshFailureNotice() {
-    Column() {
-      InlineRetryNotice({
-        message: this.errorMessage,
-        onRetry: (): void => {
-          this.loadComments()
-        },
-      })
-    }
-    .width('100%')
-    .padding({
-      bottom: ThemeTokens.SPACE_SM,
-    })
-  }
-
-  @Builder
   private SettledCommentsContent() {
     if (this.initialCommentsResolutionPending()) {
       if (this.errorMessage.length > 0) {
@@ -1087,11 +1072,6 @@ export struct GalleryCommentsPage {
         }
       }
     } else {
-      if (this.errorMessage.length > 0) {
-        ListItem() {
-          this.RefreshFailureNotice()
-        }
-      }
       if (this.comments.length === 0) {
         ListItem() {
           PageEmptyState({
@@ -1148,7 +1128,7 @@ export struct GalleryCommentsPage {
         controller: this.refreshController,
         refreshEnabled: !this.initialCommentsResolutionPending() && !this.isLoading,
         onRefresh: async (): Promise<void> => {
-          await this.loadComments()
+          await this.loadComments(true)
         },
       }) {
         this.SettledCommentsContent()

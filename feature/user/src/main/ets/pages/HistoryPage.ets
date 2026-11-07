@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit'
 import {
+  AppPrompt,
   CollectionFooterState,
   GalleryDetailTransitionCoordinator,
   GalleryDetailTransitionSourceSlot,
@@ -7,7 +8,6 @@ import {
   HistoryRepository,
   HistoryCursor,
   HistoryPageResult,
-  InlineRetryNotice,
   LoadingFooter,
   AppStrings,
   NhReadingHistoryItem,
@@ -196,7 +196,7 @@ export struct HistoryPage {
     }
   }
 
-  @Monitor('items', 'errorMessage')
+  @Monitor('items')
   onHistoryPresentationChanged(): void {
     this.schedulePinnedDaySync()
   }
@@ -312,7 +312,12 @@ export struct HistoryPage {
       if (!this.isCurrentRequest(generation)) {
         return
       }
-      this.errorMessage = AppStrings.get('history_load_failed')
+      const message: string = AppStrings.get('history_load_failed')
+      if (!keepsRows) {
+        this.errorMessage = message
+      } else if (this.isVisible) {
+        AppPrompt.showToast(this.getUIContext(), message)
+      }
       refreshOutcome = 'error'
       this.schedulePinnedDaySync()
     } finally {
@@ -434,7 +439,9 @@ export struct HistoryPage {
       if (!this.isCurrentRequest(generation)) {
         return
       }
-      this.errorMessage = AppStrings.get('history_remove_failed')
+      if (this.isVisible) {
+        AppPrompt.showToast(this.getUIContext(), AppStrings.get('history_remove_failed'))
+      }
     }
   }
 
@@ -462,7 +469,9 @@ export struct HistoryPage {
       if (!this.isCurrentRequest(generation)) {
         return
       }
-      this.errorMessage = AppStrings.get('history_clear_failed')
+      if (this.isVisible) {
+        AppPrompt.showToast(this.getUIContext(), AppStrings.get('history_clear_failed'))
+      }
     }
   }
 
@@ -555,11 +564,6 @@ export struct HistoryPage {
     this.syncPinnedDayHeader()
   }
 
-  /** Index 0 is the scaffold reserve; an inline retry, when present, is index 1. */
-  private historyDayGroupStartIndex(): number {
-    return 1 + (this.errorMessage.length > 0 && this.items.length > 0 ? 1 : 0)
-  }
-
   /**
    * Mirrors only a group header that has actually crossed the HDS bottom
    * surface. `getItemRect` intentionally returns a zero rect for off-screen
@@ -577,7 +581,8 @@ export struct HistoryPage {
       return
     }
     const pinSurfaceYInList: number = pinSurfaceTopY - this.historyListGlobalY
-    const firstGroupIndex: number = this.historyDayGroupStartIndex()
+    // The scaffold's inset occupies index 0; failure feedback never inserts a row.
+    const firstGroupIndex: number = 1
     let activeGroup: HistoryDayGroup | undefined = undefined
     let activeHeaderY: number = -Infinity
     try {
@@ -715,16 +720,6 @@ export struct HistoryPage {
       }
     })
     return unique
-  }
-
-  @Builder
-  private HistoryRefreshFailureNotice() {
-    InlineRetryNotice({
-      message: this.errorMessage,
-      onRetry: (): void => {
-        this.reload(true)
-      },
-    })
   }
 
   @Builder
@@ -867,11 +862,6 @@ export struct HistoryPage {
         PageEmptyState({ message: AppStrings.get('history_empty') })
       }
     } else {
-      if (this.errorMessage.length > 0) {
-        ListItem() {
-          this.HistoryRefreshFailureNotice()
-        }
-      }
       this.HistoryDayGroups()
       ListItem() {
         this.HistoryLoadingFooter()

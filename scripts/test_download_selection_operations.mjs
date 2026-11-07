@@ -14,10 +14,13 @@ const methods = names.map(name => {
 })
 function setup() {
   const service = {}
+  const toasts = []
   const runtime = { DownloadQueueService: service, AppStrings: { get: () => '%1$s/%2$s/%s' }, TouchType: { Down: 0 },
+    AppPrompt: { showToast: (context, message) => context.getPromptAction().showToast({ message }) },
     DownloadBatchResult: class { requestedCount=0; succeededCount=0; failedCount=0; hasPartialSuccess() { return this.succeededCount>0 && this.failedCount>0 } } }
   vm.runInNewContext(ts.transpileModule(`class Page {${methods.join('\n')}};this.Page=Page`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, runtime)
   const page = new runtime.Page()
+  page.errorMessage = ''
   page.titleActions = { selectionMode: true, batchBusy: false }
   page.selectedIds = new Set()
   page.tasks = [{galleryId:1,status:'paused'}, {galleryId:2,status:'queued'}, {galleryId:3,status:'complete'}]
@@ -26,12 +29,12 @@ function setup() {
   page.visibleResumableIds = () => page.tasks.filter(t=>t.status==='paused').map(t=>t.galleryId)
   page.context = () => ({})
   page.rebuildTaskProjection = () => page.publishSelection()
-  page.getUIContext = () => ({ getPromptAction: () => ({ showToast() {} }) })
+  page.getUIContext = () => ({ getPromptAction: () => ({ showToast: ({ message }) => toasts.push(message) }) })
   page.reportVisibleEligibility = () => {}
   page.batchOutcomeMessage = () => 'batch failed'
   service.snapshot = () => page.tasks
   service.cancelSelectedStarts = () => {}
-  return {page,service}
+  return {page,service,toasts}
 }
 test('selection tracks IDs across regrouping and prunes hidden tasks', () => {
   const {page} = setup()
@@ -75,12 +78,13 @@ test('delete waits sequentially, keeps failed IDs selected and preserves other t
   assert(!page.titleActions.batchBusy)
 })
 test('batch action sends eligible selected IDs only and releases busy state on restore failure', async () => {
-  const {page,service} = setup()
+  const {page,service,toasts} = setup()
   page.selectedIds=new Set([1,3])
   let called
   service.resumeVisible=async (_ctx,ids)=>{called=Array.from(ids);throw Error('restore failure')}
   await page.applyVisibleBatch(false,true)
   assert.deepEqual(called,[1])
   assert(!page.titleActions.batchBusy)
-  assert.equal(page.errorMessage,'batch failed')
+  assert.deepEqual(toasts,['batch failed'])
+  assert.equal(page.errorMessage,'')
 })

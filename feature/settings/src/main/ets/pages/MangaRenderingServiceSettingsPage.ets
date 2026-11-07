@@ -15,6 +15,7 @@ import {
   NextNGroupedListSection,
   NextNListRow,
   PageEmptyState,
+  PageErrorState,
   SecondaryListScaffold,
   SettingsTextField,
   ThemeTokens,
@@ -40,7 +41,7 @@ export struct MangaRenderingServiceSettingsPage {
   @Local credentialDirty: boolean = false
   @Local configurationDirty: boolean = false
   @Local connectionState: string = CONNECTION_IDLE
-  @Local errorMessage: string = ''
+  @Local loadError: string = ''
   @Local detectionProfile: string = MANGA_RENDERING_DETECTION_HIGH_RECALL
   @Local inpaintingProfile: string = MANGA_RENDERING_INPAINTING_QUALITY
   @Param scroller: Scroller = new Scroller()
@@ -61,7 +62,7 @@ export struct MangaRenderingServiceSettingsPage {
 
   private async load(): Promise<void> {
     this.loaded = false
-    this.errorMessage = ''
+    this.loadError = ''
     try {
       const snapshot: MangaRenderingServiceSettingsSnapshot =
         await MangaRenderingServiceSettings.load(this.context())
@@ -75,7 +76,7 @@ export struct MangaRenderingServiceSettingsPage {
       this.inpaintingProfile = snapshot.inpaintingProfile
       this.connectionState = CONNECTION_IDLE
     } catch (_error) {
-      this.errorMessage = AppStrings.get('settings_manga_rendering_service_load_failed')
+      this.loadError = AppStrings.get('settings_manga_rendering_service_load_failed')
     } finally {
       this.loaded = true
     }
@@ -84,7 +85,6 @@ export struct MangaRenderingServiceSettingsPage {
   private markConfigurationChanged(): void {
     this.configurationDirty = true
     this.connectionState = CONNECTION_IDLE
-    this.errorMessage = ''
   }
 
   private draftCredential(): MangaRenderingServiceCredential {
@@ -146,7 +146,6 @@ export struct MangaRenderingServiceSettingsPage {
     }
     this.saving = true
     this.connectionState = CONNECTION_RUNNING
-    this.errorMessage = ''
     try {
       const credential: MangaRenderingServiceCredential = await this.persistCheckedCandidate()
       await MangaRenderingServiceConnection.check(this.baseUrlDraft, credential)
@@ -154,7 +153,6 @@ export struct MangaRenderingServiceSettingsPage {
       this.connectionState = CONNECTION_OK
     } catch (_error) {
       this.connectionState = CONNECTION_FAILED
-      this.errorMessage = AppStrings.get('settings_manga_rendering_service_check_failed')
     } finally {
       this.saving = false
     }
@@ -349,6 +347,11 @@ export struct MangaRenderingServiceSettingsPage {
     Column() {
       if (!this.loaded) {
         PageEmptyState({ message: AppStrings.get('common_loading') })
+      } else if (this.loadError.length > 0) {
+        PageErrorState({
+          message: this.loadError,
+          onRetry: (): void => { this.load() },
+        })
       } else {
         SecondaryListScaffold({
           scroller: this.scroller,
@@ -367,15 +370,6 @@ export struct MangaRenderingServiceSettingsPage {
               .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
               .fontColor(ThemeTokens.TEXT_SECONDARY)
               .padding({ left: ThemeTokens.SPACE_MD, right: ThemeTokens.SPACE_MD })
-          }
-          if (this.errorMessage.length > 0) {
-            ListItem() {
-              Text(this.errorMessage)
-                .width('100%')
-                .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-                .fontColor(Color.Red)
-                .padding({ left: ThemeTokens.SPACE_MD, right: ThemeTokens.SPACE_MD })
-            }
           }
         }
       }

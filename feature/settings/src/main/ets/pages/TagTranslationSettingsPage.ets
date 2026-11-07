@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit'
 import { SymbolGlyphModifier } from '@kit.ArkUI'
 import {
+  AppPrompt,
   AppStrings,
   NextNGroupedListSection,
   NextNListRow,
@@ -47,12 +48,17 @@ export struct TagTranslationSettingsPage {
   @Local tagDictionaryStatusKnown: boolean = false
   @Local isUpdatingTagDictionary: boolean = false
   @Local isDeletingTagDictionary: boolean = false
-  @Local tagDictionaryError: string = ''
   @Local tagSettings: TagTranslationSettingsState = connectTagTranslationSettings()
   @Param scroller: Scroller = new Scroller()
+  private isVisible: boolean = false
 
   aboutToAppear(): void {
+    this.isVisible = true
     this.loadTagDictionaryStatus()
+  }
+
+  aboutToDisappear(): void {
+    this.isVisible = false
   }
 
   private context(): common.UIAbilityContext {
@@ -78,7 +84,9 @@ export struct TagTranslationSettingsPage {
     try {
       this.applyTagDictionaryStatus(await TagTranslationRepository.status(this.context()))
     } catch (_error) {
-      this.tagDictionaryError = AppStrings.get('settings_tag_translation_status_unavailable')
+      if (this.isVisible) {
+        AppPrompt.showToast(this.getUIContext(), AppStrings.get('settings_tag_translation_status_unavailable'))
+      }
     }
   }
 
@@ -87,13 +95,22 @@ export struct TagTranslationSettingsPage {
       return
     }
     this.isUpdatingTagDictionary = true
-    this.tagDictionaryError = ''
     try {
       const count: number = await TagTranslationSettings.updateNow(this.context())
       this.tagDictionaryRowCount = count
       this.tagDictionaryStatusKnown = true
     } catch (error) {
-      this.tagDictionaryError = this.tagDictionaryErrorMessage(error as Error)
+      if (this.isVisible) {
+        const message: string = this.tagDictionaryErrorMessage(error as Error)
+        try {
+          this.getUIContext().showAlertDialog({
+            message: message,
+            confirm: { value: AppStrings.get('common_ok'), action: (): void => {} },
+          })
+        } catch (_error) {
+          AppPrompt.showToast(this.getUIContext(), message)
+        }
+      }
     } finally {
       this.isUpdatingTagDictionary = false
     }
@@ -125,12 +142,13 @@ export struct TagTranslationSettingsPage {
       return
     }
     this.isDeletingTagDictionary = true
-    this.tagDictionaryError = ''
     try {
       await TagTranslationRepository.clear(this.context())
       await this.loadTagDictionaryStatus()
     } catch (_error) {
-      this.tagDictionaryError = AppStrings.get('settings_tag_translation_error_update')
+      if (this.isVisible) {
+        AppPrompt.showToast(this.getUIContext(), AppStrings.get('settings_tag_translation_error_update'))
+      }
     } finally {
       this.isDeletingTagDictionary = false
     }
@@ -440,20 +458,6 @@ export struct TagTranslationSettingsPage {
                 this.introImageLevelText(),
               ]),
             })
-          }
-        }
-        if (this.tagDictionaryError.length > 0) {
-          ListItem() {
-            Text(this.tagDictionaryError)
-              .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-              .fontColor(ThemeTokens.TEXT_SECONDARY)
-              .maxLines(3)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-              .padding({
-                left: ThemeTokens.SPACE_MD,
-                right: ThemeTokens.SPACE_MD,
-              })
           }
         }
       }

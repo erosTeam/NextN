@@ -681,7 +681,6 @@ export {
 export { NextNModalScaffold } from './components/NextNModalScaffold'
 export { LocalUserTagEditorSheet } from './components/LocalUserTagEditorSheet'
 export { AppColorPicker } from './components/AppColorPicker'
-export { InlineRetryNotice } from './components/InlineRetryNotice'
 export { LoadingFooter } from './components/LoadingFooter'
 export { GalleryListItem, galleryListItemReuseId } from './components/GalleryListItem'
 export { GalleryMediumCard } from './components/GalleryMediumCard'

@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit'
 import {
   AppColorPicker,
+  AppPrompt,
   AppStrings,
   LocalUserTagEditorSheet,
   NextNGroupedListSection,
@@ -16,6 +17,7 @@ import {
   NhTagSuggestionDisplay,
   NhTagSuggestionService,
   PageEmptyState,
+  PageErrorState,
   SecondaryListScaffold,
   TagTranslationRepository,
   ThemeTokens,
@@ -35,6 +37,7 @@ const LOCAL_TAG_DEFAULT_COLOR: string = '#3377FF'
 export struct LocalUserTagsPage {
   @Local localUserTags: NhLocalUserTagState = connectLocalUserTags()
   @Local isRestoring: boolean = true
+  @Local loadError: string = ''
   @Local errorMessage: string = ''
   @Local pageSheetShown: boolean = false
   @Local anchoredSheetShown: boolean = false
@@ -96,13 +99,13 @@ export struct LocalUserTagsPage {
 
   private async restore(): Promise<void> {
     this.isRestoring = true
-    this.errorMessage = ''
+    this.loadError = ''
     try {
       await NhLocalUserTagService.restore(this.context())
       this.refreshDisplayedTags()
       await this.refreshTranslationLabels()
     } catch (_error) {
-      this.errorMessage = AppStrings.get('local_user_tags_unavailable')
+      this.loadError = AppStrings.get('local_user_tags_unavailable')
     } finally {
       this.isRestoring = false
     }
@@ -425,9 +428,9 @@ export struct LocalUserTagsPage {
       }
       this.saving = false
     } catch (_error) {
-      this.errorMessage = pendingDeleteId > 0
-        ? AppStrings.get('local_user_tag_delete_failed')
-        : AppStrings.get('local_user_tag_save_failed')
+      AppPrompt.showToast(this.getUIContext(), AppStrings.get(pendingDeleteId > 0
+        ? 'local_user_tag_delete_failed'
+        : 'local_user_tag_save_failed'))
       this.saving = false
     }
   }
@@ -718,6 +721,11 @@ export struct LocalUserTagsPage {
     Column() {
       if (this.isRestoring && !this.localUserTags.isRestored) {
         PageEmptyState({ message: AppStrings.get('local_user_tags_loading') })
+      } else if (this.loadError.length > 0 && !this.localUserTags.isRestored) {
+        PageErrorState({
+          message: this.loadError,
+          onRetry: (): void => { this.restore() },
+        })
       } else {
         SecondaryListScaffold({
           scroller: this.scroller,
@@ -729,15 +737,6 @@ export struct LocalUserTagsPage {
           if (this.configuredTags().length === 0) {
             ListItem() {
               PageEmptyState({ message: AppStrings.get('local_user_tags_empty') })
-            }
-          }
-          if (this.errorMessage.length > 0 && !this.pageSheetShown && !this.anchoredSheetShown) {
-            ListItem() {
-              Text(this.errorMessage)
-                .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-                .fontColor(Color.Red)
-                .padding({ left: ThemeTokens.SPACE_MD, right: ThemeTokens.SPACE_MD })
-                .width('100%')
             }
           }
         }

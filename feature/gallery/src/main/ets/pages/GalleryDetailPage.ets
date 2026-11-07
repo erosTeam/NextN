@@ -269,7 +269,7 @@ export struct GalleryDetailPage {
   @Local tagEditorSheetShown: boolean = false
   @Local tagHiddenMutationInFlight: boolean = false
   @Local tagInfoLoading: boolean = false
-  @Local tagInfoError: string = ''
+  @Local tagInfoFailed: boolean = false
   @Local tagInfoName: string = ''
   @Local tagInfoIntro: string = ''
   @Local tagInfoLinks: string = ''
@@ -1739,7 +1739,6 @@ export struct GalleryDetailPage {
     this.tagInfoIntro = ''
     this.tagInfoLinks = ''
     this.tagInfoImages = []
-    this.tagInfoError = ''
     const epoch: number = this.tagInfoEpoch + 1
     this.tagInfoEpoch = epoch
     this.triggerTagLongPressHaptic()
@@ -1749,7 +1748,7 @@ export struct GalleryDetailPage {
 
   private async loadTagInfo(epoch: number): Promise<void> {
     this.tagInfoLoading = true
-    this.tagInfoError = ''
+    this.tagInfoFailed = false
     try {
       const info: NhTagTranslationInfo | null = await TagTranslationInfoService.lookupTagInfo(
         this.getUIContext().getHostContext() as common.UIAbilityContext,
@@ -1766,9 +1765,9 @@ export struct GalleryDetailPage {
         this.tagInfoLinks = info.links
         this.tagInfoImages = info.images
       }
-    } catch (error) {
+    } catch (_error) {
       if (epoch === this.tagInfoEpoch) {
-        this.tagInfoError = (error as Error).message
+        this.tagInfoFailed = true
       }
     } finally {
       if (epoch === this.tagInfoEpoch) {
@@ -3119,12 +3118,15 @@ export struct GalleryDetailPage {
           .fontColor(ThemeTokens.TEXT_SECONDARY)
           .width('100%')
       }
-    } else if (this.tagInfoError.length > 0) {
+    } else if (this.tagInfoFailed) {
       ListItem() {
-        Text(this.tagInfoError)
-          .fontSize(ThemeTokens.FONT_SIZE_BODY)
-          .fontColor(Color.Red)
-          .width('100%')
+        PageErrorState({
+          message: AppStrings.get('common_load_failed'),
+          onRetry: (): void => {
+            this.tagInfoEpoch += 1
+            this.loadTagInfo(this.tagInfoEpoch)
+          },
+        })
       }
     } else {
       this.TagInfoMarkdownText(AppStrings.get('gallery_tag_info_intro'), this.tagInfoIntro)

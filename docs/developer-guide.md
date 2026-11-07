@@ -128,8 +128,12 @@ entry（shell：HdsNavigation / HdsTabs / NavPathStack / 全部路由）
 | `SecondaryListScaffold` / `SecondaryGridScaffold` / `SecondaryWaterFlowScaffold` | 推入式目的地列表骨架 |
 | `RetainedSubtabHost` / `SubTabBar` | 保留式子标签宿主（当前仅 Home 的 最新/热门） |
 | `PageLoadingState` / `PageErrorState` / `PageEmptyState` | 三态页面 |
-| `LoadingFooter` / `InlineRetryNotice` | 分页 footer / 行内重试 |
+| `LoadingFooter` | 固定的分页状态与重试位置 |
 | `NhArkWebSessionTransportHost` | 不可见的同源 ArkWeb 宿主，承载鉴权 v2 读取；调用方不能传任意 origin/UA/Cookie |
+
+刷新或操作失败时保持已显示内容、列表高度与索引，禁止在正文临时插入错误文字或重试按钮。
+整页或原有独立状态区无法加载时沿用错误态，通用页面用 `PageErrorState`。已有内容时用短提示，需完整阅读的
+操作结果用对话框。分页失败留在原页尾，字段校验留在对应表单内。
 
 ## 3. 状态与数据链路（唯一所有者）
 
@@ -174,10 +178,8 @@ NhApiClient.parseGalleryPage
 ### 3.3 详情/阅读/下载链路
 
 - 详情：`NhGalleryDetailCacheService` 公共 DTO 快照 + 再验证；显式刷新
-  绕过两层缓存。普通布局与双栏的详情正文禁止插入加载失败提示或重试按钮，
-  避免网络异常挤动内容。已有快照时保留内容，列表快照加载失败或显式刷新失败时
-  用短暂 Toast 反馈，有可用详情缓存时后台再验证失败静默。通过现有标题栏菜单
-  「重新加载」重试；完全没有内容可显示时由整页错误状态提供重试。
+  绕过两层缓存。普通布局与双栏遵循 [页面骨架与刷新](#23-页面骨架与刷新)。
+  有可用详情缓存时后台再验证失败静默，通过现有标题栏菜单「重新加载」重试。
   涉及详情加载的界面验收须覆盖只有列表快照、已有详情缓存和完全无快照三种失败
   状态，以及重新加载成功后的恢复。
 - 阅读：`ReaderImageCacheService` 私有页字节缓存，`*.part` 原子提升。

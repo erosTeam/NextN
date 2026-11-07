@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit'
 import { SymbolGlyphModifier } from '@kit.ArkUI'
 import {
+  AppPrompt,
   DownloadQueueAction,
   DownloadQueueActionBridge,
   DownloadQueueActionState,
@@ -203,7 +204,7 @@ export struct DownloadQueuePage {
     this.queueBootstrapGeneration = generation
     this.queueBootstrapAttempted = true
     this.queueBootstrapInFlight = true
-    this.isLoading = this.tasks.length === 0
+    this.isLoading = true
     this.errorMessage = ''
     task.then(
       (): void => {
@@ -411,7 +412,7 @@ export struct DownloadQueuePage {
     this.queueBootstrapGeneration = generation
     this.queueBootstrapAttempted = true
     this.queueBootstrapInFlight = true
-    this.isLoading = this.tasks.length === 0
+    this.isLoading = true
     this.errorMessage = ''
     try {
       await DownloadQueueService.restore(this.context())
@@ -435,21 +436,6 @@ export struct DownloadQueuePage {
     }
   }
 
-  /**
-   * A visible error can also come from a local task action, not just durable
-   * queue bootstrap. Keep its retry as a projection/error-dismissal when the
-   * queue is already resolved; only an unresolved bootstrap may read storage.
-   */
-  private retryQueuePresentation(): void {
-    if (!this.queueBootstrapResolved) {
-      this.bootstrapQueue()
-      return
-    }
-    this.errorMessage = ''
-    this.reconcileQueueProjection()
-    this.schedulePinnedGroupSync()
-  }
-
   private openTaskIfComplete(task: NhDownloadTask): void {
     if (!task.isComplete()) {
       return
@@ -466,7 +452,6 @@ export struct DownloadQueuePage {
       this.openTaskIfComplete(task)
       return
     }
-    this.errorMessage = ''
     try {
       if (task.status === NhDownloadTaskStatus.DOWNLOADING || task.status === NhDownloadTaskStatus.QUEUED) {
         await DownloadQueueService.pause(this.context(), task.galleryId)
@@ -476,7 +461,7 @@ export struct DownloadQueuePage {
       this.tasks = DownloadQueueService.snapshot()
       this.rebuildTaskProjection()
     } catch (_error) {
-      this.errorMessage = this.queueErrorMessage(DownloadQueueUiErrorCode.UPDATE_FAILED)
+      AppPrompt.showToast(this.getUIContext(), this.queueErrorMessage(DownloadQueueUiErrorCode.UPDATE_FAILED))
     }
   }
 
@@ -490,11 +475,10 @@ export struct DownloadQueuePage {
       return
     }
     this.exportingGalleryId = task.galleryId
-    this.errorMessage = ''
     try {
       const shared: boolean = await NhDownloadCbzExportService.exportAndShare(this.context(), task)
       if (!shared) {
-        this.errorMessage = this.queueErrorMessage(DownloadQueueUiErrorCode.EXPORT_FAILED)
+        AppPrompt.showToast(this.getUIContext(), this.queueErrorMessage(DownloadQueueUiErrorCode.EXPORT_FAILED))
       }
     } finally {
       this.exportingGalleryId = 0
@@ -524,9 +508,8 @@ export struct DownloadQueuePage {
       await DownloadQueueService.remove(this.context(), task.galleryId)
       this.tasks = DownloadQueueService.snapshot()
       this.rebuildTaskProjection()
-      this.errorMessage = ''
     } catch (_error) {
-      this.errorMessage = this.queueErrorMessage(DownloadQueueUiErrorCode.REMOVE_FAILED)
+      AppPrompt.showToast(this.getUIContext(), this.queueErrorMessage(DownloadQueueUiErrorCode.REMOVE_FAILED))
     }
   }
 
@@ -602,7 +585,6 @@ export struct DownloadQueuePage {
       this.reportVisibleEligibility()
       return
     }
-    this.errorMessage = ''
     this.titleActions.batchBusy = true
     let result: DownloadBatchResult = new DownloadBatchResult()
     try {
@@ -628,18 +610,7 @@ export struct DownloadQueuePage {
       }
       return
     }
-    const message: string = this.batchOutcomeMessage(result)
-    if (result.hasPartialSuccess()) {
-      try {
-        this.getUIContext().getPromptAction().showToast({ message: message })
-      } catch (_error) {
-        // Keep the same localized aggregate result visible if the transient
-        // system toast surface is unavailable.
-        this.errorMessage = message
-      }
-    } else {
-      this.errorMessage = message
-    }
+    AppPrompt.showToast(this.getUIContext(), this.batchOutcomeMessage(result))
   }
 
   private batchOutcomeMessage(result: DownloadBatchResult): string {
@@ -1191,16 +1162,6 @@ export struct DownloadQueuePage {
           }
         }, (group: number): string => group.toString())
       }
-      if (this.errorMessage.length > 0) {
-        ListItem() {
-          PageErrorState({
-            message: this.errorMessage,
-            onRetry: (): void => {
-              this.retryQueuePresentation()
-            },
-          })
-        }
-      }
     }
   }
 
@@ -1249,13 +1210,13 @@ export struct DownloadQueuePage {
   build() {
     Stack({ alignContent: Alignment.TopEnd }) {
       Column() {
-        if (this.isLoading && this.tasks.length === 0) {
+        if (this.isLoading) {
           PageLoadingState({ text: AppStrings.get('download_loading') })
-        } else if (this.errorMessage.length > 0 && this.tasks.length === 0) {
+        } else if (this.errorMessage.length > 0) {
           PageErrorState({
             message: this.errorMessage,
             onRetry: (): void => {
-              this.retryQueuePresentation()
+              this.bootstrapQueue()
             },
           })
         } else if (this.tasks.length === 0) {

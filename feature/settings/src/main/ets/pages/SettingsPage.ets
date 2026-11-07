@@ -209,7 +209,6 @@ export struct SettingsPage {
   @Local readerCacheLimitMb: number = 1024
   @Local isLoadingPrivateCache: boolean = false
   @Local isClearingPrivateCache: boolean = false
-  @Local privateCacheError: string = ''
   // Backup/restore state (ported from NextE CacheSettingsPage).
   @Local includeSecrets: boolean = false
   @Local exportPwd: string = ''
@@ -289,13 +288,9 @@ export struct SettingsPage {
   @Local readerBackendSelection: NextNReaderBackendSelectionState = connectNextNReaderBackendSelection()
   @Local readerBackendRehearsalAvailable: boolean = false
   @Local readerEnhancementModels: ReaderEnhancementModelsState = connectReaderEnhancementModels()
-  @Local readerModeError: string = ''
   @Local readerEnhancementInstalledModels: NhReaderSuperResolutionModel[] = []
   @Local readerEnhancementModelsShown: boolean = false
   @Local readerSheetPanelWidth: number = 0
-  @Local browsePresentationError: string = ''
-  @Local browsePreferencesError: string = ''
-  @Local searchPreferencesError: string = ''
   @Local downloadSettings: DownloadSettingsState = connectDownloadSettings()
   @Local diagnostics: DiagnosticsState = connectDiagnostics()
   @Local backGuard: BackGuardState = connectBackGuard()
@@ -326,7 +321,6 @@ export struct SettingsPage {
   @Local layoutSafeArea: LayoutSafeAreaState = connectLayoutSafeArea()
   @Local settingsNavigation: SettingsNavigationState = connectSettingsNavigation()
   @Local isAccountSignedIn: boolean = false
-  @Local downloadSettingsError: string = ''
   @Local isSavingDownloadSettings: boolean = false
   @Local isRestoringDownloadTasks: boolean = false
   @Local themeColorPickerShown: boolean = false
@@ -436,7 +430,6 @@ export struct SettingsPage {
    * fetches, mutates, or reinterprets a gallery response.
    */
   private async loadLayoutSettings(): Promise<void> {
-    this.browsePresentationError = ''
     try {
       await Promise.all([
         ThemeSettings.restore(this.context()),
@@ -455,19 +448,18 @@ export struct SettingsPage {
         TabletLayoutSettings.restore(this.context()),
       ])
     } catch (_error) {
-      this.browsePresentationError = AppStrings.get('settings_browse_presentation_unavailable')
+      this.toast(AppStrings.get('settings_browse_presentation_unavailable'))
     }
   }
 
   /** Browse and Search retain one store but have separate Settings owners. */
   private async loadCatalogPreferences(): Promise<void> {
-    this.browsePreferencesError = ''
-    this.searchPreferencesError = ''
     try {
       await CatalogPreferencesService.restore(this.context())
     } catch (_error) {
-      this.browsePreferencesError = AppStrings.get('settings_browse_preferences_unavailable')
-      this.searchPreferencesError = AppStrings.get('settings_search_preferences_unavailable')
+      this.toast(AppStrings.get(this.surface === SettingsSurface.BROWSE
+        ? 'settings_browse_preferences_unavailable'
+        : 'settings_search_preferences_unavailable'))
     }
   }
 
@@ -610,11 +602,10 @@ export struct SettingsPage {
   }
 
   private async saveBrowsePresentation(mode: NhBrowsePresentation): Promise<void> {
-    this.browsePresentationError = ''
     try {
       await BrowsePresentationService.setMode(this.context(), mode)
     } catch (_error) {
-      this.browsePresentationError = AppStrings.get('settings_browse_presentation_save_failed')
+      this.toast(AppStrings.get('settings_browse_presentation_save_failed'))
     }
   }
 
@@ -637,16 +628,14 @@ export struct SettingsPage {
   }
 
   private setShowGalleryTags(value: boolean): void {
-    this.browsePresentationError = ''
     BrowsePresentationService.setShowGalleryTags(this.context(), value).catch((): void => {
-      this.browsePresentationError = AppStrings.get('settings_browse_presentation_save_failed')
+      this.toast(AppStrings.get('settings_browse_presentation_save_failed'))
     })
   }
 
   private setListCardFixedHeight(value: boolean): void {
-    this.browsePresentationError = ''
     BrowsePresentationService.setListCardFixedHeight(this.context(), value).catch((): void => {
-      this.browsePresentationError = AppStrings.get('settings_browse_presentation_save_failed')
+      this.toast(AppStrings.get('settings_browse_presentation_save_failed'))
     })
   }
 
@@ -659,30 +648,26 @@ export struct SettingsPage {
   }
 
   private setCatalogBrowseLanguage(language: NhSearchLanguage): void {
-    this.browsePreferencesError = ''
     CatalogPreferencesService.setBrowseLanguage(this.context(), language).catch((): void => {
-      this.browsePreferencesError = AppStrings.get('settings_browse_preferences_save_failed')
+      this.toast(AppStrings.get('settings_browse_preferences_save_failed'))
     })
   }
 
   private setCatalogBrowseSort(sort: NhSearchSort): void {
-    this.browsePreferencesError = ''
     CatalogPreferencesService.setBrowseSort(this.context(), sort).catch((): void => {
-      this.browsePreferencesError = AppStrings.get('settings_browse_preferences_save_failed')
+      this.toast(AppStrings.get('settings_browse_preferences_save_failed'))
     })
   }
 
   private setCatalogSearchLanguage(language: NhSearchLanguage): void {
-    this.searchPreferencesError = ''
     CatalogPreferencesService.setSearchLanguage(this.context(), language).catch((): void => {
-      this.searchPreferencesError = AppStrings.get('settings_search_preferences_save_failed')
+      this.toast(AppStrings.get('settings_search_preferences_save_failed'))
     })
   }
 
   private setCatalogSearchSort(sort: NhSearchSort): void {
-    this.searchPreferencesError = ''
     CatalogPreferencesService.setSearchSort(this.context(), sort).catch((): void => {
-      this.searchPreferencesError = AppStrings.get('settings_search_preferences_save_failed')
+      this.toast(AppStrings.get('settings_search_preferences_save_failed'))
     })
   }
 
@@ -699,12 +684,11 @@ export struct SettingsPage {
   }
 
   private async loadReaderPresentation(): Promise<void> {
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.restore(this.context())
       await this.refreshReaderEnhancementModels()
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_layout_unavailable')
+      this.toast(AppStrings.get('settings_reader_layout_unavailable'))
     }
   }
 
@@ -790,11 +774,10 @@ export struct SettingsPage {
       (enabled && !this.selectedReaderEnhancementModelInstalled())) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setSuperResolutionEnabled(this.context(), enabled)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_enhancement_save_failed')
+      this.toast(AppStrings.get('settings_reader_enhancement_save_failed'))
     }
   }
 
@@ -803,11 +786,10 @@ export struct SettingsPage {
       this.readerPresentation.superResolutionModel === model) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setSuperResolutionModel(this.context(), model)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_enhancement_save_failed')
+      this.toast(AppStrings.get('settings_reader_enhancement_save_failed'))
     }
   }
 
@@ -817,11 +799,10 @@ export struct SettingsPage {
       this.readerPresentation.superResolutionMaxHeight === height) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setSuperResolutionMaxHeight(this.context(), height)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_enhancement_save_failed')
+      this.toast(AppStrings.get('settings_reader_enhancement_save_failed'))
     }
   }
 
@@ -1054,7 +1035,6 @@ export struct SettingsPage {
       return
     }
     this.isLoadingPrivateCache = true
-    this.privateCacheError = ''
     try {
       this.pageCacheStat = await NhPageCacheService.stat(this.context())
       this.imageCacheStat = ImagePipelineService.stat(this.context())
@@ -1062,18 +1042,17 @@ export struct SettingsPage {
       this.commentTranslationCacheStatus = await CommentTranslationService.stat(this.context())
       this.comicTranslationCacheStatus = await ComicTranslationRuntimeService.statGeneratedCache(this.context())
     } catch (_error) {
-      this.privateCacheError = AppStrings.get('settings_private_cache_status_unavailable')
+      this.toast(AppStrings.get('settings_private_cache_status_unavailable'))
     } finally {
       this.isLoadingPrivateCache = false
     }
   }
 
   private async loadDownloadSettings(): Promise<void> {
-    this.downloadSettingsError = ''
     try {
       await DownloadSettingsService.restore(this.context())
     } catch (_error) {
-      this.downloadSettingsError = AppStrings.get('settings_download_settings_unavailable')
+      this.toast(AppStrings.get('settings_download_settings_unavailable'))
     }
   }
 
@@ -1082,12 +1061,11 @@ export struct SettingsPage {
       return
     }
     this.isSavingDownloadSettings = true
-    this.downloadSettingsError = ''
     try {
       await DownloadSettingsService.setMaxConcurrentGalleries(this.context(), value)
       await DownloadQueueService.applySettings(this.context())
     } catch (_error) {
-      this.downloadSettingsError = AppStrings.get('settings_download_gallery_concurrency_save_failed')
+      this.toast(AppStrings.get('settings_download_gallery_concurrency_save_failed'))
     } finally {
       this.isSavingDownloadSettings = false
     }
@@ -1098,12 +1076,11 @@ export struct SettingsPage {
       return
     }
     this.isSavingDownloadSettings = true
-    this.downloadSettingsError = ''
     try {
       await DownloadSettingsService.setMaxConcurrentPages(this.context(), value)
       await DownloadQueueService.applySettings(this.context())
     } catch (_error) {
-      this.downloadSettingsError = AppStrings.get('settings_download_page_concurrency_save_failed')
+      this.toast(AppStrings.get('settings_download_page_concurrency_save_failed'))
     } finally {
       this.isSavingDownloadSettings = false
     }
@@ -1114,12 +1091,11 @@ export struct SettingsPage {
       return
     }
     this.isSavingDownloadSettings = true
-    this.downloadSettingsError = ''
     try {
       await DownloadSettingsService.setRetryCount(this.context(), value)
       await DownloadQueueService.applySettings(this.context())
     } catch (_error) {
-      this.downloadSettingsError = AppStrings.get('settings_download_retry_count_save_failed')
+      this.toast(AppStrings.get('settings_download_retry_count_save_failed'))
     } finally {
       this.isSavingDownloadSettings = false
     }
@@ -1130,14 +1106,13 @@ export struct SettingsPage {
       return
     }
     this.isSavingDownloadSettings = true
-    this.downloadSettingsError = ''
     try {
       await DownloadSettingsService.setNotifyOnComplete(this.context(), enabled)
       if (enabled) {
         await DownloadNotificationService.requestEnable(this.context())
       }
     } catch (_error) {
-      this.downloadSettingsError = AppStrings.get('settings_download_notify_complete_save_failed')
+      this.toast(AppStrings.get('settings_download_notify_complete_save_failed'))
     } finally {
       this.isSavingDownloadSettings = false
     }
@@ -1148,14 +1123,13 @@ export struct SettingsPage {
       return
     }
     this.isSavingDownloadSettings = true
-    this.downloadSettingsError = ''
     try {
       await DownloadSettingsService.setHideFromMediaLibrary(this.context(), enabled)
       if (!DownloadQueueService.reconcileNoMediaMarkerIfReady()) {
         throw new Error('Unable to reconcile the download media marker')
       }
     } catch (_error) {
-      this.downloadSettingsError = AppStrings.get('settings_download_hide_from_media_library_save_failed')
+      this.toast(AppStrings.get('settings_download_hide_from_media_library_save_failed'))
     } finally {
       this.isSavingDownloadSettings = false
     }
@@ -1166,12 +1140,11 @@ export struct SettingsPage {
       return
     }
     this.isSavingDownloadSettings = true
-    this.downloadSettingsError = ''
     try {
       await DownloadSettingsService.setRequestIntervalSeconds(this.context(), seconds)
       await DownloadQueueService.applySettings(this.context())
     } catch (_error) {
-      this.downloadSettingsError = AppStrings.get('settings_download_request_interval_save_failed')
+      this.toast(AppStrings.get('settings_download_request_interval_save_failed'))
     } finally {
       this.isSavingDownloadSettings = false
     }
@@ -1182,12 +1155,11 @@ export struct SettingsPage {
       return
     }
     this.isSavingDownloadSettings = true
-    this.downloadSettingsError = ''
     try {
       await DownloadSettingsService.setAutoRetryFailed(this.context(), enabled)
       await DownloadQueueService.applySettings(this.context())
     } catch (_error) {
-      this.downloadSettingsError = AppStrings.get('settings_download_auto_retry_failed_save_failed')
+      this.toast(AppStrings.get('settings_download_auto_retry_failed_save_failed'))
     } finally {
       this.isSavingDownloadSettings = false
     }
@@ -1198,12 +1170,11 @@ export struct SettingsPage {
       return
     }
     this.isSavingDownloadSettings = true
-    this.downloadSettingsError = ''
     try {
       await DownloadSettingsService.setSpeedLimitKbps(this.context(), kbps)
       await DownloadQueueService.applySettings(this.context())
     } catch (_error) {
-      this.downloadSettingsError = AppStrings.get('settings_download_speed_limit_save_failed')
+      this.toast(AppStrings.get('settings_download_speed_limit_save_failed'))
     } finally {
       this.isSavingDownloadSettings = false
     }
@@ -1219,7 +1190,6 @@ export struct SettingsPage {
       return
     }
     this.isRestoringDownloadTasks = true
-    this.downloadSettingsError = ''
     try {
       const result: DownloadRestoreResult =
         await DownloadQueueService.restoreFromDownloadDirectory(this.context())
@@ -2147,11 +2117,10 @@ export struct SettingsPage {
     if (this.readerPresentation.mode === mode) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setMode(this.context(), mode)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_layout_save_failed')
+      this.toast(AppStrings.get('settings_reader_layout_save_failed'))
     }
   }
 
@@ -2159,20 +2128,18 @@ export struct SettingsPage {
     if (this.readerPresentation.keepScreenOn === enabled) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setKeepScreenOn(this.context(), enabled)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_keep_screen_on_save_failed')
+      this.toast(AppStrings.get('settings_reader_keep_screen_on_save_failed'))
     }
   }
 
   private async saveReaderPreloadPages(pages: number): Promise<void> {
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setPreloadPages(this.context(), pages)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_preload_save_failed')
+      this.toast(AppStrings.get('settings_reader_preload_save_failed'))
     }
   }
 
@@ -2180,11 +2147,10 @@ export struct SettingsPage {
     if (this.readerPresentation.showPageNumber === enabled) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setShowPageNumber(this.context(), enabled)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_show_page_number_save_failed')
+      this.toast(AppStrings.get('settings_reader_show_page_number_save_failed'))
     }
   }
 
@@ -2192,11 +2158,10 @@ export struct SettingsPage {
     if (this.readerPresentation.imageScalingQuality === quality) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setImageScalingQuality(this.context(), quality)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_image_scaling_quality_save_failed')
+      this.toast(AppStrings.get('settings_reader_image_scaling_quality_save_failed'))
     }
   }
 
@@ -2204,11 +2169,10 @@ export struct SettingsPage {
     if (this.readerPresentation.backgroundMode === mode) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setBackgroundMode(this.context(), mode)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_background_save_failed')
+      this.toast(AppStrings.get('settings_reader_background_save_failed'))
     }
   }
 
@@ -2216,20 +2180,18 @@ export struct SettingsPage {
     if (this.readerPresentation.fullscreen === enabled) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setFullscreen(this.context(), enabled)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_fullscreen_save_failed')
+      this.toast(AppStrings.get('settings_reader_fullscreen_save_failed'))
     }
   }
 
   private async saveReaderAutoPageSeconds(seconds: number): Promise<void> {
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setAutoPageSeconds(this.context(), seconds)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_auto_advance_save_failed')
+      this.toast(AppStrings.get('settings_reader_auto_advance_save_failed'))
     }
   }
 
@@ -2237,11 +2199,10 @@ export struct SettingsPage {
     if (this.readerPresentation.volumeKeyTurn === enabled) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setVolumeKeyTurn(this.context(), enabled)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_volume_key_save_failed')
+      this.toast(AppStrings.get('settings_reader_volume_key_save_failed'))
     }
   }
 
@@ -2249,11 +2210,10 @@ export struct SettingsPage {
     if (this.readerPresentation.doublePageEnabled === enabled) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setDoublePageEnabled(this.context(), enabled)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_double_page_save_failed')
+      this.toast(AppStrings.get('settings_reader_double_page_save_failed'))
     }
   }
 
@@ -2264,11 +2224,10 @@ export struct SettingsPage {
     if (this.readerPresentation.spreadLayoutMode === layout) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setSpreadLayout(this.context(), layout)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_spread_layout_save_failed')
+      this.toast(AppStrings.get('settings_reader_spread_layout_save_failed'))
     }
   }
 
@@ -2276,11 +2235,10 @@ export struct SettingsPage {
     if (this.readerPresentation.pageTurnAnimation === enabled) {
       return
     }
-    this.readerModeError = ''
     try {
       await ReaderPresentationService.setPageTurnAnimation(this.context(), enabled)
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_page_turn_animation_save_failed')
+      this.toast(AppStrings.get('settings_reader_page_turn_animation_save_failed'))
     }
   }
 
@@ -2288,7 +2246,6 @@ export struct SettingsPage {
     if (this.readerTapZoneLayout(continuous) === layout) {
       return
     }
-    this.readerModeError = ''
     try {
       if (continuous) {
         await ReaderPresentationService.setTapZoneLayoutContinuous(this.context(), layout)
@@ -2296,7 +2253,7 @@ export struct SettingsPage {
         await ReaderPresentationService.setTapZoneLayoutPaged(this.context(), layout)
       }
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_tap_zone_save_failed')
+      this.toast(AppStrings.get('settings_reader_tap_zone_save_failed'))
     }
   }
 
@@ -2304,7 +2261,6 @@ export struct SettingsPage {
     if (this.readerTapZoneInvert(continuous) === invert) {
       return
     }
-    this.readerModeError = ''
     try {
       if (continuous) {
         await ReaderPresentationService.setTapZoneInvertContinuous(this.context(), invert)
@@ -2312,12 +2268,11 @@ export struct SettingsPage {
         await ReaderPresentationService.setTapZoneInvertPaged(this.context(), invert)
       }
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_tap_zone_save_failed')
+      this.toast(AppStrings.get('settings_reader_tap_zone_save_failed'))
     }
   }
 
   private async saveReaderCropBorders(continuous: boolean, enabled: boolean): Promise<void> {
-    this.readerModeError = ''
     try {
       if (continuous) {
         await ReaderPresentationService.setCropBordersContinuous(this.context(), enabled)
@@ -2325,7 +2280,7 @@ export struct SettingsPage {
         await ReaderPresentationService.setCropBordersPaged(this.context(), enabled)
       }
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_crop_borders_save_failed')
+      this.toast(AppStrings.get('settings_reader_crop_borders_save_failed'))
     }
   }
 
@@ -2333,7 +2288,6 @@ export struct SettingsPage {
     if (this.readerCropStrength(continuous) === strength) {
       return
     }
-    this.readerModeError = ''
     try {
       if (continuous) {
         await ReaderPresentationService.setCropStrengthContinuous(this.context(), strength)
@@ -2341,7 +2295,7 @@ export struct SettingsPage {
         await ReaderPresentationService.setCropStrengthPaged(this.context(), strength)
       }
     } catch (_error) {
-      this.readerModeError = AppStrings.get('settings_reader_crop_strength_save_failed')
+      this.toast(AppStrings.get('settings_reader_crop_strength_save_failed'))
     }
   }
 
@@ -2709,7 +2663,6 @@ export struct SettingsPage {
       return
     }
     this.isClearingPrivateCache = true
-    this.privateCacheError = ''
     try {
       if (key === 'page') {
         await NhPageCacheService.clearAll(this.context())
@@ -2726,7 +2679,7 @@ export struct SettingsPage {
         await ComicTranslationRuntimeService.clearGeneratedCache(this.context())
       }
     } catch (_error) {
-      this.privateCacheError = AppStrings.get('settings_private_cache_clear_failed')
+      this.toast(AppStrings.get('settings_private_cache_clear_failed'))
     } finally {
       this.isClearingPrivateCache = false
       this.loadPrivateCacheStatus()
@@ -2739,20 +2692,6 @@ export struct SettingsPage {
       .strokeWidth(0.5)
       .color(ThemeTokens.DIVIDER)
       .margin({ left: ThemeTokens.SPACE_MD })
-  }
-
-  @Builder
-  private GroupNote(text: string) {
-    Text(text)
-      .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-      .fontColor(ThemeTokens.TEXT_SECONDARY)
-      .maxLines(3)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-      .width('100%')
-      .padding({
-        left: ThemeTokens.SPACE_MD,
-        right: ThemeTokens.SPACE_MD,
-      })
   }
 
   @Builder
@@ -2949,7 +2888,7 @@ export struct SettingsPage {
   }
 
   private toast(message: ResourceStr): void {
-    this.getUIContext().getPromptAction().showToast({ message: message })
+    AppPrompt.showToast(this.getUIContext(), message)
   }
 
   private metadata(): BackupAppMetadata {
@@ -4028,11 +3967,6 @@ export struct SettingsPage {
     ListItem() {
       this.ReaderImplementationGroup()
     }
-    if (this.readerModeError.length > 0) {
-      ListItem() {
-        this.GroupNote(this.readerModeError)
-      }
-    }
   }
 
   @Builder
@@ -4936,7 +4870,7 @@ export struct SettingsPage {
         onSwitchChange: (value: boolean): void => {
           CatalogPreferencesService.setSearchIgnoreLocalUserTagFiltering(this.context(), value)
             .catch((): void => {
-              this.searchPreferencesError = AppStrings.get('settings_catalog_save_failed')
+              this.toast(AppStrings.get('settings_catalog_save_failed'))
             })
         },
       })
@@ -5090,28 +5024,13 @@ export struct SettingsPage {
           ListItem() {
             this.BrowsePresentationGroup()
           }
-          if (this.browsePresentationError.length > 0) {
-            ListItem() {
-              this.GroupNote(this.browsePresentationError)
-            }
-          }
         } else if (this.surface === SettingsSurface.BROWSE) {
           ListItem() {
             this.BrowsePreferencesGroup()
           }
-          if (this.browsePreferencesError.length > 0) {
-            ListItem() {
-              this.GroupNote(this.browsePreferencesError)
-            }
-          }
         } else if (this.surface === SettingsSurface.SEARCH) {
           ListItem() {
             this.SearchPreferencesGroup()
-          }
-          if (this.searchPreferencesError.length > 0) {
-            ListItem() {
-              this.GroupNote(this.searchPreferencesError)
-            }
           }
         } else if (this.surface === SettingsSurface.READER) {
           this.ReaderPresentationListItems()
@@ -5121,11 +5040,6 @@ export struct SettingsPage {
           }
           ListItem() {
             this.DownloadRestoreGroup()
-          }
-          if (this.downloadSettingsError.length > 0) {
-            ListItem() {
-              this.GroupNote(this.downloadSettingsError)
-            }
           }
         } else if (this.surface === SettingsSurface.CACHE) {
           ListItem() {
@@ -5139,11 +5053,6 @@ export struct SettingsPage {
               this.PrivateCacheGroup()
             }
             .width('100%')
-          }
-          if (this.privateCacheError.length > 0) {
-            ListItem() {
-              this.GroupNote(this.privateCacheError)
-            }
           }
         } else if (this.surface === SettingsSurface.ADVANCED) {
           ListItem() {

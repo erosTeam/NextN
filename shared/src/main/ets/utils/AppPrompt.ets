@@ -7,6 +7,13 @@ import { ImmersiveMaterialSettings } from '../settings/ImmersiveMaterialSettings
  * Native materials intentionally use semantic automatic grades; the user level setting only controls HDS material.
  */
 export class AppPrompt {
+  /** Operation feedback must not add a row to the page that owns the content. */
+  static showToast(uiContext: UIContext, message: ResourceStr): void {
+    try {
+      uiContext.getPromptAction().showToast({ message: message })
+    } catch (_error) {}
+  }
+
   static systemMaterialSupported(): boolean {
     return deviceInfo.apiAvailable('26.0.0')
   }

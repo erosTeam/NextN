@@ -1141,7 +1141,12 @@ export struct SearchPage {
     const normalized: string = this.query.trim()
     if (normalized.length === 0) {
       this.clearSubmittedSearchState()
-      this.errorMessage = AppStrings.get('search_enter_term')
+      const message: string = AppStrings.get('search_enter_term')
+      if (this.hasSearchLandingContent()) {
+        AppPrompt.showToast(this.getUIContext(), message)
+      } else {
+        this.errorMessage = message
+      }
       return
     }
     const galleryId: number = NhClipboardLinkService.canonicalGalleryId(normalized)
@@ -2043,25 +2048,6 @@ export struct SearchPage {
       // surface rather than allowing either list to squeeze below HDS chrome.
       Scroll(this.historyScroller) {
         Column() {
-          if (this.errorMessage.length > 0) {
-            Column({ space: ThemeTokens.SPACE_SM }) {
-              Text(this.errorMessage)
-                .fontSize(ThemeTokens.FONT_SIZE_TITLE)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(ThemeTokens.TEXT_PRIMARY)
-                .textAlign(TextAlign.Center)
-              Text(AppStrings.get('search_guide'))
-                .fontSize(ThemeTokens.FONT_SIZE_BODY)
-                .fontColor(ThemeTokens.TEXT_SECONDARY)
-                .textAlign(TextAlign.Center)
-                .maxLines(3)
-            }
-            .width('100%')
-            .padding({ bottom: ThemeTokens.SPACE_XL })
-            if (this.hasSearchLandingContent()) {
-              Blank().height(ThemeTokens.SPACE_SM)
-            }
-          }
           if (this.isQuickSearchesLoaded && this.quickSearches.length > 0) {
             this.QuickSearchesPanel()
             if (this.isSearchHistoryLoaded && this.recentSearches.length > 0) {

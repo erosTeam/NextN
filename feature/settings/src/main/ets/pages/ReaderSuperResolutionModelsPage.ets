@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit'
 import { IconStyleMode } from '@kit.UIDesignKit'
 import {
+  AppPrompt,
   AppStrings,
   NextNGroupedListSection,
   NextNListRow,
@@ -24,7 +25,6 @@ export struct ReaderSuperResolutionModelsPage {
   @Local readerPresentation: ReaderPresentationState = connectReaderPresentation()
   @Local installedModels: NhReaderSuperResolutionModel[] = []
   @Local modelChanging: string = ''
-  @Local errorMessage: string = ''
   @Param modal: boolean = false
   @Param modalCloseIcon: Resource = $r('sys.symbol.xmark')
   @Param modalCloseIconStyle: IconStyleMode = IconStyleMode.SMALL
@@ -111,13 +111,12 @@ export struct ReaderSuperResolutionModelsPage {
       return
     }
     this.modelChanging = model
-    this.errorMessage = ''
     try {
       await ReaderSuperResolutionModelService.install(this.context(), model)
       await this.refreshInstallState()
       this.notifyModelsChanged()
     } catch (_error) {
-      this.errorMessage = AppStrings.get('settings_reader_enhancement_model_download_failed')
+      AppPrompt.showToast(this.getUIContext(), AppStrings.get('settings_reader_enhancement_model_download_failed'))
     } finally {
       this.modelChanging = ''
     }
@@ -153,7 +152,6 @@ export struct ReaderSuperResolutionModelsPage {
       return
     }
     this.modelChanging = model
-    this.errorMessage = ''
     try {
       const installed: NhReaderSuperResolutionModel[] = await ReaderSuperResolutionModelService.installedModels(
         this.context(),
@@ -175,7 +173,7 @@ export struct ReaderSuperResolutionModelsPage {
       await this.refreshInstallState()
       this.notifyModelsChanged()
     } catch (_error) {
-      this.errorMessage = AppStrings.get('settings_reader_enhancement_model_remove_failed')
+      AppPrompt.showToast(this.getUIContext(), AppStrings.get('settings_reader_enhancement_model_remove_failed'))
     } finally {
       this.modelChanging = ''
     }
@@ -271,15 +269,6 @@ export struct ReaderSuperResolutionModelsPage {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-    }
-    if (this.errorMessage.length > 0) {
-      ListItem() {
-        Text(this.errorMessage)
-          .width('100%')
-          .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-          .fontColor(ThemeTokens.TEXT_SECONDARY)
-          .padding({ left: ThemeTokens.SPACE_MD, right: ThemeTokens.SPACE_MD })
-      }
     }
   }
 

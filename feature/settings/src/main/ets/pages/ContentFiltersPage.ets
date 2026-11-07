@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit'
 import { SymbolGlyphModifier } from '@kit.ArkUI'
 import {
+  AppPrompt,
   ContentFilterService,
   ContentFilterState,
   AppStrings,
@@ -11,6 +12,7 @@ import {
   NhContentFilterRule,
   NhContentFilterType,
   PageEmptyState,
+  PageErrorState,
   SecondaryListScaffold,
   ThemeTokens,
 } from 'shared'
@@ -24,7 +26,7 @@ import { appSheetOptions } from 'shared'
 export struct ContentFiltersPage {
   @Local filters: ContentFilterState = connectContentFilters()
   @Local isRestoring: boolean = true
-  @Local errorMessage: string = ''
+  @Local loadError: string = ''
   @Local editorShown: boolean = false
   @Local editingId: string = ''
   @Local draftType: NhContentFilterType = NhContentFilterType.TITLE
@@ -47,11 +49,11 @@ export struct ContentFiltersPage {
 
   private async restore(): Promise<void> {
     this.isRestoring = true
-    this.errorMessage = ''
+    this.loadError = ''
     try {
       await ContentFilterService.restore(this.context())
     } catch (_error) {
-      this.errorMessage = AppStrings.get('content_filters_unavailable')
+      this.loadError = AppStrings.get('content_filters_unavailable')
     } finally {
       this.isRestoring = false
     }
@@ -114,7 +116,7 @@ export struct ContentFiltersPage {
 
   private async saveDraft(): Promise<void> {
     if (!this.canSaveDraft()) {
-      this.errorMessage = AppStrings.get('content_filter_save_validation')
+      AppPrompt.showToast(this.getUIContext(), AppStrings.get('content_filter_save_validation'))
       return
     }
     const rule: NhContentFilterRule = new NhContentFilterRule()
@@ -123,12 +125,11 @@ export struct ContentFiltersPage {
     rule.text = this.draftText
     rule.enabled = this.draftEnabled
     rule.isRegex = this.draftRegex
-    this.errorMessage = ''
     try {
       await ContentFilterService.save(this.context(), rule)
       this.editorShown = false
     } catch (_error) {
-      this.errorMessage = AppStrings.get('content_filter_save_failed')
+      AppPrompt.showToast(this.getUIContext(), AppStrings.get('content_filter_save_failed'))
     }
   }
 
@@ -154,19 +155,17 @@ export struct ContentFiltersPage {
   private async removeRule(ruleId: string): Promise<void> {
     try {
       await ContentFilterService.remove(this.context(), ruleId)
-      this.errorMessage = ''
       this.editorShown = false
     } catch (_error) {
-      this.errorMessage = AppStrings.get('content_filter_remove_failed')
+      AppPrompt.showToast(this.getUIContext(), AppStrings.get('content_filter_remove_failed'))
     }
   }
 
   private async setRuleEnabled(rule: NhContentFilterRule, enabled: boolean): Promise<void> {
     try {
       await ContentFilterService.setEnabled(this.context(), rule.id, enabled)
-      this.errorMessage = ''
     } catch (_error) {
-      this.errorMessage = AppStrings.get('content_filter_update_failed')
+      AppPrompt.showToast(this.getUIContext(), AppStrings.get('content_filter_update_failed'))
     }
   }
 
@@ -339,6 +338,11 @@ export struct ContentFiltersPage {
     Column() {
       if (this.isRestoring && !this.filters.isRestored) {
         PageEmptyState({ message: AppStrings.get('content_filters_loading') })
+      } else if (this.loadError.length > 0 && !this.filters.isRestored) {
+        PageErrorState({
+          message: this.loadError,
+          onRetry: (): void => { this.restore() },
+        })
       } else {
         SecondaryListScaffold({
           scroller: this.scroller,
@@ -347,15 +351,6 @@ export struct ContentFiltersPage {
         }) {
           ListItem() {
             this.RulesGroup()
-          }
-          if (this.errorMessage.length > 0) {
-            ListItem() {
-              Text(this.errorMessage)
-                .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-                .fontColor(Color.Red)
-                .width('100%')
-                .padding({ left: ThemeTokens.SPACE_MD, right: ThemeTokens.SPACE_MD })
-            }
           }
         }
       }
