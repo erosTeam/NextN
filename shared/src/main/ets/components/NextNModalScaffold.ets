@@ -59,6 +59,9 @@ export struct NextNModalScaffold {
         .backgroundColor(AppPrompt.modalContentBackgroundColor(this.contentBackgroundColor))
         .padding({ left: this.contentHorizontalPadding, right: this.contentHorizontalPadding })
         .scrollBar(BarState.Off)
+        // Preserve the HDS title inset at rest while letting rows render beneath it on scroll.
+        .clip(false)
+        .cachedCount(3, true)
         .edgeEffect(EdgeEffect.None)
         .nestedScroll({
           scrollForward: NestedScrollMode.SELF_FIRST,
