@@ -66,9 +66,6 @@ export struct ReaderSettingsTabs {
     }.width('100%').height('100%')
       .padding({ left: ThemeTokens.SPACE_MD, right: ThemeTokens.SPACE_MD })
       .scrollBar(BarState.Off)
-      // Keep the scrolling rows visible beneath the fixed tabs and HDS gradient.
-      .clip(false)
-      .cachedCount(3, true)
       .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .nestedScroll({ scrollForward: NestedScrollMode.SELF_FIRST, scrollBackward: NestedScrollMode.SELF_FIRST })
       .onDidScroll((): void => {
