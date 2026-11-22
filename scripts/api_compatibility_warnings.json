@@ -3,6 +3,13 @@
   "description": "Existing SDK warnings to investigate; this baseline is not a safety approval. Do not add warnings without review.",
   "warnings": [
     {
+      "file": "third_party/reader-kit/reader-ui/src/main/ets/ReaderHdrImage.ets",
+      "api": "hdrBrightnessRatio",
+      "since": "24",
+      "compatible": "6.1.0(23)",
+      "count": 1
+    },
+    {
       "file": "shared/src/main/ets/components/AppMenuOptions.ets",
       "api": "systemMaterial",
       "since": "26.0.0",

@@ -15,6 +15,9 @@
         "name": "ohos.permission.DETECT_GESTURE"
       },
       {
+        "name": "ohos.permission.HDR_BRIGHTNESS"
+      },
+      {
         "name": "ohos.permission.READ_PASTEBOARD",
         "reason": "$string:perm_read_pasteboard_reason",
         "usedScene": {
