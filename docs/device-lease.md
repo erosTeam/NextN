@@ -52,6 +52,37 @@ gate changes the next authorized action; it is still a local run input, not a
 source file. `scripts/test_device_protocol_gate.py` and CI reject any JSON
 manifest found or tracked under `docs/device-protocols/`.
 
+## Lock screen and system PIN automation
+
+A locked screen is not "device unavailable". Wake, swipe-away, PIN entry, and the
+screen-timeout write/read-back form one continuous recovery boundary and belong in a
+single manifest executed by the checked runner; do not split them into loose
+commands.
+
+- A preflight named action with `"screenUnlock": {"swipe": [...]}`: the swipe is a
+  neutral-area gesture confirmed for the current device and orientation (never on
+  notifications, shortcuts, or system controls). The runner wakes the device, swipes
+  away the lock screen when needed, enters the PIN when the system password prompt
+  appears, and reads back the unlocked state and the effective AWAKE timeout.
+  `timeoutMs` overrides the project numeric timeout; set `"requirePin": true` when
+  acceptance requires that the password prompt really appeared and was submitted.
+- `screenUnlock` must be paired with the postflight named action
+  `"restoreScreenTimeout": true`, restoring the original override or default value
+  and reading it back for verification.
+- System-level re-authentication after navigation (for example a password-manager
+  prompt) uses the preflight `"systemPin": {"window": ..., "bundle": ...}`; confirm
+  window/bundle from the real system prompt first.
+- Passwords live in the project root `.device-local/lockscreen.json` (git-ignored,
+  mode 0600), keyed by device alias with `model` and `password`; `password` is a
+  JSON string preserving leading zeros, and an empty string means not configured.
+  The runner reads it only after confirming the system password prompt, matches the
+  entry via `context.deviceAlias` and the live `context.deviceModel`, and fails on
+  any mismatch. Receipts redact the password input entirely: no PIN, digit count, or
+  key coordinates.
+- `scripts/run-device-protocol` starts the runner from the project root, so the PIN
+  file always resolves to this project's `.device-local/lockscreen.json`; never put
+  a password in a manifest, command line, log, or commit.
+
 Direct lease-wrapped HDC is restricted to target discovery/reconnect,
 `shell echo`, boot-completion readback, and artifact receive. Wake/timeout,
 install/start, UI input, layout/screenshot, logs, traces, and other device-state

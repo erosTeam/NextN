@@ -26,3 +26,5 @@ __pycache__/
 .clangd
 .device-leases/
 /.hermes-artifacts/
+# Local device lock-screen PINs for the harmony-run-device-diagnostics runner; never commit.
+/.device-local/
