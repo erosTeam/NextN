@@ -1738,6 +1738,7 @@ struct ReaderSpreadImageLayer {
   @Event onSourceFileReady?: (pageIndex: number, localPath: string) => void
   @Event onEnhancementStateChanged?: (pageIndex: number, processing: boolean, applied: boolean) => void
   @Event onCropBoundsChanged?: (pageIndex: number, bounds: ReaderPageCropBounds) => void
+  @Event onImageDimensions?: (pageIndex: number, width: number, height: number) => void
   @Local hasLoadError: boolean = false
   @Local isRetrying: boolean = false
   @Local isLoading: boolean = true
@@ -2097,7 +2098,13 @@ struct ReaderSpreadImageLayer {
           heightValue: '100%',
           cropBounds: this.cropBounds,
           interpolation: readerImageInterpolation(this.imageScalingQuality),
-          onComplete: (source: string): void => {
+          onComplete: (source: string, event?: ReaderImageLoadEvent): void => {
+            const width: number | undefined = event ? event.width : undefined
+            const height: number | undefined = event ? event.height : undefined
+            if (source === this.imageSource && width !== undefined && height !== undefined &&
+              width > 0 && height > 0 && this.onImageDimensions) {
+              this.onImageDimensions(this.pageIndex, width, height)
+            }
             this.hasLoadError = false
             this.notifyImageFailureState(false)
             const sourceMatchesActiveLease: boolean = this.markCacheLeasePresented(source)
@@ -2186,6 +2193,10 @@ struct ReaderSpreadSurface {
   @Local viewportHeight: number = 0
   @Local firstCropBounds: ReaderPageCropBounds = ReaderPageCropBounds.none()
   @Local secondCropBounds: ReaderPageCropBounds = ReaderPageCropBounds.none()
+  @Local firstImageWidth: number = 0
+  @Local firstImageHeight: number = 0
+  @Local secondImageWidth: number = 0
+  @Local secondImageHeight: number = 0
   private pinchStartScale: number = 1
   private pinchAnchorX: number = 0.5
   private pinchAnchorY: number = 0.5
@@ -2215,11 +2226,17 @@ struct ReaderSpreadSurface {
 
   @Monitor('galleryId')
   onSpreadGalleryChanged(): void {
+    this.firstImageWidth = 0
+    this.firstImageHeight = 0
+    this.secondImageWidth = 0
+    this.secondImageHeight = 0
     this.resetZoomForSpreadChange()
   }
 
   @Monitor('first')
   onSpreadFirstChanged(): void {
+    this.firstImageWidth = 0
+    this.firstImageHeight = 0
     this.firstCropBounds = ReaderPageCropBounds.none()
     this.secondCropBounds = ReaderPageCropBounds.none()
     this.resetZoomForSpreadChange()
@@ -2227,6 +2244,8 @@ struct ReaderSpreadSurface {
 
   @Monitor('second')
   onSpreadSecondChanged(): void {
+    this.secondImageWidth = 0
+    this.secondImageHeight = 0
     this.secondCropBounds = ReaderPageCropBounds.none()
     this.resetZoomForSpreadChange()
   }
@@ -2252,24 +2271,29 @@ struct ReaderSpreadSurface {
       (this.second !== null && sourceIndex === this.second.sourceIndex)
   }
 
-  /** Page DTO dimensions are already loaded by the Reader for joined geometry. */
   private pageAspect(item: ReaderPagedItem): number {
-    if (item.page.width > 0 && item.page.height > 0) {
-      const bounds: ReaderPageCropBounds = item.sourceIndex === this.first.sourceIndex
-        ? this.firstCropBounds
-        : this.secondCropBounds
-      const width: number = readerCropDisplayWidth(item.page.width, bounds)
-      const height: number = readerCropDisplayHeight(item.page.height, bounds)
-      const ratio: number = height > 0 ? width / height : item.page.width / item.page.height
-      if (Number.isFinite(ratio) && ratio > 0) {
-        return ratio
-      }
-    }
-    return ThemeTokens.GALLERY_GRID_COVER_RATIO
+    const first: boolean = item.sourceIndex === this.first.sourceIndex
+    const declared: boolean = item.page.width > 0 && item.page.height > 0
+    const sourceWidth: number = declared ? item.page.width : (first ? this.firstImageWidth : this.secondImageWidth)
+    const sourceHeight: number = declared ? item.page.height : (first ? this.firstImageHeight : this.secondImageHeight)
+    const bounds: ReaderPageCropBounds = first ? this.firstCropBounds : this.secondCropBounds
+    const width: number = readerCropDisplayWidth(sourceWidth, bounds)
+    const height: number = readerCropDisplayHeight(sourceHeight, bounds)
+    const ratio: number = height > 0 ? width / height : 0
+    return Number.isFinite(ratio) && ratio > 0 ? ratio : 0
   }
 
   private joinedAspect(): number {
-    return this.pageAspect(this.first) + (this.second === null ? 0 : this.pageAspect(this.second))
+    const first: number = this.pageAspect(this.first)
+    if (first <= 0) {
+      return 0
+    }
+    if (this.second === null) {
+      return first
+    }
+    const second: number = this.pageAspect(this.second)
+    // Do not invent a page ratio: use equal viewport panes until both are known.
+    return second > 0 && Number.isFinite(first + second) ? first + second : 0
   }
 
   private usesJoinedLayout(): boolean {
@@ -2293,7 +2317,8 @@ struct ReaderSpreadSurface {
   }
 
   private joinedFrameWidth(): number {
-    return this.joinedFrameHeight() * this.joinedAspect()
+    const aspect: number = this.joinedAspect()
+    return aspect > 0 ? this.joinedFrameHeight() * aspect : this.viewportWidth
   }
 
   private spreadFrameWidth(): number {
@@ -2301,7 +2326,7 @@ struct ReaderSpreadSurface {
   }
 
   private paneWidthFor(item: ReaderPagedItem): number {
-    if (this.usesJoinedLayout()) {
+    if (this.usesJoinedLayout() && this.joinedAspect() > 0) {
       return this.joinedFrameHeight() * this.pageAspect(item)
     }
     return this.second === null ? this.viewportWidth : this.viewportWidth / 2
@@ -2315,20 +2340,20 @@ struct ReaderSpreadSurface {
     const paneWidth: number = this.viewportWidth / 2
     const paneHeight: number = this.viewportHeight
     const aspect: number = this.pageAspect(item)
-    if (paneWidth <= 0 || paneHeight <= 0 || aspect <= 0) {
+    if (paneWidth <= 0 || paneHeight <= 0) {
       return 0
     }
-    return Math.min(paneWidth, paneHeight * aspect)
+    return aspect > 0 ? Math.min(paneWidth, paneHeight * aspect) : paneWidth
   }
 
   private splitContainedHeight(item: ReaderPagedItem): number {
     const paneWidth: number = this.viewportWidth / 2
     const paneHeight: number = this.viewportHeight
     const aspect: number = this.pageAspect(item)
-    if (paneWidth <= 0 || paneHeight <= 0 || aspect <= 0) {
+    if (paneWidth <= 0 || paneHeight <= 0) {
       return 0
     }
-    return Math.min(paneHeight, paneWidth / aspect)
+    return aspect > 0 ? Math.min(paneHeight, paneWidth / aspect) : paneHeight
   }
 
   private fittedSpreadWidth(): number {
@@ -2470,6 +2495,16 @@ struct ReaderSpreadSurface {
         if (this.onEnhancementStateChanged) {
           this.onEnhancementStateChanged(pageIndex, processing, applied)
         }
+      },
+      onImageDimensions: (pageIndex: number, width: number, height: number): void => {
+        if (pageIndex === this.first.sourceIndex) {
+          this.firstImageWidth = width
+          this.firstImageHeight = height
+        } else if (this.second !== null && pageIndex === this.second.sourceIndex) {
+          this.secondImageWidth = width
+          this.secondImageHeight = height
+        }
+        this.clampZoomOffset()
       },
       onCropBoundsChanged: (pageIndex: number, bounds: ReaderPageCropBounds): void => {
         if (pageIndex === this.first.sourceIndex) {

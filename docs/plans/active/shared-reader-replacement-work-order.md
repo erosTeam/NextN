@@ -10,6 +10,11 @@
 
 共享关键会话回归111项通过；完整548项中539通过、9项既有失败与已保留的主线旧源码基线相同，未修改期望放行。N/E 临时源码精确恢复、干净测试模块已装回；237 正常120000ms超时、无OverrideTimeout并已释租，原有宿主 WIP 保留。三宿主最终同步已推送：NextE `69d95694`、NextN `f9a6f366`、Koma `cc31d74d`；精确 Actions 回执分别为 [NextE](https://github.com/erosTeam/NextE/actions/runs/41469878717)、[NextN](https://github.com/erosTeam/NextN/actions/runs/41469441927)、[Koma](https://github.com/honjow/Koma/actions/runs/41469503606)。CI 只证明构建，不扩大上述设备路径。
 
+## NextN 旧阅读器双页缺尺寸验收（2026-11-22）
+
+- 237 VDE-AL00，竖屏 1320×2120，NextN 签名 Debug 1.0.9。在「下载 → 已完成」进入旧版阅读器，双页选择拼合。完成下载的页表不带原图宽高，1–2 页与 3–4 页分别布局为 938 px 和 923 px 高，前翻回翻后回到 1–2 页。另一份 41 页下载在 39–40 页双页和第 41 页单页间往返正常。
+- 实际布局方法通过缺少两页或其中一页尺寸时等宽、两页比例不同时按比例分宽的检查；237 的双页样本里两张原图比例相同。已读回原阅读器、双页开关、均分布局和电源设置，设备已释租。证据在 `.hvigor/outputs/device237__VDE-AL00/not-applicable/portrait-1320x2120/legacy-spread-wip-20261122/`。
+
 ## 用户采用v3与普通入场（2026-10-26）
 
 - 用户明确采用两份现成候选。共同a9d7c641在e3f3cc1底座合并有界连续解码窗口和真实入场完成门；548项现有真实逻辑检查通过。共同职责及保留边界只见Kit Consumer contract，不另建队列。
