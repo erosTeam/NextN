@@ -2917,6 +2917,14 @@
       "value": "连续纵向"
     },
     {
+      "name": "settings_reader_mode_horizontal_continuous_ltr",
+      "value": "连续从左到右"
+    },
+    {
+      "name": "settings_reader_mode_horizontal_continuous_rtl",
+      "value": "连续从右到左"
+    },
+    {
       "name": "settings_reader_layout_save_failed",
       "value": "无法保存阅读器布局偏好"
     },

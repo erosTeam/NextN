@@ -26,6 +26,9 @@ import {
   NhReaderBackgroundMode,
   NhReaderImageScalingQuality,
   NhReaderMode,
+  isNhReaderContinuousMode,
+  nhReaderModeLabel,
+  nhReaderModeSymbol,
   ReaderPageCropStrength,
   NhReaderSpreadLayout,
   NhReaderSuperResolutionModel,
@@ -333,6 +336,7 @@ export struct SettingsPage {
   @Param surface: SettingsSurface = SettingsSurface.ROOT
   /** Reader mounts this same semantic surface inside its private sheet. */
   @Param sheetPresentation: boolean = false
+  @Param readerSettingsBackend: NextNReaderBackend | null = null
   @Event onOpenBrowserSession?: () => void
   @Event onOpenAccount?: () => void
   @Event onOpenLayoutSettings?: () => void
@@ -1227,17 +1231,18 @@ export struct SettingsPage {
       : AppStrings.format('settings_download_speed_limit_value', [kbps.toString()])
   }
 
+  private supportsHorizontalContinuous(): boolean {
+    if (this.readerSettingsBackend !== null) return this.readerSettingsBackend === NextNReaderBackend.SHARED
+    if (this.readerBackendSelection.version > 0) return this.readerBackendSelection.current() === NextNReaderBackend.SHARED
+    return this.readerPresentation.readerImplementation !== NhReaderImplementation.LEGACY
+  }
+
+  private selectedReaderMode(): NhReaderMode {
+    return this.supportsHorizontalContinuous() ? this.readerPresentation.mode : this.readerPresentation.legacyMode
+  }
+
   private readerModeLabel(): string {
-    if (this.readerPresentation.mode === NhReaderMode.PAGED_RTL) {
-      return AppStrings.get('settings_reader_mode_paged_rtl')
-    }
-    if (this.readerPresentation.mode === NhReaderMode.PAGED_VERTICAL) {
-      return AppStrings.get('settings_reader_mode_paged_vertical')
-    }
-    if (this.readerPresentation.mode === NhReaderMode.PAGED) {
-      return AppStrings.get('settings_reader_mode_paged')
-    }
-    return AppStrings.get('settings_reader_mode_vertical')
+    return nhReaderModeLabel(this.selectedReaderMode())
   }
 
   private readerImageScalingQualityLabel(): string {
@@ -1265,25 +1270,12 @@ export struct SettingsPage {
     if (!this.sheetPresentation) {
       return true
     }
-    return this.readerPresentation.mode === NhReaderMode.PAGED ||
-      this.readerPresentation.mode === NhReaderMode.PAGED_RTL
+    const mode = this.selectedReaderMode()
+    return mode === NhReaderMode.PAGED || mode === NhReaderMode.PAGED_RTL
   }
 
   private continuousModeSelected(): boolean {
-    return this.readerPresentation.mode === NhReaderMode.VERTICAL
-  }
-
-  private readerModeIcon(mode: NhReaderMode): Resource {
-    if (mode === NhReaderMode.PAGED_RTL) {
-      return $r('sys.symbol.arrow_left_and_square')
-    }
-    if (mode === NhReaderMode.PAGED_VERTICAL) {
-      return $r('sys.symbol.single_page_flipping')
-    }
-    if (mode === NhReaderMode.VERTICAL) {
-      return $r('sys.symbol.scroll_vertical')
-    }
-    return $r('sys.symbol.arrow_right_and_square')
+    return isNhReaderContinuousMode(this.selectedReaderMode())
   }
 
   private readerTapZoneLayout(continuous: boolean): NhReaderTapZoneLayout {
@@ -1655,52 +1647,28 @@ export struct SettingsPage {
   }
 
   @Builder
+  private ReaderModeMenuItem(mode: NhReaderMode, select: (action: () => void) => void) {
+    MenuItem({
+      content: nhReaderModeLabel(mode),
+      symbolStartIcon: new SymbolGlyphModifier(nhReaderModeSymbol(mode)),
+      symbolEndIcon: this.selectedReaderMode() === mode
+        ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
+    }).onClick((): void => {
+      select((): void => { this.saveReaderMode(mode) })
+    })
+  }
+
+  @Builder
   private ReaderModeMenu(select: (action: () => void) => void) {
     Menu() {
-      MenuItem({
-        content: AppStrings.get('settings_reader_mode_paged'),
-        symbolStartIcon: new SymbolGlyphModifier(this.readerModeIcon(NhReaderMode.PAGED)),
-        symbolEndIcon: this.readerPresentation.mode === NhReaderMode.PAGED
-          ? new SymbolGlyphModifier($r('sys.symbol.checkmark'))
-          : undefined,
-      }).onClick((): void => {
-        select((): void => {
-          this.saveReaderMode(NhReaderMode.PAGED)
-        })
-      })
-      MenuItem({
-        content: AppStrings.get('settings_reader_mode_paged_rtl'),
-        symbolStartIcon: new SymbolGlyphModifier(this.readerModeIcon(NhReaderMode.PAGED_RTL)),
-        symbolEndIcon: this.readerPresentation.mode === NhReaderMode.PAGED_RTL
-          ? new SymbolGlyphModifier($r('sys.symbol.checkmark'))
-          : undefined,
-      }).onClick((): void => {
-        select((): void => {
-          this.saveReaderMode(NhReaderMode.PAGED_RTL)
-        })
-      })
-      MenuItem({
-        content: AppStrings.get('settings_reader_mode_paged_vertical'),
-        symbolStartIcon: new SymbolGlyphModifier(this.readerModeIcon(NhReaderMode.PAGED_VERTICAL)),
-        symbolEndIcon: this.readerPresentation.mode === NhReaderMode.PAGED_VERTICAL
-          ? new SymbolGlyphModifier($r('sys.symbol.checkmark'))
-          : undefined,
-      }).onClick((): void => {
-        select((): void => {
-          this.saveReaderMode(NhReaderMode.PAGED_VERTICAL)
-        })
-      })
-      MenuItem({
-        content: AppStrings.get('settings_reader_mode_vertical'),
-        symbolStartIcon: new SymbolGlyphModifier(this.readerModeIcon(NhReaderMode.VERTICAL)),
-        symbolEndIcon: this.readerPresentation.mode === NhReaderMode.VERTICAL
-          ? new SymbolGlyphModifier($r('sys.symbol.checkmark'))
-          : undefined,
-      }).onClick((): void => {
-        select((): void => {
-          this.saveReaderMode(NhReaderMode.VERTICAL)
-        })
-      })
+      this.ReaderModeMenuItem(NhReaderMode.PAGED, select)
+      this.ReaderModeMenuItem(NhReaderMode.PAGED_RTL, select)
+      this.ReaderModeMenuItem(NhReaderMode.PAGED_VERTICAL, select)
+      this.ReaderModeMenuItem(NhReaderMode.VERTICAL, select)
+      if (this.supportsHorizontalContinuous()) {
+        this.ReaderModeMenuItem(NhReaderMode.HORIZONTAL_CONTINUOUS_LTR, select)
+        this.ReaderModeMenuItem(NhReaderMode.HORIZONTAL_CONTINUOUS_RTL, select)
+      }
     }
   }
 
@@ -2114,7 +2082,7 @@ export struct SettingsPage {
   }
 
   private async saveReaderMode(mode: NhReaderMode): Promise<void> {
-    if (this.readerPresentation.mode === mode) {
+    if (this.selectedReaderMode() === mode) {
       return
     }
     try {

@@ -3312,7 +3312,7 @@ struct Index {
         windowPresentation: this.readerSystemBars,
         hostSettingsAvailable: true,
         settingsSheetContent: (): void => {
-          this.ReaderSettingsSheet()
+          this.ReaderSettingsSheet(NextNReaderBackend.SHARED)
         },
         onReaderPresentationChanged: (
           chromeVisible: boolean,
@@ -3396,7 +3396,7 @@ struct Index {
         initialPageIndex: this.readerParams(param).initialPageIndex,
         readerRouteEpoch: this.readerParams(param).routeEpoch,
         settingsSheetContent: (): void => {
-          this.ReaderSettingsSheet()
+          this.ReaderSettingsSheet(NextNReaderBackend.LEGACY)
         },
         onBack: (animated: boolean): void => {
           this.finishReaderDestinationClose(animated)
@@ -3444,10 +3444,11 @@ struct Index {
 
   /** The private Reader overlay injects the shared Settings semantic surface as a modal sheet. */
   @Builder
-  private ReaderSettingsSheet() {
+  private ReaderSettingsSheet(backend: NextNReaderBackend) {
     SettingsPage({
       surface: SettingsSurface.READER,
       sheetPresentation: true,
+      readerSettingsBackend: backend,
     })
   }
 

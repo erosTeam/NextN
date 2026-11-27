@@ -31,7 +31,7 @@ import { NextNReaderOriginalProbeCatalog } from './NextNReaderOriginalProbeCatal
 import { ReaderSystemImageSaveHost } from '@reader-kit/ui'
 import { NextNReaderImageSaveDownload } from './NextNReaderImageSaveDownload'
 import { connectThemeDisplay, NhReaderBackgroundMode, NhReaderMode, NhReaderSpreadLayout, ReaderSettingsRepository,
-  NhReaderTapZoneResolver } from 'shared'
+  NhReaderTapZoneResolver, isNhReaderContinuousMode, showNhReaderEntryDirection } from 'shared'
 import { NextNReaderInitialPolicy } from './NextNReaderInitialPolicy'
 import { connectNextNReaderLabContextProbe } from './NextNReaderLabContextProbe'
 import { NextNReaderObservedProgress } from './NextNReaderObservedProgress'
@@ -151,6 +151,7 @@ export struct NextNReaderLabPage {
   private progressPersistence: NextNReaderProgressPersistence | null = null
   private progressFlush: Promise<boolean> | null = null
   private entrySettledNotified: boolean = false
+  private entryDirectionShown: boolean = false
   private rootEntryHandoff: ReaderRootEntryHandoff = new ReaderRootEntryHandoff()
   private enhancementInteractionTimer: number = -1
   private adapter: NextNReaderLabAdapter | null = null
@@ -318,21 +319,10 @@ export struct NextNReaderLabPage {
     if (!this.request.productionSources || this.session === null || this.closeRequested || this.hostClosing ||
       this.labRequest?.entryLayoutOverride || this.labRequest?.entryDirectionOverride) return
     const current = this.session.snapshot().policy
-    const mode = this.readerPresentation.mode
-    const horizontal = mode === NhReaderMode.PAGED || mode === NhReaderMode.PAGED_RTL
-    const layout = mode === NhReaderMode.VERTICAL ? 'continuous' :
-      horizontal && this.readerPresentation.doublePageEnabled ? 'spread' : 'single'
-    const axis = mode === NhReaderMode.PAGED_VERTICAL ? 'vertical' : 'horizontal'
-    const direction = mode === NhReaderMode.PAGED_RTL ? 'rtl' : 'ltr'
-    const spreadLayout = this.readerPresentation.spreadLayoutMode === NhReaderSpreadLayout.SPLIT ? 'split' : 'joined'
-    if (current.layout === layout && current.pagingAxis === axis && current.direction === direction &&
-      current.spreadLayout === spreadLayout) return
     const next = current.copy()
-    next.layout = layout
-    next.pagingAxis = axis
-    next.direction = direction
-    next.spreadLayout = spreadLayout
-    this.session.setPolicy(next)
+    NextNReaderInitialPolicy.applyMode(next, this.readerPresentation.mode, this.readerPresentation.doublePageEnabled)
+    next.spreadLayout = this.readerPresentation.spreadLayoutMode === NhReaderSpreadLayout.SPLIT ? 'split' : 'joined'
+    if (!current.equals(next)) this.session.setPolicy(next)
   }
 
   /** Debug-only, bounded snapshot evidence for the restricted F2 rehearsal. */
@@ -569,6 +559,16 @@ export struct NextNReaderLabPage {
       !readerEntryWindowReady(this.entryTransition, this.rootWindowPresentationSettled())) return
     this.trialWindow.open(this.getUIContext().getHostContext() as common.UIAbilityContext)
     this.chromeRepublishToken += 1
+  }
+
+  @Monitor('entryPhase', 'readerThumbnailTransition.presentationEpoch', 'externalRouteActive', 'routeActive',
+    'labVisibility.foreground', 'session')
+  private showEntryDirection(): void {
+    if (!this.request.productionSources || !this.request.readingChrome || this.entryDirectionShown ||
+      this.session === null || !readerEntryWindowReady(this.entryTransition, this.rootWindowPresentationSettled())) return
+    this.entryDirectionShown = true
+    const mode = NextNReaderInitialPolicy.modeForPolicy(this.session.snapshot().policy)
+    showNhReaderEntryDirection(this.getUIContext(), mode)
   }
 
   private syncChromeVisible(visible: boolean): void {
@@ -1061,24 +1061,15 @@ export struct NextNReaderLabPage {
     }
   }
 
-  private modeFromPolicy(policy: ReaderDisplayPolicy): NhReaderMode {
-    if (policy.layout === 'continuous') return NhReaderMode.VERTICAL
-    if (policy.pagingAxis === 'vertical') return NhReaderMode.PAGED_VERTICAL
-    return policy.direction === 'rtl' ? NhReaderMode.PAGED_RTL : NhReaderMode.PAGED
-  }
-
   @Builder
   private HostModeControl(params: ReaderModeControlParams) {
     ReaderModeControl({
-      readerMode: this.modeFromPolicy(params.policy),
+      readerMode: NextNReaderInitialPolicy.modeForPolicy(params.policy),
       controlEnabled: params.enabled,
+      supportsHorizontalContinuous: true,
       onModeChange: (mode: NhReaderMode): void => {
         const policy = params.policy.copy()
-        policy.layout = mode === NhReaderMode.VERTICAL ? 'continuous' :
-          mode === NhReaderMode.PAGED_VERTICAL ? 'single' :
-            this.readerPresentation.doublePageEnabled ? 'spread' : 'single'
-        policy.pagingAxis = mode === NhReaderMode.PAGED_VERTICAL ? 'vertical' : 'horizontal'
-        policy.direction = mode === NhReaderMode.PAGED_RTL ? 'rtl' : 'ltr'
+        NextNReaderInitialPolicy.applyMode(policy, mode, this.readerPresentation.doublePageEnabled)
         params.onChange(policy)
       },
       onMenuVisible: (visible: boolean): void => { params.onMenuVisible(visible) },
@@ -1098,14 +1089,14 @@ export struct NextNReaderLabPage {
   private initialCropBorders(): boolean {
     if (this.labRequest?.cropBorders === true) return true
     if (this.request.productionSources !== true) return false
-    return this.readerPresentation.mode === NhReaderMode.VERTICAL
+    return isNhReaderContinuousMode(this.readerPresentation.mode)
       ? this.readerPresentation.cropBordersContinuous
       : this.readerPresentation.cropBordersPaged
   }
 
   /** Mode-specific detection strength; must reach every shared crop source and the crop-policy revision. */
   private cropStrength(): string {
-    return this.readerPresentation.mode === NhReaderMode.VERTICAL
+    return isNhReaderContinuousMode(this.readerPresentation.mode)
       ? this.readerPresentation.cropStrengthContinuous
       : this.readerPresentation.cropStrengthPaged
   }

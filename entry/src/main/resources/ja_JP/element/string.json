@@ -2913,6 +2913,14 @@
       "value": "縦スクロール"
     },
     {
+      "name": "settings_reader_mode_horizontal_continuous_ltr",
+      "value": "横スクロール（左から右）"
+    },
+    {
+      "name": "settings_reader_mode_horizontal_continuous_rtl",
+      "value": "横スクロール（右から左）"
+    },
+    {
       "name": "settings_reader_layout_save_failed",
       "value": "Readerレイアウトの設定を保存できません"
     },

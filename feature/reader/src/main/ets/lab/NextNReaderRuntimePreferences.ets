@@ -2,11 +2,11 @@ import { common } from '@kit.AbilityKit'
 import { ReaderDisplayPolicy } from '@reader-kit/core'
 import {
   NhReaderColumnMode,
-  NhReaderMode,
   NhReaderSpreadLayout,
   ReaderPresentationService,
   ReaderSettingsRepository,
 } from 'shared'
+import { NextNReaderInitialPolicy } from './NextNReaderInitialPolicy'
 
 /**
  * NextN-owned persistence adapter for neutral reader-kit menu intents.
@@ -19,10 +19,7 @@ export class NextNReaderRuntimePreferences {
   static async applyLayout(context: common.UIAbilityContext, policy: ReaderDisplayPolicy): Promise<void> {
     await ReaderPresentationService.restore(context)
     const current = ReaderPresentationService.snapshot()
-    let mode: NhReaderMode
-    if (policy.layout === 'continuous') mode = NhReaderMode.VERTICAL
-    else if (policy.layout === 'single' && policy.pagingAxis === 'vertical') mode = NhReaderMode.PAGED_VERTICAL
-    else mode = policy.direction === 'rtl' ? NhReaderMode.PAGED_RTL : NhReaderMode.PAGED
+    const mode = NextNReaderInitialPolicy.modeForPolicy(policy)
     if (current.mode !== mode) await ReaderPresentationService.setMode(context, mode)
     if (policy.layout === 'single' && policy.pagingAxis === 'horizontal' && current.doublePageEnabled) {
       await ReaderPresentationService.setDoublePageEnabled(context, false)
@@ -32,23 +29,15 @@ export class NextNReaderRuntimePreferences {
   }
 
   static async applyDirection(context: common.UIAbilityContext, policy: ReaderDisplayPolicy): Promise<void> {
-    // NextN has no persisted RTL variant for vertical paging. Treat the
-    // horizontal direction row as dormant in both vertical renderers rather
-    // than silently converting a vertical-paged session to horizontal paging.
-    if (policy.layout === 'continuous' || policy.pagingAxis === 'vertical') return
-    await ReaderPresentationService.restore(context)
-    const mode = policy.direction === 'rtl' ? NhReaderMode.PAGED_RTL : NhReaderMode.PAGED
-    if (ReaderPresentationService.snapshot().mode !== mode) {
-      await ReaderPresentationService.setMode(context, mode)
-    }
+    // Direction is dormant in the two vertical renderers.
+    if (policy.layout === 'continuous' ? policy.continuousAxis === 'vertical' : policy.pagingAxis === 'vertical') return
+    await NextNReaderRuntimePreferences.applyReadingMode(context, policy)
   }
 
   /** The bottom mode menu changes mode without discarding the independent double-page choice. */
   static async applyReadingMode(context: common.UIAbilityContext, policy: ReaderDisplayPolicy): Promise<void> {
     await ReaderPresentationService.restore(context)
-    const mode = policy.layout === 'continuous' ? NhReaderMode.VERTICAL :
-      policy.pagingAxis === 'vertical' ? NhReaderMode.PAGED_VERTICAL :
-      policy.direction === 'rtl' ? NhReaderMode.PAGED_RTL : NhReaderMode.PAGED
+    const mode = NextNReaderInitialPolicy.modeForPolicy(policy)
     if (ReaderPresentationService.snapshot().mode !== mode) {
       await ReaderPresentationService.setMode(context, mode)
     }

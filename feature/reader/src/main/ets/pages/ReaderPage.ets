@@ -21,6 +21,7 @@ import {
   NhReaderColumnMode,
   NhReaderImageScalingQuality,
   NhReaderMode,
+  showNhReaderEntryDirection,
   NhReaderSpreadLayout,
   NhReaderSuperResolutionModel,
   NhReaderTapZoneAction,
@@ -3020,6 +3021,7 @@ export struct ReaderPage {
   private readerTapViewportWidth: number = 0
   private readerTapViewportHeight: number = 0
   private readerPresentationReady: boolean = false
+  private entryDirectionShown: boolean = false
   private readerDoubleTapX: number = 0
   private readerDoubleTapY: number = 0
   private readerTranslationEpoch: number = 0
@@ -3031,6 +3033,7 @@ export struct ReaderPage {
 
   aboutToAppear(): void {
     this.displayRouteActive = true
+    this.entryDirectionShown = false
     void this.readerDisplay.load(this.context())
     this.readerClosing = false
     const generation: number = this.readerLifecycleGeneration + 1
@@ -3092,7 +3095,7 @@ export struct ReaderPage {
   @Monitor('readerPresentation.mode')
   onReaderModePresentationChanged(): void {
     if (this.readerPresentationReady) {
-      this.applyReaderMode(this.readerPresentation.mode)
+      this.applyReaderMode(this.readerPresentation.legacyMode)
     }
   }
 
@@ -3161,6 +3164,17 @@ export struct ReaderPage {
       this.resetReaderEnhancementInteractionPause()
       this.readerEnhancementStates = []
     }
+  }
+
+  @Monitor('displayRouteActive', 'displayVisibility.foreground', 'readerThumbnailTransition.presentationEpoch')
+  private showEntryDirection(): void {
+    if (this.entryDirectionShown || !this.readerPresentationReady || !this.displayRouteActive ||
+      !this.displayVisibility.foreground || this.readerClosing || this.galleryId <= 0) return
+    const root = this.readerThumbnailTransition
+    const galleryId = this.galleryId.toString()
+    if (root.galleryId === galleryId && root.active() && !root.presentationSettledFor(galleryId)) return
+    this.entryDirectionShown = true
+    showNhReaderEntryDirection(this.getUIContext(), this.readerPresentation.legacyMode)
   }
 
   @Monitor('readerThumbnailTransition.presentationEpoch')
@@ -3281,7 +3295,7 @@ export struct ReaderPage {
   /** Effective spread mode mirrors NextE: horizontal paged mode plus the persisted switch. */
   private isDoublePageActive(): boolean {
     return ReaderSpreadResolver.isDoublePage(
-      this.readerPresentation.mode,
+      this.readerPresentation.legacyMode,
       this.readerPresentation.doublePageEnabled,
     )
   }
@@ -3392,6 +3406,7 @@ export struct ReaderPage {
     }
     this.readerEnhancementEnabled = this.readerPresentation.superResolutionEnabled
     this.readerPresentationReady = true
+    this.showEntryDirection()
     this.syncVolumeKeyConsumer()
     this.notifyReaderPresentation()
     this.applyWindowPolicy()
@@ -3775,17 +3790,17 @@ export struct ReaderPage {
   }
 
   private isPagedMode(): boolean {
-    return this.readerPresentation.mode === NhReaderMode.PAGED ||
-      this.readerPresentation.mode === NhReaderMode.PAGED_RTL ||
-      this.readerPresentation.mode === NhReaderMode.PAGED_VERTICAL
+    return this.readerPresentation.legacyMode === NhReaderMode.PAGED ||
+      this.readerPresentation.legacyMode === NhReaderMode.PAGED_RTL ||
+      this.readerPresentation.legacyMode === NhReaderMode.PAGED_VERTICAL
   }
 
   private isRightToLeftPagedMode(): boolean {
-    return this.readerPresentation.mode === NhReaderMode.PAGED_RTL
+    return this.readerPresentation.legacyMode === NhReaderMode.PAGED_RTL
   }
 
   private isVerticallyPagedMode(): boolean {
-    return this.readerPresentation.mode === NhReaderMode.PAGED_VERTICAL
+    return this.readerPresentation.legacyMode === NhReaderMode.PAGED_VERTICAL
   }
 
   /**
@@ -3904,7 +3919,7 @@ export struct ReaderPage {
 
   /** Publishes one local choice; the monitor below preserves the current route and page. */
   private setReaderMode(mode: NhReaderMode): void {
-    if (mode === this.readerPresentation.mode) {
+    if (mode === this.readerPresentation.legacyMode) {
       return
     }
     ReaderPresentationService.setMode(this.context(), mode).catch((): void => {
@@ -3923,8 +3938,8 @@ export struct ReaderPage {
   }
 
   private isHorizontalPagedMode(): boolean {
-    return this.readerPresentation.mode === NhReaderMode.PAGED ||
-      this.readerPresentation.mode === NhReaderMode.PAGED_RTL
+    return this.readerPresentation.legacyMode === NhReaderMode.PAGED ||
+      this.readerPresentation.legacyMode === NhReaderMode.PAGED_RTL
   }
 
   private toggleDoublePage(): void {
@@ -3988,13 +4003,13 @@ export struct ReaderPage {
   }
 
   private cropBordersEnabledForCurrentMode(): boolean {
-    return this.readerPresentation.mode === NhReaderMode.VERTICAL
+    return this.readerPresentation.legacyMode === NhReaderMode.VERTICAL
       ? this.readerPresentation.cropBordersContinuous
       : this.readerPresentation.cropBordersPaged
   }
 
   private toggleCropBordersForCurrentMode(): void {
-    if (this.readerPresentation.mode === NhReaderMode.VERTICAL) {
+    if (this.readerPresentation.legacyMode === NhReaderMode.VERTICAL) {
       ReaderPresentationService.setCropBordersContinuous(
         this.context(),
         !this.readerPresentation.cropBordersContinuous,
@@ -6105,7 +6120,7 @@ export struct ReaderPage {
         this.toggleDoublePage()
       })
       ReaderModeControl({
-        readerMode: this.readerPresentation.mode,
+        readerMode: this.readerPresentation.legacyMode,
         onModeChange: (mode: NhReaderMode): void => { this.setReaderMode(mode) },
       })
     }

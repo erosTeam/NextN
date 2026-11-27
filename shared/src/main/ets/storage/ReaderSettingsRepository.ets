@@ -5,6 +5,7 @@ import {
   NhReaderColumnMode,
   NhReaderImageScalingQuality,
   NhReaderMode,
+  isNhReaderHorizontalContinuousMode,
   NhReaderSpreadLayout,
   NhReaderSuperResolutionModel,
   READER_SUPER_RESOLUTION_MAX_SOURCE_HEIGHT,
@@ -55,7 +56,7 @@ export class ReaderSettingsRepository {
   private static writeTail: Promise<void> = Promise.resolve()
 
   private static normalizeMode(value: string): NhReaderMode {
-    if (value === NhReaderMode.VERTICAL ||
+    if (value === NhReaderMode.VERTICAL || isNhReaderHorizontalContinuousMode(value) ||
       value === NhReaderMode.PAGED ||
       value === NhReaderMode.PAGED_RTL ||
       value === NhReaderMode.PAGED_VERTICAL) {

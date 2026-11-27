@@ -9,22 +9,26 @@ const require = createRequire(import.meta.url)
 const ts = require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript')
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const core = require(path.join(root, 'third_party/reader-kit/tests/load-core.cjs'))('ReaderDisplayMap')
-const enums = {
-  NhReaderMode: { PAGED: 'paged', PAGED_RTL: 'paged_rtl', PAGED_VERTICAL: 'paged_vertical', VERTICAL: 'vertical' },
-  NhReaderColumnMode: { ODD_LEFT: 'odd_left', EVEN_LEFT: 'even_left' },
-  NhReaderSpreadLayout: { JOINED: 'joined', SPLIT: 'split' },
-}
-
-function compile(source, deps) {
+function compile(source, deps, globals = {}) {
   const out = {}
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
-    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
-  } }).outputText, { exports: out, require: name => {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, experimentalDecorators: true,
+  } }).outputText, { exports: out, ...globals, require: name => {
     assert.ok(name in deps, name)
     return deps[name]
   } })
   return out
 }
+
+const modelDeps = {
+  './NhReaderTapZone': { NhReaderTapZoneLayout: { RIGHT_LEFT: 'right_left' }, NhReaderTapZoneInvert: { NONE: 'none' } },
+  './ReaderPageCropBounds': { ReaderPageCropStrength: { STANDARD: 'standard' } },
+}
+const enums = compile(fs.readFileSync(path.join(root, 'shared/src/main/ets/model/NhReaderSettings.ets'), 'utf8'), modelDeps)
+
+const initial = compile(fs.readFileSync(path.join(root, 'feature/reader/src/main/ets/lab/NextNReaderInitialPolicy.ets'), 'utf8'), {
+  '@reader-kit/core': core, shared: enums,
+})
 
 let state, column, events
 const service = {
@@ -47,6 +51,7 @@ const source = fs.readFileSync(path.join(root,
 const Runtime = compile(source, {
   '@kit.AbilityKit': {}, '@reader-kit/core': core,
   shared: { ...enums, ReaderPresentationService: service, ReaderSettingsRepository: repository },
+  './NextNReaderInitialPolicy': initial,
 }).NextNReaderRuntimePreferences
 
 function reset(extra = {}) {
@@ -109,6 +114,8 @@ for (const doublePageEnabled of [true, false]) {
     [{ layout: 'single', direction: 'rtl' }, 'paged_rtl'],
     [{ layout: 'single', pagingAxis: 'vertical' }, 'paged_vertical'],
     [{ layout: 'continuous' }, 'vertical'],
+    [{ layout: 'continuous', continuousAxis: 'horizontal', direction: 'ltr' }, 'horizontal_continuous_ltr'],
+    [{ layout: 'continuous', continuousAxis: 'horizontal', direction: 'rtl' }, 'horizontal_continuous_rtl'],
     [{ layout: 'single', direction: 'ltr' }, 'paged'],
   ]) {
     events = []
@@ -119,6 +126,34 @@ for (const doublePageEnabled of [true, false]) {
     await Runtime.applyReadingMode({}, policy(choice))
     assert.deepEqual(events, ['restore'])
   }
+}
+
+const { ReaderPresentationState } = compile(fs.readFileSync(path.join(root,
+  'shared/src/main/ets/state/ReaderPresentationState.ets'), 'utf8'), {
+  '@kit.ArkUI': {},
+  '../model/NhReaderSettings': enums,
+  '../model/NhReaderTapZone': modelDeps['./NhReaderTapZone'],
+  '../model/ReaderPageCropBounds': modelDeps['./ReaderPageCropBounds'],
+}, { ObservedV2: value => value, Trace() {} })
+for (const [mode, direction, legacyMode] of [
+  ['horizontal_continuous_ltr', 'ltr', 'paged'],
+  ['horizontal_continuous_rtl', 'rtl', 'paged_rtl'],
+]) {
+  const presentation = new ReaderPresentationState()
+  presentation.mode = mode
+  presentation.doublePageEnabled = true
+  presentation.tapZoneLayoutPaged = 'paged preference'
+  presentation.tapZoneLayoutContinuous = 'continuous preference'
+  const saved = presentation.snapshot()
+  const resolved = initial.NextNReaderInitialPolicy.resolve(saved, enums.NhReaderColumnMode.ODD_LEFT)
+  assert.deepEqual([resolved.layout, resolved.continuousAxis, resolved.direction], ['continuous', 'horizontal', direction])
+  assert.equal(initial.NextNReaderInitialPolicy.modeForPolicy(resolved), mode)
+  assert.equal(saved.activeTapZoneLayout(), 'continuous preference')
+  assert.equal(presentation.legacyMode, legacyMode)
+  assert.equal(presentation.activeTapZoneLayout(), 'paged preference')
+  assert.equal(presentation.mode, mode)
+  initial.NextNReaderInitialPolicy.applyMode(resolved, enums.NhReaderMode.VERTICAL, true)
+  assert.deepEqual([resolved.layout, resolved.continuousAxis, resolved.direction], ['continuous', 'vertical', 'ltr'])
 }
 
 reset()

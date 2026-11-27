@@ -4,6 +4,7 @@ import {
   NhReaderImplementation,
   NhReaderImageScalingQuality,
   NhReaderMode,
+  isNhReaderHorizontalContinuousMode,
   NhReaderPresentation,
   NhReaderSpreadLayout,
   NhReaderSuperResolutionModel,
@@ -419,7 +420,7 @@ export class ReaderPresentationService {
   }
 
   private static normalizeMode(mode: NhReaderMode): NhReaderMode {
-    if (mode === NhReaderMode.VERTICAL || mode === NhReaderMode.PAGED ||
+    if (mode === NhReaderMode.VERTICAL || isNhReaderHorizontalContinuousMode(mode) || mode === NhReaderMode.PAGED ||
       mode === NhReaderMode.PAGED_RTL || mode === NhReaderMode.PAGED_VERTICAL) {
       return mode
     }

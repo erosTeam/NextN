@@ -30,7 +30,8 @@ import {
   supportsCommentTranslation,
 } from 'shared'
 import { common } from '@kit.AbilityKit'
-import { KeyboardAvoidMode } from '@kit.ArkUI'
+import { KeyboardAvoidMode, uiMaterial } from '@kit.ArkUI'
+import { deviceInfo } from '@kit.BasicServicesKit'
 import { HdsNavDestination } from '@kit.UIDesignKit'
 import { GalleryCommentCard } from '../components/GalleryCommentCard'
 
@@ -98,6 +99,7 @@ export struct GalleryCommentsPage {
   @Local replyTargetPreview: string = ''
   @Local isCommentSubmitting: boolean = false
   @Local commentSubmitError: string = ''
+  private commentComposerMaterial: uiMaterial.Material | undefined = this.createCommentComposerMaterial()
   /** Per-comment render states (NextE renderStateMap parity). */
   private renderStateMap: Map<number, CommentTranslationRenderState> = new Map()
   /**
@@ -1012,20 +1014,69 @@ export struct GalleryCommentsPage {
     .width('100%')
   }
 
+  private createCommentComposerMaterial(): uiMaterial.Material | undefined {
+    if (deviceInfo.apiAvailable('26.0.0')) {
+      if (uiMaterial.isImmersiveMaterialSupported() &&
+        uiMaterial.getMaterialInfo().state !== uiMaterial.MaterialState.DISABLE) {
+        return new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.REGULAR, applyShadow: false })
+      }
+    }
+    return undefined
+  }
+
+  @Builder
+  private CommentComposerMaterialRow() {
+    if (deviceInfo.apiAvailable('26.0.0')) {
+      Row()
+        .width('100%')
+        .height('100%')
+        .borderRadius(COMMENT_COMPOSER_RADIUS)
+        .backgroundColor(Color.Transparent)
+        .systemMaterial(this.commentComposerMaterial)
+    }
+  }
+
   @Builder
   private CommentComposerSurface() {
-    Column({ space: COMMENT_COMPOSER_INNER_GAP }) {
-      this.CommentComposerFields()
+    Stack() {
+      // Ordinary containers receive systemMaterial only inside a system bar.
+      // The input defines this stack's size, so the background follows reply and keyboard layout.
+      if (deviceInfo.apiAvailable('26.0.0')) {
+        if (this.commentComposerMaterial !== undefined) {
+          Navigation() {}
+            .title({ builder: this.CommentComposerMaterialRow, height: '100%' }, {
+              barStyle: BarStyle.STACK,
+              backgroundColor: Color.Transparent,
+              backgroundBlurStyle: BlurStyle.NONE,
+              systemMaterial: uiMaterial.Material.empty,
+            })
+            .mode(NavigationMode.Stack)
+            .hideBackButton(true)
+            .hideToolBar(true)
+            .width('100%')
+            .height(LayoutPolicy.matchParent)
+            .backgroundColor(Color.Transparent)
+            .borderRadius(COMMENT_COMPOSER_RADIUS)
+            .clip(true)
+            .hitTestBehavior(HitTestMode.None)
+            .accessibilityLevel('no-hide-descendants')
+        }
+      }
+      Column({ space: COMMENT_COMPOSER_INNER_GAP }) {
+        this.CommentComposerFields()
+      }
+      .width('100%')
+      .padding({
+        left: COMMENT_COMPOSER_INNER_GAP,
+        right: COMMENT_COMPOSER_INNER_GAP,
+        top: COMMENT_COMPOSER_INNER_GAP,
+        bottom: COMMENT_COMPOSER_INNER_GAP,
+      })
+      .backdropBlur(this.commentComposerMaterial === undefined ? ThemeTokens.FROSTED_SURFACE_BLUR_RADIUS : 0)
+      .backgroundColor(this.commentComposerMaterial === undefined ? this.composerBlurTint() : Color.Transparent)
+      .borderRadius(COMMENT_COMPOSER_RADIUS)
     }
     .width('100%')
-    .padding({
-      left: COMMENT_COMPOSER_INNER_GAP,
-      right: COMMENT_COMPOSER_INNER_GAP,
-      top: COMMENT_COMPOSER_INNER_GAP,
-      bottom: COMMENT_COMPOSER_INNER_GAP,
-    })
-    .backdropBlur(ThemeTokens.FROSTED_SURFACE_BLUR_RADIUS)
-    .backgroundColor(this.composerBlurTint())
     .border({ width: this.composerBorderWidth(), color: this.composerBorderColor() })
     .borderRadius(COMMENT_COMPOSER_RADIUS)
     .shadow(ShadowStyle.OUTER_DEFAULT_MD)

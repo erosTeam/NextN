@@ -45,6 +45,13 @@ export class ReaderPresentationState {
   @Trace superResolutionMaxHeight: number = READER_SUPER_RESOLUTION_MAX_SOURCE_HEIGHT
   @Trace readerImplementation: NhReaderImplementation = NhReaderImplementation.SHARED
 
+  /** Legacy uses matching pagination without changing the saved continuous mode. */
+  get legacyMode(): NhReaderMode {
+    if (this.mode === NhReaderMode.HORIZONTAL_CONTINUOUS_LTR) return NhReaderMode.PAGED
+    if (this.mode === NhReaderMode.HORIZONTAL_CONTINUOUS_RTL) return NhReaderMode.PAGED_RTL
+    return this.mode
+  }
+
   replace(presentation: NhReaderPresentation): void {
     this.mode = presentation.mode
     this.keepScreenOn = presentation.keepScreenOn
@@ -102,11 +109,11 @@ export class ReaderPresentationState {
   }
 
   activeTapZoneLayout(): NhReaderTapZoneLayout {
-    return this.mode === NhReaderMode.VERTICAL ? this.tapZoneLayoutContinuous : this.tapZoneLayoutPaged
+    return this.legacyMode === NhReaderMode.VERTICAL ? this.tapZoneLayoutContinuous : this.tapZoneLayoutPaged
   }
 
   activeTapZoneInvert(): NhReaderTapZoneInvert {
-    return this.mode === NhReaderMode.VERTICAL ? this.tapZoneInvertContinuous : this.tapZoneInvertPaged
+    return this.legacyMode === NhReaderMode.VERTICAL ? this.tapZoneInvertContinuous : this.tapZoneInvertPaged
   }
 }
 

@@ -12,6 +12,16 @@ export enum NhReaderMode {
   PAGED = 'paged',
   PAGED_RTL = 'paged_rtl',
   PAGED_VERTICAL = 'paged_vertical',
+  HORIZONTAL_CONTINUOUS_LTR = 'horizontal_continuous_ltr',
+  HORIZONTAL_CONTINUOUS_RTL = 'horizontal_continuous_rtl',
+}
+
+export function isNhReaderHorizontalContinuousMode(mode: string): boolean {
+  return mode === NhReaderMode.HORIZONTAL_CONTINUOUS_LTR || mode === NhReaderMode.HORIZONTAL_CONTINUOUS_RTL
+}
+
+export function isNhReaderContinuousMode(mode: string): boolean {
+  return mode === NhReaderMode.VERTICAL || isNhReaderHorizontalContinuousMode(mode)
 }
 
 /** Per-gallery page pairing parity for horizontal double-page reading. */
@@ -141,10 +151,10 @@ export class NhReaderPresentation {
   }
 
   activeTapZoneLayout(): NhReaderTapZoneLayout {
-    return this.mode === NhReaderMode.VERTICAL ? this.tapZoneLayoutContinuous : this.tapZoneLayoutPaged
+    return isNhReaderContinuousMode(this.mode) ? this.tapZoneLayoutContinuous : this.tapZoneLayoutPaged
   }
 
   activeTapZoneInvert(): NhReaderTapZoneInvert {
-    return this.mode === NhReaderMode.VERTICAL ? this.tapZoneInvertContinuous : this.tapZoneInvertPaged
+    return isNhReaderContinuousMode(this.mode) ? this.tapZoneInvertContinuous : this.tapZoneInvertPaged
   }
 }

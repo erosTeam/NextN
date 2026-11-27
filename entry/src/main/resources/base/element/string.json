@@ -2917,6 +2917,14 @@
       "value": "Continuous vertical"
     },
     {
+      "name": "settings_reader_mode_horizontal_continuous_ltr",
+      "value": "Continuous left to right"
+    },
+    {
+      "name": "settings_reader_mode_horizontal_continuous_rtl",
+      "value": "Continuous right to left"
+    },
+    {
       "name": "settings_reader_layout_save_failed",
       "value": "Unable to save Reader layout preference"
     },
