@@ -27,6 +27,7 @@ export class DownloadQueueAction {
 @ObservedV2
 export class DownloadQueueActionState {
   @Trace selectionMode: boolean = false
+  @Trace selectedExportable: number = 0
   @Trace selectedCount: number = 0
   @Trace selectedPausable: number = 0
   @Trace selectedResumable: number = 0

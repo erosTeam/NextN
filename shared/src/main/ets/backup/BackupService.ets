@@ -1,3 +1,5 @@
+import { BackupSecretDenylist } from './BackupSecretDenylist'
+import { connectReaderDisplay } from '../state/ReaderDisplayState'
 import { PageBookmarkRepository } from '../storage/PageBookmarkRepository'
 import { ReaderLayoutPresets } from '../settings/ReaderLayoutPresets'
 import { common } from '@kit.AbilityKit'
@@ -21,6 +23,7 @@ import {
   BackupParseResult,
   BackupPreview,
   BackupRestoreResult,
+  BackupRestorePhase,
   BackupSectionName,
   BackupSettingsValue,
 } from './BackupTypes'
@@ -45,6 +48,10 @@ type SettingsMap = Record<string, BackupSettingsValue>
  * restore transaction gains the same suspend/resume guard then.
  */
 export class BackupService {
+  // A section name is not evidence of decryption. Only an envelope returned by
+  // decryptAndPreview can enter the credential/account transition.
+  private static decrypted: WeakSet<BackupEnvelopeV1> = new WeakSet<BackupEnvelopeV1>()
+
   static async serializeBackup(
     context: common.UIAbilityContext,
     metadata: BackupAppMetadata,
@@ -75,7 +82,8 @@ export class BackupService {
     metadata: BackupAppMetadata,
     options: BackupExportOptions,
   ): Promise<BackupEnvelopeV1> {
-    const prefs: SettingsMap = await BackupPreferencesAdapter.exportPreferences(context)
+    await connectReaderDisplay().finishWrites()
+    const prefs: SettingsMap = await BackupPreferencesAdapter.exportPortablePreferences(context)
     const localData: BackupLocalDataSection = await BackupLocalDataAdapter.exportSection(context)
     const sections: BackupSectionName[] = ['preferences', 'localData']
     const data: BackupData = { preferences: prefs, localData: localData }
@@ -91,6 +99,7 @@ export class BackupService {
       counts: {
         preferences: BackupPreferencesAdapter.count(prefs),
         localData: {
+          pageBookmarks: localData.pageBookmarks?.length ?? 0,
           readProgress: localData.readProgress.length,
           viewedHistory: localData.viewedHistory.length,
           searchHistory: localData.searchHistory.length,
@@ -194,22 +203,39 @@ export class BackupService {
     ) {
       return { ok: false, code: 'unsupported_version', message: 'unsupported backup version' }
     }
-    if (
-      !Array.isArray(envelope.sections) ||
-      !BackupService.hasCompleteLocalDataTopology(envelope)
-    ) {
-      return { ok: false, code: 'malformed', message: 'backup sections are malformed' }
+    if (Array.isArray(envelope.sections) && !fromEncrypted && envelope.sections.indexOf('secrets') >= 0) {
+      return { ok: false, code: 'plaintext_secret', message: 'plaintext_secret' }
     }
-    // The 'secrets' section is valid ONLY inside a decrypted container; reject it in plaintext so
-    // credentials can never ride in cleartext.
-    if (!fromEncrypted && envelope.sections.indexOf('secrets') >= 0) {
-      return { ok: false, code: 'malformed', message: 'unexpected encrypted section' }
+    if (!fromEncrypted && BackupService.containsCredentials(envelope.data)) {
+      return { ok: false, code: 'plaintext_secret', message: 'plaintext_secret' }
+    }
+    if (!BackupService.hasCompleteLocalDataTopology(envelope)) {
+      return { ok: false, code: 'malformed', message: 'backup sections are malformed' }
     }
     const checksumOk: boolean = await BackupChecksum.verifyEnvelope(envelope)
     if (!checksumOk) {
       return { ok: false, code: 'bad_checksum', message: 'backup failed integrity check' }
     }
+    if (fromEncrypted) BackupService.decrypted.add(envelope)
     return { ok: true, envelope: envelope, code: '', message: '' }
+  }
+
+  private static containsCredentials(data: BackupData): boolean {
+    if (!data || typeof data !== 'object') return false
+    if (data.secrets !== undefined) return true
+    const prefs = data.preferences
+    return !!prefs && typeof prefs === 'object' &&
+      Object.keys(prefs).some((key: string): boolean => BackupSecretDenylist.isSecret(key))
+  }
+
+  private static validValues(values: SettingsMap): boolean {
+    if (!values || typeof values !== 'object' || Array.isArray(values)) return false
+    for (const key of Object.keys(values)) {
+      const value = values[key]
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype' ||
+        (typeof value !== 'boolean' && typeof value !== 'string' && !Number.isFinite(value))) return false
+    }
+    return true
   }
 
   private static isTooLarge(raw: string): boolean {
@@ -232,16 +258,43 @@ export class BackupService {
    * replacements.
    */
   private static hasCompleteLocalDataTopology(envelope: BackupEnvelopeV1): boolean {
+    if (!envelope || envelope.magic !== BACKUP_MAGIC || envelope.appId !== BACKUP_APP_ID ||
+      envelope.schemaVersion !== BACKUP_SCHEMA_VERSION ||
+      envelope.minSupportedSchemaVersion !== BACKUP_MIN_SUPPORTED_SCHEMA_VERSION ||
+      !Array.isArray(envelope.sections) || !envelope.sections.includes('preferences') ||
+      new Set<BackupSectionName>(envelope.sections).size !== envelope.sections.length ||
+      !envelope.counts || typeof envelope.counts !== 'object' || Array.isArray(envelope.counts)) return false
     const data: BackupData | undefined = envelope.data
     if (data === undefined || data === null || typeof data !== 'object' || Array.isArray(data)) {
       return false
     }
+    const counts = envelope.counts
+    if (data.preferences === undefined || !BackupService.validValues(data.preferences) ||
+      counts.preferences !== Object.keys(data.preferences).length ||
+      envelope.sections.includes('secrets') !== (data.secrets !== undefined) ||
+      (data.secrets === undefined ? counts.secrets !== undefined :
+        !BackupService.validValues(data.secrets) || counts.secrets !== Object.keys(data.secrets).length)) return false
     const declaresLocalData: boolean = envelope.sections.indexOf('localData') >= 0
     const localData: BackupLocalDataSection | undefined = data.localData
     if (declaresLocalData !== (localData !== undefined)) {
       return false
     }
-    return localData === undefined || BackupLocalDataAdapter.hasCompleteRestoreShape(localData)
+    const expected = 1 + (declaresLocalData ? 1 : 0) + (data.secrets === undefined ? 0 : 1)
+    if (envelope.sections.length !== expected || Object.keys(data).length !== expected) return false
+    const c = counts.localData
+    if (localData === undefined) return c === undefined
+    if (!BackupLocalDataAdapter.hasCompleteRestoreShape(localData)) return false
+    // Early V1 snapshots omit optional counters. A supplied counter must match the actual dataset.
+    if (c === undefined) return true
+    return c !== null && typeof c === 'object' && !Array.isArray(c) &&
+      c.readProgress === localData.readProgress.length && c.viewedHistory === localData.viewedHistory.length &&
+      c.searchHistory === localData.searchHistory.length && c.quickSearches === localData.quickSearches.length &&
+      c.localBlockRules === localData.localBlock.rules.length &&
+      c.settingsTableGroups === Object.keys(localData.settingsTables).length &&
+      (c.pageBookmarks === undefined || c.pageBookmarks === (localData.pageBookmarks?.length ?? 0)) &&
+      (c.homeSubtabs === undefined || c.homeSubtabs === (localData.homeSubtabs?.profiles.length ?? 0)) &&
+      (c.localUserTags === undefined || c.localUserTags === (localData.localUserTags?.length ?? 0)) &&
+      (c.localUserTagSettings === undefined || c.localUserTagSettings === (localData.localUserTagSettings?.length ?? 0))
   }
 
   static preview(envelope: BackupEnvelopeV1): BackupPreview {
@@ -259,28 +312,32 @@ export class BackupService {
     context: common.UIAbilityContext,
     envelope: BackupEnvelopeV1,
   ): Promise<BackupRestoreResult> {
-    if (
-      !Array.isArray(envelope.sections) ||
-      !BackupService.hasCompleteLocalDataTopology(envelope)
-    ) {
-      return {
-        ok: false,
-        restoredSections: [],
-        failedSections: ['localData'],
-        message: 'backup local data is malformed',
-      }
+    const fromEncrypted = BackupService.decrypted.has(envelope)
+    if (!fromEncrypted && envelope && BackupService.containsCredentials(envelope.data)) {
+      return { ok: false, restoredSections: [], failedSections: ['secrets'], phase: 'plaintext_secret', message: 'plaintext_secret' }
     }
-    const fromEncrypted: boolean = envelope.sections.indexOf('secrets') >= 0
+    if (!BackupService.hasCompleteLocalDataTopology(envelope)) {
+      return { ok: false, restoredSections: [], failedSections: [], phase: 'invalid', message: 'invalid' }
+    }
     let accountTransitionEpoch: number = -1
     if (!await PageBookmarkRepository.beginRestore()) {
-      return { ok: false, restoredSections: [], failedSections: ['localData'], message: 'Restore in progress' }
+      return { ok: false, restoredSections: [], failedSections: ['localData'], phase: 'snapshot', message: 'snapshot' }
     }
     let committed = false
-    await ReaderLayoutPresets.beginRestore()
-    SyncScheduler.suspendAutomaticSync()
+    let suspended = false
+    let phase: BackupRestorePhase = 'snapshot'
+    let failedSection: BackupSectionName = 'preferences'
     try {
+      await ReaderLayoutPresets.beginRestore()
+      phase = 'sync'
+      SyncScheduler.suspendAutomaticSync()
+      suspended = true
+      phase = 'snapshot'
+      await connectReaderDisplay().finishWrites()
       const rollbackPreferences: SettingsMap = await BackupPreferencesAdapter.exportPreferences(context)
+      failedSection = 'localData'
       const rollbackLocalData: BackupLocalDataSection = await BackupLocalDataAdapter.exportSection(context)
+      failedSection = 'secrets'
       const rollbackSecrets: SettingsMap = await BackupSecretsAdapter.exportSecrets(context, false)
       if (fromEncrypted) {
         accountTransitionEpoch = await NhAccountSessionService.beginBackupRestoreTransition(context)
@@ -289,11 +346,11 @@ export class BackupService {
             ok: false,
             restoredSections: [],
             failedSections: ['secrets'],
-            message: 'account session transition is already in progress',
+            phase: 'snapshot', message: 'snapshot',
           }
         }
       }
-      let failedSection: BackupSectionName = 'preferences'
+      phase = 'write'
       try {
         if (envelope.data.preferences !== undefined) {
           failedSection = 'preferences'
@@ -311,34 +368,35 @@ export class BackupService {
           failedSection = 'secrets'
           await BackupSecretsAdapter.restoreSecrets(context, envelope.data.secrets, false)
         }
+        phase = 'webdav'
+        failedSection = 'secrets'
         await BackupPreferencesAdapter.restoreWebDavCredentialGroup(
           context,
           envelope.data.preferences === undefined ? {} : envelope.data.preferences,
           envelope.data.secrets === undefined ? {} : envelope.data.secrets,
           fromEncrypted,
         )
-        // Re-hydrate live state from the freshly written stores.
+        phase = 'reapply'
+        failedSection = 'preferences'
         await BackupPreferencesAdapter.reapply(context)
+        failedSection = 'secrets'
         await BackupSecretsAdapter.reapply(context)
+        failedSection = 'localData'
         await NhLocalUserTagService.restore(context)
         committed = true
       } catch (error) {
-        let message: string = 'Restore failed'
-        try {
-          await BackupPreferencesAdapter.replace(context, rollbackPreferences, false)
-          await BackupLocalDataAdapter.restoreSection(context, rollbackLocalData)
-          await BackupSecretsAdapter.restoreSecrets(context, rollbackSecrets, true)
-          await BackupPreferencesAdapter.reapply(context)
-          await BackupSecretsAdapter.reapply(context)
-          await NhLocalUserTagService.restore(context)
-        } catch (rollbackError) {
-          message = 'Restore and rollback failed'
-        }
+        // Restore independent stores even if one rollback step fails. Never report
+        // a complete rollback until the live models have also been rehydrated.
+        let reverted = true
+        try { await BackupPreferencesAdapter.replace(context, rollbackPreferences, false) } catch (_) { reverted = false }
+        try { await BackupLocalDataAdapter.restoreSection(context, rollbackLocalData) } catch (_) { reverted = false }
+        try { await BackupSecretsAdapter.restoreSecrets(context, rollbackSecrets, true) } catch (_) { reverted = false }
+        try { await BackupPreferencesAdapter.reapply(context) } catch (_) { reverted = false }
+        try { await BackupSecretsAdapter.reapply(context) } catch (_) { reverted = false }
+        try { await NhLocalUserTagService.restore(context) } catch (_) { reverted = false }
         return {
-          ok: false,
-          restoredSections: [],
-          failedSections: [failedSection],
-          message: message,
+          ok: false, restoredSections: [], failedSections: [failedSection],
+          phase: phase, rollback: reverted ? 'reverted' : 'failed', message: phase,
         }
       }
       return {
@@ -351,8 +409,8 @@ export class BackupService {
       return {
         ok: false,
         restoredSections: [],
-        failedSections: ['preferences'],
-        message: 'backup rollback snapshot failed',
+        failedSections: phase === 'sync' ? [] : [failedSection],
+        phase: phase, message: phase,
       }
     } finally {
       if (accountTransitionEpoch >= 0) {
@@ -360,7 +418,7 @@ export class BackupService {
       }
       ReaderLayoutPresets.endRestore()
       PageBookmarkRepository.endRestore(context, committed)
-      SyncScheduler.resumeAutomaticSync()
+      if (suspended) SyncScheduler.resumeAutomaticSync()
     }
   }
 }

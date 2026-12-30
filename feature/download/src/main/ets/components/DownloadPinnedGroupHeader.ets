@@ -100,6 +100,9 @@ export struct DownloadPinnedGroupHeader {
         .padding(this.captionSides())
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
+        .accessibilityRole(AccessibilityRoleType.BUTTON)
+        .accessibilityDescription(this.state.isFolded(this.state.group) ?
+          $r('app.string.download_group_expand') : $r('app.string.download_group_collapse'))
         .onClick((): void => { this.state.toggle(this.state.group) })
       }
     }

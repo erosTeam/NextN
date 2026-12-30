@@ -1,9 +1,10 @@
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
 import { util } from '@kit.ArkTS'
-import { StorageKeys } from '../constants/StorageKeys'
 import { ReaderPresentationState } from '../state/ReaderPresentationState'
 import { ReaderPageGap } from '../model/NhReaderSettings'
+
+const STORE_NAME: string = 'nextn_settings'
 
 export const PRESET_NAME_LIMIT: number = 32
 // A count distinguishes an explicitly empty list from backups predating presets.
@@ -130,7 +131,7 @@ export class ReaderLayoutPresets {
 
   static list(context: common.UIAbilityContext): Promise<ReaderLayoutPreset[]> {
     return ReaderLayoutPresets.ordered(async (): Promise<ReaderLayoutPreset[]> => {
-      const store = await preferences.getPreferences(context, StorageKeys.STORE_SETTINGS)
+      const store = await preferences.getPreferences(context, STORE_NAME)
       return ReaderLayoutPresets.decode(store.getAllSync() as Values)
     })
   }
@@ -138,7 +139,7 @@ export class ReaderLayoutPresets {
   private static edit(context: common.UIAbilityContext, change: (items: ReaderLayoutPreset[]) => void):
     Promise<ReaderLayoutPreset[]> {
     return ReaderLayoutPresets.ordered(async (): Promise<ReaderLayoutPreset[]> => {
-      const store = await preferences.getPreferences(context, StorageKeys.STORE_SETTINGS)
+      const store = await preferences.getPreferences(context, STORE_NAME)
       const before = store.getAllSync() as Values
       const items = ReaderLayoutPresets.decode(before)
       change(items)

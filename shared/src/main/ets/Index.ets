@@ -947,3 +947,5 @@ export { GalleryListReorderState, ReorderRect, connectGalleryListReorder } from 
 export { ImageKnifeProRuntime } from './services/ImageKnifeProRuntime'
 export { ThumbnailGridMotionController, ThumbnailGridRect, computeThumbGridRect, computeThumbGridTotalHeight,
   THUMBNAIL_DEFAULT_LABEL_H } from './state/ThumbnailGridMotion'
+export { ReaderArchiveSource } from './model/ReaderArchiveSource'
+export { ReaderZipArchive } from './services/ReaderZipArchive'

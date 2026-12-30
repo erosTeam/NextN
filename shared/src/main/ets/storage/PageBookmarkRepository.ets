@@ -102,6 +102,9 @@ export class PageBookmarkRepository {
     try {
       const old = new Map<string, PageBookmark>()
       for (const mark of await PageBookmarkRepository.read(store)) old.set(mark.gid + ':' + mark.pageIndex, mark)
+      // A later section can fail after this transaction. During rollback the original
+      // thumbnails are still private files, even for rows removed from the active set.
+      for (const mark of PageBookmarkRepository.obsolete) old.set(mark.gid + ':' + mark.pageIndex, mark)
       const now = await PageBookmarkRepository.clock(store)
       await store.executeSql("UPDATE reader_page_bookmarks SET deleted_at=?,updated_at=?,thumb_path='' " +
         "WHERE scope_key='global' AND deleted_at=0", [now, now])

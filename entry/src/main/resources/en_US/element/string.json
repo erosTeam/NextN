@@ -5290,7 +5290,7 @@
     },
     {
       "name": "download_batch_export_saved",
-      "value": "Exported files are in the download export folder"
+      "value": "Files were exported to the temporary cache. Sharing could not open. Export again to share."
     },
     {
       "name": "page_bookmarks",
@@ -6483,6 +6483,18 @@
     {
       "name": "comic_visual_route_manga_web_confirm_title",
       "value": "Use self-hosted processing?"
+    },
+    {
+      "name": "download_read_export",
+      "value": "Read exported archive"
+    },
+    {
+      "name": "download_archive_unavailable",
+      "value": "The archive is unavailable. Export this download again."
+    },
+    {
+      "name": "settings_write_failed",
+      "value": "Could not save settings"
     }
   ]
 }

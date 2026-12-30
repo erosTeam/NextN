@@ -1,3 +1,4 @@
+import { ReaderArchiveSource } from './ReaderArchiveSource'
 import { NextNReaderBackend } from '../state/NextNReaderBackendSelectionState'
 
 /**
@@ -7,6 +8,7 @@ import { NextNReaderBackend } from '../state/NextNReaderBackendSelectionState'
  * its route on the adaptive root navigation stack.
  */
 export class ReaderRouteParams {
+  archive: ReaderArchiveSource | null = null
   galleryId: number = 0
   initialPageIndex: number = -1
   /** Snapshotted by the NextN shell; reader-kit never selects an app backend. */
@@ -19,7 +21,8 @@ export class ReaderRouteParams {
   routeEpoch: number = 0
 
   constructor(galleryId: number = 0, initialPageIndex: number = -1, routeEpoch: number = 0,
-    backend: NextNReaderBackend = NextNReaderBackend.LEGACY) {
+    backend: NextNReaderBackend = NextNReaderBackend.LEGACY, archive: ReaderArchiveSource | null = null) {
+    this.archive = archive
     this.galleryId = galleryId
     this.initialPageIndex = initialPageIndex >= 0 ? Math.floor(initialPageIndex) : -1
     this.routeEpoch = routeEpoch > 0 ? Math.floor(routeEpoch) : 0

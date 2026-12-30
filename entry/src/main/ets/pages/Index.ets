@@ -1,3 +1,4 @@
+import { ReaderArchiveSource, ReaderLayoutPresets } from 'shared'
 import { ReaderContinuation, ReaderContinuationRuntime, connectReaderContinuationRuntime } from '../continuation/ReaderContinuation'
 import { ReaderContinuationSettingsState, AppPrompt, DownloadQueueService, connectReaderContinuationSettings } from 'shared'
 import { ReaderGallerySettings } from 'shared'
@@ -206,6 +207,7 @@ const ROUTE_CONTENT_FILTERS: string = 'contentFilters'
 const ROUTE_LOCAL_USER_TAGS: string = 'localUserTags'
 const ROUTE_HISTORY: string = 'history'
 const ROUTE_READER_SETTINGS: string = 'readerSettings'
+const ROUTE_READER_PRESETS: string = 'readerPresets'
 const ROUTE_READER_SUPER_RESOLUTION_MODELS: string = 'readerSuperResolutionModels'
 const ROUTE_LLM_SOURCE_MANAGER: string = 'llmSourceManager'
 const ROUTE_LLM_MODEL_PICKER: string = 'llmModelPicker'
@@ -1006,7 +1008,11 @@ struct Index {
     // Reuse ordinary root snapshot/flight; never await a second preview in Reader.
     ReaderThumbnailTransitionCoordinator.open(this.getUIContext(), source.sourceScope(), request.work,
       source.pageIndex, source.page, (_animated: boolean): void => {
-        if (!this.readerThumbnailTransition.waitingReader()) {
+        if (this.readerThumbnailTransition.waitingReader()) {
+          // Shared trials have no legacy-reader-surface. Adopt only an armed
+          // root snapshot, leaving ordinary and failed-capture pushes untouched.
+          this.readerThumbnailTransition.adoptRootCloseProxy()
+        } else {
           this.readerEntryTransition = null
           this.releaseReaderEntryClaim()
         }
@@ -1113,6 +1119,8 @@ struct Index {
   private browseSettingsScroller: Scroller = new Scroller()
   private searchSettingsScroller: Scroller = new Scroller()
   private browseDensitySettingsScroller: Scroller = new Scroller()
+  @Local private readerPresetCount: number = -1
+  private presetLoadRevision: number = 0
   private readerSettingsScroller: Scroller = new Scroller()
   private readerSuperResolutionModelsScroller: Scroller = new Scroller()
   private mangaRenderingServiceScroller: Scroller = new Scroller()
@@ -1176,18 +1184,20 @@ struct Index {
         return
       }
       this.continuation.pending = null
+      // The sending gallery may have been longer. Only clamp an explicit continuation,
+      // after its nonempty catalog is prepared. Ordinary -1 still means resume locally.
+      const index = Math.min(incoming.index, this.preparedDetail.pages.length - 1)
       this.readerOverlay.stageDetailSeed(this.preparedDetail)
       this.preparedDetail = null
-      this.openReaderOverlay(new ReaderRouteParams(id, incoming.index, 0, this.resolveProductionReaderBackend()), false)
+      this.openReaderOverlay(new ReaderRouteParams(id, index, 0, this.resolveProductionReaderBackend()), false)
       return
     }
     if (this.preparingContinuation === revision) return
     this.preparingContinuation = revision
-    void this.prepareContinuation(context, revision, id, incoming.index)
+    void this.prepareContinuation(context, revision, id)
   }
 
-  private async prepareContinuation(context: common.UIAbilityContext, revision: number, id: number,
-    page: number): Promise<void> {
+  private async prepareContinuation(context: common.UIAbilityContext, revision: number, id: number): Promise<void> {
     try {
       // Keep the current Reader until the requested page has a usable local or NH catalog.
       const local = await DownloadQueueService.localReaderDetail(context, id)
@@ -1195,7 +1205,7 @@ struct Index {
         !this.continuationSettings.enabled || !this.continuation.ready) return
       const detail = local ?? await NhApiClient.detail(id)
       if (revision !== this.continuation.revision || !this.continuation.pending) return
-      if (detail.id !== id || page >= detail.pages.length) throw new Error('continuation_page_missing')
+      if (detail.id !== id || detail.pages.length === 0) throw new Error('continuation_page_missing')
       this.preparedRevision = revision
       this.preparedDetail = detail
       this.updateContinuation()
@@ -2135,6 +2145,7 @@ struct Index {
       name === ROUTE_SEARCH_SETTINGS ||
       name === ROUTE_BROWSE_DENSITY_SETTINGS ||
       name === ROUTE_READER_SETTINGS ||
+      name === ROUTE_READER_PRESETS ||
       name === ROUTE_DOWNLOAD_SETTINGS ||
       name === ROUTE_CACHE_SETTINGS ||
       name === ROUTE_ADVANCED_SETTINGS ||
@@ -2878,7 +2889,7 @@ struct Index {
       this.downloadSelectionItem(AppStrings.get('download_resume_selected').replace('%s', `${this.downloadQueueActions.selectedResumable}`),
         $r('sys.symbol.play_fill'), DownloadQueueAction.RESUME_SELECTED, this.downloadQueueActions.selectedResumable > 0),
       this.downloadSelectionItem(AppStrings.get('download_export_selected'), $r('sys.symbol.arrow_up_circle'),
-        DownloadQueueAction.EXPORT_SELECTED, this.downloadQueueActions.selectedCount > 0),
+        DownloadQueueAction.EXPORT_SELECTED, this.downloadQueueActions.selectedExportable > 0),
       this.downloadSelectionItem(AppStrings.get('download_delete_task'), $r('sys.symbol.trash'),
         DownloadQueueAction.DELETE_SELECTED, this.downloadQueueActions.selectedCount > 0),
     ]
@@ -3470,6 +3481,7 @@ struct Index {
           params.galleryId,
           params.initialPageIndex,
           params.routeEpoch,
+          params.archive,
         ),
         embedded: true,
         managesTrialWindow: false,
@@ -3861,7 +3873,13 @@ struct Index {
       SettingsPage({
         surface: SettingsSurface.READER,
         scroller: this.readerSettingsScroller,
-        onOpenPresets: (): void => { this.openSettingsRootDestination('readerPresets') },
+        presetCount: this.readerPresetCount,
+        onOpenPresets: (): void => {
+          // A child preserves the Reading branch and its split-pane selection.
+          if (SafeModeGate.routeAllowed(ROUTE_READER_PRESETS)) {
+            this.stack.pushPathByName(ROUTE_READER_PRESETS, '')
+          }
+        },
         onOpenReaderEnhancementModels: (): void => {
           this.pushReaderSuperResolutionModels()
         },
@@ -3870,6 +3888,14 @@ struct Index {
     .titleBar(nextNHdsTitle(AppStrings.get('settings_reader')))
     .hideBackButton(this.rootDestinationBackButtonHidden(ROUTE_READER_SETTINGS))
     .bindToScrollable([this.readerSettingsScroller])
+    .onShown((): void => {
+      const request = ++this.presetLoadRevision
+      ReaderLayoutPresets.list(this.context()).then((items): void => {
+        if (request === this.presetLoadRevision) this.readerPresetCount = items.length
+      }).catch((): void => {
+        if (request === this.presetLoadRevision) this.readerPresetCount = -1
+      })
+    })
   }
 
   @Builder
@@ -3985,7 +4011,6 @@ struct Index {
     .bindToScrollable([this.tagTranslationSettingsScroller])
   }
 
-  @Builder
   @Builder
   private textTranslationPromptProfilesDestination() {
     HdsNavDestination() {
@@ -4134,8 +4159,8 @@ struct Index {
       this.contentFiltersDestination()
     } else if (name === ROUTE_LOCAL_USER_TAGS) {
       this.localUserTagsDestination()
-    } else if (name === 'readerPresets') {
-      ReaderPresetPanel()
+    } else if (name === ROUTE_READER_PRESETS) {
+      ReaderPresetPanel({ hideBackButton: this.rootDestinationBackButtonHidden(ROUTE_READER_PRESETS) })
     } else if (name === ROUTE_READER_SETTINGS) {
       this.readerSettingsDestination()
     } else if (name === ROUTE_READER_SUPER_RESOLUTION_MODELS) {
@@ -4749,6 +4774,10 @@ struct Index {
             scroller: this.rootTabScrollers[2],
             onOpenGallery: (galleryId: number, seed?: NhGallerySummary): void => {
               this.pushGallery(galleryId, seed)
+            },
+            onOpenArchive: (galleryId: number, archive: ReaderArchiveSource): void => {
+              if (this.safeMode.restricted() || this.readerOverlay.visible) return
+              this.openReaderOverlay(new ReaderRouteParams(galleryId, -1, 0, NextNReaderBackend.SHARED, archive))
             },
             onOpenReader: (galleryId: number, animated: boolean): void => {
               this.pushReader(galleryId, -1, animated)

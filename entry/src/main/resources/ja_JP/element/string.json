@@ -5290,7 +5290,7 @@
     },
     {
       "name": "download_batch_export_saved",
-      "value": "エクスポート済みのファイルはダウンロードのエクスポートフォルダーにあります"
+      "value": "一時キャッシュに書き出しましたが共有を開けませんでした。もう一度書き出してください。"
     },
     {
       "name": "page_bookmarks",
@@ -6483,6 +6483,18 @@
     {
       "name": "comic_visual_route_manga_web_confirm_title",
       "value": "セルフホスト処理を使用しますか？"
+    },
+    {
+      "name": "download_read_export",
+      "value": "エクスポートした書庫を読む"
+    },
+    {
+      "name": "download_archive_unavailable",
+      "value": "書庫を開けません。もう一度エクスポートしてください。"
+    },
+    {
+      "name": "settings_write_failed",
+      "value": "設定を保存できませんでした"
     }
   ]
 }

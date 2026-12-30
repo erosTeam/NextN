@@ -37,6 +37,7 @@ export interface BackupCounts {
 }
 
 export interface BackupLocalDataCounts {
+  pageBookmarks?: number
   readProgress: number
   viewedHistory: number
   searchHistory: number
@@ -229,7 +230,11 @@ export interface BackupParseResult {
   message: string
 }
 
+export type BackupRestorePhase = 'invalid' | 'plaintext_secret' | 'sync' | 'snapshot' | 'write' | 'webdav' | 'reapply'
+
 export interface BackupRestoreResult {
+  phase?: BackupRestorePhase
+  rollback?: 'reverted' | 'failed'
   ok: boolean
   restoredSections: BackupSectionName[]
   failedSections: BackupSectionName[]

@@ -81,7 +81,7 @@ export class ReaderOverlayNavigationState {
   open(params: ReaderRouteParams, animated: boolean = true): number {
     const routeEpoch: number = this.nextRouteEpoch + 1
     this.nextRouteEpoch = routeEpoch
-    const routeParams = new ReaderRouteParams(params.galleryId, params.initialPageIndex, routeEpoch, params.backend)
+    const routeParams = new ReaderRouteParams(params.galleryId, params.initialPageIndex, routeEpoch, params.backend, params.archive)
     this.attachStagedDetailSeed(routeParams)
     this.observedPage = -1
     this.activeReader = routeParams.backend === NextNReaderBackend.SHARED ? routeParams : null

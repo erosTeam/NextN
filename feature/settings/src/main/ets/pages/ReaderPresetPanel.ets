@@ -9,6 +9,7 @@ import {
 
 @ComponentV2
 export struct ReaderPresetPanel {
+  @Param hideBackButton: boolean = false
   @Param gallery: ReaderGallerySettings | null = null
   @Local private items: ReaderLayoutPreset[] = []
   @Local private failed: boolean = false
@@ -81,6 +82,11 @@ export struct ReaderPresetPanel {
     this.dialog = -2
     void this.getUIContext().getPromptAction().openCustomDialog({
       builder: (): void => { this.NameDialog() }, autoCancel: true, alignment: DialogAlignment.Center,
+      onDidAppear: (): void => {
+        if (this.active && this.dialog !== -1) {
+          this.getUIContext().getFocusController().requestFocus('nextn-preset-name')
+        }
+      },
       onDidDisappear: (): void => { this.dialog = -1 },
     }).then((id: number): void => {
       this.dialog = id
@@ -128,6 +134,7 @@ export struct ReaderPresetPanel {
     Column({ space: ThemeTokens.SPACE_SM }) {
       Text(this.summary(this.snapshot)).width('100%').fontColor(ThemeTokens.TEXT_SECONDARY)
       TextInput({ text: this.draft, placeholder: AppStrings.get('reader_preset_name') })
+        .id('nextn-preset-name')
         .onChange((value: string): void => { this.draft = value })
         .showError(this.draft.trim().length > PRESET_NAME_LIMIT ?
           AppStrings.format('reader_preset_limit', [String(PRESET_NAME_LIMIT)]) : '')
@@ -233,8 +240,11 @@ export struct ReaderPresetPanel {
     if (!this.gallery) {
       HdsNavDestination() {
         this.ManagementList()
-      }.titleBar(nextNHdsTitle(AppStrings.get('reader_presets')))
-        .backgroundColor($r('sys.color.ohos_id_color_sub_background'))
+      }
+      .titleBar(nextNHdsTitle(AppStrings.get('reader_presets')))
+      .hideBackButton(this.hideBackButton)
+      .bindToScrollable([this.scroller])
+      .backgroundColor($r('sys.color.ohos_id_color_sub_background'))
     } else {
       NextNGroupedListSection() {
         NextNListRow({ title: AppStrings.get('reader_preset_apply'), showChevron: false,

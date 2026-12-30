@@ -208,7 +208,9 @@ export class NextNReaderLabAdapter implements ReaderCatalog, ReaderAssetProvider
       record = { utd: readerShareImageUtdForPath(translatedPath), label: 'IMAGE', title, description: title,
         uri: fileUri.getUriFromPath(translatedPath) }
     } else {
-      const downloadedUri: string = this.source.localPageUri(detail, target.sourceIndex)
+      const archived = await this.source.archivePage?.(target.sourceIndex)
+      cancellation.check()
+      const downloadedUri: string = archived || this.source.localPageUri(detail, target.sourceIndex)
       if (downloadedUri.length > 0) {
         cancellation.check()
         const downloadedPath: string = downloadedUri.startsWith('file://')
@@ -246,7 +248,9 @@ export class NextNReaderLabAdapter implements ReaderCatalog, ReaderAssetProvider
     const detail = this.details.get(page.unit.unit)
     const source = detail?.pages[page.sourceIndex]
     if (detail === undefined || source === undefined) throw new Error('missing_nh_asset')
-    const localUri: string = this.source.localPageUri(detail, page.sourceIndex)
+    const archived = await this.source.archivePage?.(page.sourceIndex)
+    cancellation.check()
+    const localUri: string = archived || this.source.localPageUri(detail, page.sourceIndex)
     if (localUri.length > 0) {
       const localPath: string = localUri.startsWith('file://') ? localUri.substring('file://'.length) : localUri
       const facts = new ReaderImageInformation()

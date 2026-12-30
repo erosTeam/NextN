@@ -1,3 +1,4 @@
+import { commitReaderValues } from './ReaderLayoutPresets'
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
 import { TestLayoutIsolation } from './TestLayoutIsolation'
@@ -36,19 +37,15 @@ export class MotionSettings {
   }
 
   static async setSpeed(context: common.UIAbilityContext, speed: AnimationSpeed): Promise<void> {
-    connectMotionSettings().speed = speed
     if (TestLayoutIsolation.isEnabled()) {
       TestLayoutIsolation.putString('animation_speed', speed)
-      return
+    } else {
+      const store = await preferences.getPreferences(context, 'nextn_layout')
+      const values: Record<string, preferences.ValueType> = {}
+      values['animation_speed'] = speed
+      commitReaderValues(store, values)
     }
-    try {
-      const store: preferences.Preferences = await preferences.getPreferences(
-        context,
-        'nextn_layout',
-      )
-      store.putSync('animation_speed', speed)
-      store.flushSync()
-    } catch (_error) {}
+    connectMotionSettings().speed = speed
   }
 
   static async setLayoutMotion(
@@ -56,18 +53,14 @@ export class MotionSettings {
     mode: string,
   ): Promise<void> {
     const normalized: string = normalizedLayoutMotion(mode)
-    connectMotionSettings().layoutMotion = normalizedLayoutMotion(normalized)
     if (TestLayoutIsolation.isEnabled()) {
       TestLayoutIsolation.putString('layout_motion', normalized)
-      return
+    } else {
+      const store = await preferences.getPreferences(context, 'nextn_layout')
+      const values: Record<string, preferences.ValueType> = {}
+      values['layout_motion'] = normalized
+      commitReaderValues(store, values)
     }
-    try {
-      const store: preferences.Preferences = await preferences.getPreferences(
-        context,
-        'nextn_layout',
-      )
-      store.putSync('layout_motion', normalized)
-      store.flushSync()
-    } catch (_error) {}
+    connectMotionSettings().layoutMotion = normalizedLayoutMotion(normalized)
   }
 }

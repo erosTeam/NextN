@@ -27,6 +27,6 @@ export struct GroupedListSection {
     .padding(this.inset)
     .backgroundColor(this.surfaceColor ??
       ((this.inModal || this.modalGroupedCards) && AppPrompt.systemMaterialSupported()
-        ? $r('app.color.modal_card_background') : $r('app.color.card_background')))
+        ? $r('app.color.modal_card_background') : ThemeTokens.CARD_BACKGROUND))
   }
 }

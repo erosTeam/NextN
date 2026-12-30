@@ -31,6 +31,6 @@ export struct GroupedListItemSection {
     .borderRadius(this.radius)
     .clip(true)
     .padding(this.inset)
-    .backgroundColor($r('app.color.card_background'))
+    .backgroundColor(ThemeTokens.CARD_BACKGROUND)
   }
 }

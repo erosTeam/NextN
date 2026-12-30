@@ -32,6 +32,10 @@ backup. Cache/output exclusions are intentional, not omissions.
 | `shared/src/main/ets/settings/MangaRenderingServiceSettings.ets#RENDERING_SERVICE_STORE` | store | excluded | excluded | Store name only |
 | `shared/src/main/ets/settings/NhClipboardLinkSettings.ets#LAYOUT_STORE` | store | excluded | excluded | Store name only |
 | `shared/src/main/ets/settings/ReadButtonStyleSettings.ets#LAYOUT_STORE` | store | excluded | excluded | Store name only |
+| `shared/src/main/ets/settings/ReaderLayoutPresets.ets#STORE_NAME` | store | excluded | excluded | Existing nextn_settings store |
+| `shared/src/main/ets/settings/ReaderGallerySettings.ets#STORE_NAME` | store | excluded | excluded | Existing nextn_settings store |
+| `shared/src/main/ets/constants/StorageKeys.ets#STORE_SETTINGS` | store | excluded | excluded | Existing nextn_settings store for reader preferences |
+| `shared/src/main/ets/settings/MotionSettings.ets#nextn_layout` | store | excluded | excluded | Existing layout store |
 | `shared/src/main/ets/state/ReaderDisplayState.ets#STORE_NAME` | store | excluded | excluded | Existing nextn_settings store |
 | `shared/src/main/ets/settings/ReaderImageCacheSettings.ets#STORE_NAME` | store | excluded | excluded | Store name only |
 | `shared/src/main/ets/settings/SafeModeSettings.ets#SAFE_MODE_STORE` | store | excluded | excluded | Store name only |
@@ -93,6 +97,13 @@ backup. Cache/output exclusions are intentional, not omissions.
 | `shared/src/main/ets/settings/NhClipboardLinkSettings.ets#ENABLED_KEY` | device-consent | excluded | excluded | Device-local consent |
 | `shared/src/main/ets/settings/NhClipboardLinkSettings.ets#CHANGE_COUNT_KEY` | runtime | excluded | excluded | Device clipboard cursor |
 | `shared/src/main/ets/settings/ReadButtonStyleSettings.ets#READ_BUTTON_STYLE_KEY` | setting | plaintext | excluded | Reader action style |
+| `shared/src/main/ets/services/ReaderPresentationService.ets#reader.ext.v1.*` | setting | plaintext | excluded | Spacing, continuous width and turn distance, enhancement input, persistent indicators. Legacy reader_settings remains authoritative for existing fields. |
+| `shared/src/main/ets/settings/ReaderGallerySettings.ets#reader.gallery.v1.*` | setting | plaintext | excluded | Per-gallery layout, controls, display and paper overrides. The backup-only reader.overrideCount.v1 distinguishes an empty set from a legacy snapshot. |
+| `shared/src/main/ets/settings/ReaderGallerySettings.ets#FAVORITE_KEY` | setting | plaintext | excluded | reader.favoriteSettings.v1 quick settings order |
+| `shared/src/main/ets/settings/ReaderLayoutPresets.ets#READER_PRESETS_KEY` | setting | plaintext | excluded | reader.layoutPresets.v1 count and ordered records, restored as a group. Rollback retains absent keys. |
+| `shared/src/main/ets/constants/StorageKeys.ets#READER_CONTINUATION_ENABLED` | setting | plaintext | excluded | reading.continuationEnabled. Incoming page and route state remain in memory. |
+| `shared/src/main/ets/settings/MotionSettings.ets#animation_speed` | setting | plaintext | excluded | Animation speed in nextn_layout |
+| `shared/src/main/ets/settings/MotionSettings.ets#layout_motion` | setting | plaintext | excluded | Layout transition in nextn_layout. TestLayoutIsolation, fold state and session HD are memory-only. |
 | `shared/src/main/ets/state/ReaderDisplayState.ets#KEY_DISPLAY_SETTINGS` | setting | plaintext | excluded | Reader display filters and brightness; transient previews are not stored |
 | `shared/src/main/ets/settings/ReaderImageCacheSettings.ets#KEY_LIMIT_MB` | setting | plaintext | excluded | Cache size preference, not cache content |
 | `shared/src/main/ets/settings/SafeModeSettings.ets#SAFE_MODE_UNLOCKED_KEY` | runtime | excluded | excluded | Device-local restricted-build escape marker |
@@ -144,6 +155,7 @@ backup. Cache/output exclusions are intentional, not omissions.
 | `tag_translation_meta` | cache | excluded | excluded | Dictionary metadata |
 | `nh_tag_catalog` | remote-cache | excluded | excluded | Regenerable tag catalog |
 | `nh_gallery_detail_cache` | remote-cache | excluded | excluded | Regenerable detail cache |
+| `reader_page_bookmarks` | local-data | localData | excluded | Active scoped page bookmarks. Missing legacy section preserves existing rows. Explicit empty list clears. Thumbnail paths are device local. |
 | `reader_settings` | local-data | localData | excluded | Device-local reader preferences |
 | `account_session` | secret | encrypted-only | excluded | Portable backup carries only verified API-key envelopes and target-HUKS re-wraps them; rotating access/refresh cookies, sessionid, CF state and browser UA stay device-local and are excluded |
 | `account_session_owner` | account-secret | encrypted-only | excluded | Non-secret saved-account id committed atomically with the active encrypted envelope; portable restore derives it only from one unambiguous active payload match |
@@ -175,6 +187,10 @@ backup. Cache/output exclusions are intentional, not omissions.
 | `shared/src/main/ets/services/DownloadQueueService.ets` | download | excluded | excluded | Downloaded user media is outside settings backup |
 | `shared/src/main/ets/services/MangaRenderingServiceArchive.ets` | temporary | excluded | excluded | Imported/rendering archive work files |
 | `shared/src/main/ets/services/MangaRenderingServiceBackend.ets` | temporary | excluded | excluded | Rendering work files |
+| `shared/src/main/ets/services/DownloadExportService.ets` | user-export | excluded | excluded | User exports in private handoff cache |
+| `shared/src/main/ets/services/ReaderZipArchive.ets` | temporary | excluded | excluded | Checked page cache owned by the same gallery as the ZIP or CBZ |
+| `shared/src/main/ets/storage/PageBookmarkFiles.ets` | cache | excluded | excluded | Regenerated page bookmark thumbnails |
+| `shared/src/main/ets/storage/PageBookmarkThumbnail.ets` | temporary | excluded | excluded | Thumbnail staging files |
 | `shared/src/main/ets/services/NhDownloadCbzExportService.ets` | user-export | excluded | excluded | Explicit CBZ export |
 | `shared/src/main/ets/services/NhDownloadExportCacheService.ets` | temporary | excluded | excluded | Export staging cache |
 | `shared/src/main/ets/services/NhTorrentFileExportService.ets` | user-export | excluded | excluded | Explicit torrent export |

@@ -1,3 +1,4 @@
+import { ReaderArchiveSource, ReaderZipArchive } from 'shared'
 import { common } from '@kit.AbilityKit'
 import { ReaderCancellation } from '@reader-kit/core'
 import { DownloadQueueService, NhApiClient, NhGalleryDetail, NhGalleryPage } from 'shared'
@@ -12,6 +13,7 @@ import { DownloadQueueService, NhApiClient, NhGalleryDetail, NhGalleryPage } fro
 export interface NextNReaderDataSource {
   openDetail(galleryId: number, cancellation: ReaderCancellation): Promise<NhGalleryDetail>
   localPageUri(detail: NhGalleryDetail, pageIndex: number): string
+  archivePage?(pageIndex: number): Promise<string>
 }
 
 /** Debug/Lab behavior: no production route seed and no download ownership. */
@@ -34,7 +36,12 @@ export class NextNProductionReaderDataSource implements NextNReaderDataSource {
   private context: common.UIAbilityContext
   private detailSeed: NhGalleryDetail | null
 
-  constructor(context: common.UIAbilityContext, detailSeed: NhGalleryDetail | null) {
+  private archive: ReaderArchiveSource | null
+  private pending: Map<number, Promise<string>> = new Map<number, Promise<string>>()
+
+  constructor(context: common.UIAbilityContext, detailSeed: NhGalleryDetail | null,
+    archive: ReaderArchiveSource | null = null) {
+    this.archive = archive
     this.context = context
     this.detailSeed = detailSeed === null ? null : detailSeed.copy()
   }
@@ -48,6 +55,7 @@ export class NextNProductionReaderDataSource implements NextNReaderDataSource {
       console.info('[NextNReaderDataSource] detail_source=download')
       return downloaded
     }
+    if (this.archive !== null) throw new Error('archive_task_missing')
     const seeded: NhGalleryDetail | null = this.takeSeed(galleryId)
     if (seeded !== null) {
       console.info('[NextNReaderDataSource] detail_source=route_seed')
@@ -63,6 +71,19 @@ export class NextNProductionReaderDataSource implements NextNReaderDataSource {
     if (detail.id <= 0 || pageIndex < 0 || pageIndex >= detail.pages.length) return ''
     const page: NhGalleryPage = detail.pages[pageIndex]
     return DownloadQueueService.localPageUri(this.context, detail.id, pageIndex, page.extension)
+  }
+
+  async archivePage(index: number): Promise<string> {
+    if (this.archive === null) return ''
+    const existing = this.pending.get(index)
+    if (existing) return existing
+    const job = ReaderZipArchive.materialize(this.archive, index)
+    this.pending.set(index, job)
+    try {
+      return await job
+    } finally {
+      this.pending.delete(index)
+    }
   }
 
   private takeSeed(galleryId: number): NhGalleryDetail | null {

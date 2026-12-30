@@ -17,6 +17,7 @@ import {
   BackupService,
   BackupAppMetadata,
   BackupParseResult,
+  BackupRestoreResult,
   BackupPreview,
   AppColorPicker,
   CatalogPreferencesService,
@@ -342,6 +343,7 @@ export struct SettingsPage {
   @Local comicTranslationCacheStatus: CacheStat = new CacheStat()
   @Local private continuation: ReaderContinuationSettingsState = connectReaderContinuationSettings()
   @Param gallerySettings: ReaderGallerySettings | null = null
+  @Param presetCount: number = -1
   @Event onOpenPresets?: () => void
   @Local readerPresentation: ReaderPresentationState = connectReaderPresentation()
   @Local readerBackendSelection: NextNReaderBackendSelectionState = connectNextNReaderBackendSelection()
@@ -2007,7 +2009,7 @@ export struct SettingsPage {
           ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
       }).onClick((): void => {
         select((): void => {
-          MotionSettings.setSpeed(this.context(), AnimationSpeed.ELEGANT).catch((): void => {})
+          MotionSettings.setSpeed(this.context(), AnimationSpeed.ELEGANT).catch((): void => { this.toast(AppStrings.get('settings_write_failed')) })
         })
       })
       MenuItem({
@@ -2016,7 +2018,7 @@ export struct SettingsPage {
           ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
       }).onClick((): void => {
         select((): void => {
-          MotionSettings.setSpeed(this.context(), AnimationSpeed.BALANCED).catch((): void => {})
+          MotionSettings.setSpeed(this.context(), AnimationSpeed.BALANCED).catch((): void => { this.toast(AppStrings.get('settings_write_failed')) })
         })
       })
       MenuItem({
@@ -2025,7 +2027,7 @@ export struct SettingsPage {
           ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
       }).onClick((): void => {
         select((): void => {
-          MotionSettings.setSpeed(this.context(), AnimationSpeed.FAST).catch((): void => {})
+          MotionSettings.setSpeed(this.context(), AnimationSpeed.FAST).catch((): void => { this.toast(AppStrings.get('settings_write_failed')) })
         })
       })
     }
@@ -2040,7 +2042,7 @@ export struct SettingsPage {
           ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
       }).onClick((): void => {
         select((): void => {
-          MotionSettings.setLayoutMotion(this.context(), 'staggered').catch((): void => {})
+          MotionSettings.setLayoutMotion(this.context(), 'staggered').catch((): void => { this.toast(AppStrings.get('settings_write_failed')) })
         })
       })
       MenuItem({
@@ -2049,7 +2051,7 @@ export struct SettingsPage {
           ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
       }).onClick((): void => {
         select((): void => {
-          MotionSettings.setLayoutMotion(this.context(), 'synchronized').catch((): void => {})
+          MotionSettings.setLayoutMotion(this.context(), 'synchronized').catch((): void => { this.toast(AppStrings.get('settings_write_failed')) })
         })
       })
       MenuItem({
@@ -2058,7 +2060,7 @@ export struct SettingsPage {
           ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
       }).onClick((): void => {
         select((): void => {
-          MotionSettings.setLayoutMotion(this.context(), 'off').catch((): void => {})
+          MotionSettings.setLayoutMotion(this.context(), 'off').catch((): void => { this.toast(AppStrings.get('settings_write_failed')) })
         })
       })
     }
@@ -2980,6 +2982,11 @@ export struct SettingsPage {
     }
   }
 
+  private updateContinuation(enabled: boolean): void {
+    ReaderContinuationSettings.setEnabled(this.context(), enabled)
+      .catch((): void => { this.toast(AppStrings.get('settings_write_failed')) })
+  }
+
   private toast(message: ResourceStr): void {
     AppPrompt.showToast(this.getUIContext(), message)
   }
@@ -3016,7 +3023,9 @@ export struct SettingsPage {
       return 0
     }
     return counts.readProgress + counts.viewedHistory + counts.searchHistory +
-      counts.quickSearches + counts.localBlockRules + counts.settingsTableGroups
+      counts.quickSearches + counts.localBlockRules + counts.settingsTableGroups +
+      (counts.homeSubtabs ?? 0) + (counts.pageBookmarks ?? 0) + (counts.localUserTags ?? 0) +
+      (counts.localUserTagSettings ?? 0)
   }
 
   private restorePreviewMessage(preview: BackupPreview): string {
@@ -3110,7 +3119,12 @@ export struct SettingsPage {
           return
         }
         if (!result.ok || result.envelope === undefined) {
-          this.toast(this.importFailureText(result))
+          if (result.code === 'plaintext_secret') {
+            this.showRestoreFailure({ ok: false, restoredSections: [], failedSections: ['secrets'],
+              phase: 'plaintext_secret', message: '' })
+          } else {
+            this.toast(this.importFailureText(result))
+          }
           return
         }
         this.confirmRestore(result)
@@ -3162,6 +3176,31 @@ export struct SettingsPage {
     this.pendingImportRaw = ''
   }
 
+  private showRestoreFailure(result: BackupRestoreResult): void {
+    const lines: string[] = []
+    for (const section of result.failedSections) {
+      if (section === 'preferences') lines.push(AppStrings.get('backup_restore_preview_preferences'))
+      if (section === 'localData') lines.push(AppStrings.get('backup_restore_preview_local_data'))
+      if (section === 'secrets') lines.push(AppStrings.get('backup_restore_preview_secrets'))
+    }
+    // Never render text from an exception, the file or a credential store.
+    switch (result.phase) {
+      case 'plaintext_secret': lines.push(AppStrings.get('backup_failure_plaintext')); break
+      case 'sync': lines.push(AppStrings.get('backup_failure_sync')); break
+      case 'snapshot': lines.push(AppStrings.get('backup_failure_snapshot')); break
+      case 'webdav': lines.push(AppStrings.get('backup_failure_webdav')); break
+      case 'reapply': lines.push(AppStrings.get('backup_failure_reapply')); break
+      case 'write': lines.push(AppStrings.get('backup_failure_write')); break
+      default: lines.push(AppStrings.get('backup_import_invalid'))
+    }
+    if (result.rollback === 'failed') lines.push(AppStrings.get('backup_failure_rollback'))
+    if (result.rollback === 'reverted') lines.push(AppStrings.get('backup_failure_reverted'))
+    this.getUIContext().showAlertDialog({
+      title: $r('app.string.backup_failure_title'), message: lines.join('\n'),
+      confirm: { value: $r('app.string.common_ok'), action: (): void => {} },
+    })
+  }
+
   // Restore overwrites the current settings, so confirm first.
   private confirmRestore(result: BackupParseResult): void {
     const envelope = result.envelope
@@ -3178,11 +3217,12 @@ export struct SettingsPage {
         action: () => {
           this.busy = true
           BackupFilePickerCoordinator.restoreSelected(this.context(), envelope)
-            .then(() => {
-              this.toast(AppStrings.get('backup_import_done'))
+            .then((restore: BackupRestoreResult) => {
+              if (restore.ok) this.toast(AppStrings.get('backup_import_done'))
+              else this.showRestoreFailure(restore)
             })
             .catch(() => {
-              this.toast(AppStrings.get('backup_import_invalid'))
+              this.showRestoreFailure({ ok: false, restoredSections: [], failedSections: [], message: '' })
             })
             .finally(() => {
               this.busy = false
@@ -4279,7 +4319,10 @@ export struct SettingsPage {
     } else if (!this.sheetPresentation) {
       ListItem() {
         NextNGroupedListSection() {
-          NextNListRow({ title: AppStrings.get('reader_presets'), onAction: (): void => { this.onOpenPresets?.() } })
+          NextNListRow({ title: AppStrings.get('reader_presets'),
+            trailingText: this.presetCount < 0 ? '' : this.presetCount === 0 ?
+              AppStrings.get('reader_preset_none') : String(this.presetCount),
+            onAction: (): void => { this.onOpenPresets?.() } })
         }
       }
     }
@@ -4304,9 +4347,9 @@ export struct SettingsPage {
       NextNGroupedListSection() {
         NextNListRow({ title: AppStrings.get('reader_continuation'), subtitle: AppStrings.get('reader_continuation_hint'),
           hasSwitch: true, checked: this.continuation.enabled, showChevron: false,
-          onAction: (): void => { void ReaderContinuationSettings.setEnabled(this.context(), !this.continuation.enabled) },
+          onAction: (): void => { this.updateContinuation(!this.continuation.enabled) },
           onSwitchChange: (enabled: boolean): void => {
-            if (enabled !== this.continuation.enabled) void ReaderContinuationSettings.setEnabled(this.context(), enabled)
+            if (enabled !== this.continuation.enabled) this.updateContinuation(enabled)
           } })
       }
     }

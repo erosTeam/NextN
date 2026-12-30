@@ -155,7 +155,7 @@ export class LlmSourceProfileRepository {
           store.putSync(TranslationKeys.LLM_SOURCE_PROFILES, previous)
         }
         store.flushSync()
-        throw error
+        throw error as Error
       }
       LlmSourceProfileRepository.applyProfiles(profiles)
       return next.copy()

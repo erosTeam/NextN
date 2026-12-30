@@ -5,12 +5,12 @@ import { connectReaderPresentation } from '../state/ReaderPresentationState'
 import { ReaderLayoutPresets, commitReaderValues } from './ReaderLayoutPresets'
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
-import { StorageKeys } from '../constants/StorageKeys'
 import { ReaderDisplayState } from '../state/ReaderDisplayState'
 import { ReaderPresentationState } from '../state/ReaderPresentationState'
 
+const STORE_NAME: string = 'nextn_settings'
+
 const FAVORITE_KEY: string = 'reader.favoriteSettings.v1'
-let favoriteWrites: Promise<void> = Promise.resolve()
 
 /** A route owns its effective settings. Only explicit edits create per-gallery keys. */
 @ObservedV2
@@ -38,7 +38,7 @@ export class ReaderGallerySettings {
 
   static async loadValues(context: common.UIAbilityContext, value: NhReaderPresentation, prefix: string,
     gallery: ReaderGallerySettings | null = null): Promise<void> {
-    const store = await preferences.getPreferences(context, StorageKeys.STORE_SETTINGS)
+    const store = await preferences.getPreferences(context, STORE_NAME)
     gallery?.inspectOverrides(store)
     const pageGapPaged = store.getSync(prefix + 'pageGapPaged', value.pageGapPaged)
     if (typeof pageGapPaged === 'string') value.pageGapPaged = normalizePageGap(pageGapPaged)
@@ -154,7 +154,7 @@ export class ReaderGallerySettings {
       if (before.superResolutionModel !== next.superResolutionModel) values[this.prefix + 'superResolutionModel'] = next.superResolutionModel
       if (before.superResolutionMaxHeight !== next.superResolutionMaxHeight) values[this.prefix + 'superResolutionMaxHeight'] = next.superResolutionMaxHeight
       if (Object.keys(values).length > 0) {
-        commitReaderValues(await preferences.getPreferences(context, StorageKeys.STORE_SETTINGS), values)
+        commitReaderValues(await preferences.getPreferences(context, STORE_NAME), values)
         this.hasOverrides = true
         this.mode.replace(next)
       }
@@ -164,7 +164,7 @@ export class ReaderGallerySettings {
 
   async applyPreset(context: common.UIAbilityContext, id: string): Promise<void> {
     await ReaderLayoutPresets.ordered(async (): Promise<void> => {
-      const store = await preferences.getPreferences(context, StorageKeys.STORE_SETTINGS)
+      const store = await preferences.getPreferences(context, STORE_NAME)
       const item = ReaderLayoutPresets.decode(store.getAllSync() as Record<string, preferences.ValueType>)
         .find((candidate): boolean => candidate.id === id)
       if (!item) throw new Error('Missing preset')
@@ -186,7 +186,7 @@ export class ReaderGallerySettings {
   }
 
   async write(context: common.UIAbilityContext, key: string, value: preferences.ValueType): Promise<void> {
-    const store = await preferences.getPreferences(context, StorageKeys.STORE_SETTINGS)
+    const store = await preferences.getPreferences(context, STORE_NAME)
     store.putSync(this.prefix + key, value)
     store.flushSync()
     this.hasOverrides = true
@@ -199,7 +199,7 @@ export class ReaderGallerySettings {
   async reset(context: common.UIAbilityContext): Promise<void> {
     await ReaderLayoutPresets.ordered(async (): Promise<void> => {
       await this.display.finishWrites()
-      const store = await preferences.getPreferences(context, StorageKeys.STORE_SETTINGS)
+      const store = await preferences.getPreferences(context, STORE_NAME)
       const keys = Object.keys(store.getAllSync()).filter((key: string): boolean => key.startsWith(this.prefix))
       commitReaderValues(store, {}, keys)
       this.hasOverrides = false
@@ -208,22 +208,20 @@ export class ReaderGallerySettings {
   }
 
   async loadFavorites(context: common.UIAbilityContext): Promise<void> {
-    await favoriteWrites
-    const store = await preferences.getPreferences(context, StorageKeys.STORE_SETTINGS)
+    const store = await preferences.getPreferences(context, STORE_NAME)
     this.favoriteKeys = ReaderGallerySettings.readFavoriteKeys(store)
   }
 
   toggleFavorite(context: common.UIAbilityContext, key: string): Promise<void> {
-    const operation = favoriteWrites.then(async (): Promise<void> => {
-      const store = await preferences.getPreferences(context, StorageKeys.STORE_SETTINGS)
+    return ReaderLayoutPresets.ordered(async (): Promise<void> => {
+      const store = await preferences.getPreferences(context, STORE_NAME)
       const keys = ReaderGallerySettings.readFavoriteKeys(store)
       const next = keys.includes(key) ? keys.filter((value: string): boolean => value !== key) : keys.concat([key])
-      store.putSync(FAVORITE_KEY, JSON.stringify(next))
-      store.flushSync()
+      const values: Record<string, preferences.ValueType> = {}
+      values[FAVORITE_KEY] = JSON.stringify(next)
+      commitReaderValues(store, values)
       this.favoriteKeys = next
     })
-    favoriteWrites = operation.catch((): void => {})
-    return operation
   }
 
   private static readFavoriteKeys(store: preferences.Preferences): string[] {

@@ -5290,7 +5290,7 @@
     },
     {
       "name": "download_batch_export_saved",
-      "value": "已导出的文件保存在下载导出目录"
+      "value": "文件已导出到临时缓存，未能打开分享。请重新导出以分享。"
     },
     {
       "name": "page_bookmarks",
@@ -6483,6 +6483,18 @@
     {
       "name": "comic_visual_route_manga_web_confirm_title",
       "value": "使用自部署处理？"
+    },
+    {
+      "name": "download_read_export",
+      "value": "阅读导出归档"
+    },
+    {
+      "name": "download_archive_unavailable",
+      "value": "归档不可用，请重新导出该下载。"
+    },
+    {
+      "name": "settings_write_failed",
+      "value": "设置保存失败"
     }
   ]
 }

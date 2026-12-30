@@ -1,3 +1,4 @@
+import { commitReaderValues } from './ReaderLayoutPresets'
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
 import { AppStorageV2 } from '@kit.ArkUI'
@@ -26,8 +27,9 @@ export class ReaderContinuationSettings {
 
   static async setEnabled(context: common.UIAbilityContext, enabled: boolean): Promise<void> {
     const store = await preferences.getPreferences(context, StorageKeys.STORE_SETTINGS)
-    store.putSync(StorageKeys.READER_CONTINUATION_ENABLED, enabled)
-    store.flushSync()
+    const values: Record<string, preferences.ValueType> = {}
+    values[StorageKeys.READER_CONTINUATION_ENABLED] = enabled
+    commitReaderValues(store, values)
     connectReaderContinuationSettings().enabled = enabled
   }
 }

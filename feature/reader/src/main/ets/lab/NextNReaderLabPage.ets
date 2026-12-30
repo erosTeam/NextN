@@ -285,6 +285,7 @@ export struct NextNReaderLabPage {
           Number(this.request.work),
           this.request.routeEpoch ?? 0,
         ),
+        this.request.archive ?? null,
       ), (): string => this.cropStrength())
       : new NextNReaderLabAdapter(context, undefined, (): string => this.cropStrength())
     this.adapter = adapter
@@ -379,7 +380,6 @@ export struct NextNReaderLabPage {
       this.request.pageIndex = initialPageIndex
       console.info(`[NextNReaderLab] initial_policy gallery=${galleryId} database=${context.databaseDir} column=${column} cover=${policy.firstPageAlone} layout=${policy.layout} axis=${policy.pagingAxis} direction=${policy.direction} spread=${policy.spreadLayout}`)
       this.presentationReady = true
-      void this.loadPageBookmarks()
       if (this.embedded) {
         // Pre-mount record must match the chrome the surface actually opens with
         // (initialChromeVisible below); the surface publishes its own initial value
@@ -390,6 +390,9 @@ export struct NextNReaderLabPage {
       this.superResolutionRehearsalDiagnostic = superResolutionRecording
       // ReaderSurface opens on mount: never publish a default session and change it after first open.
       this.session = session
+      // The load captures this session before awaiting RDB. Before publication it
+      // would see null and leave both bookmark menus permanently disabled.
+      void this.loadPageBookmarks()
       this.syncReaderActivity()
       if (superResolutionRecording) {
         void this.runSuperResolutionRecordingRehearsal(context)
@@ -721,7 +724,7 @@ export struct NextNReaderLabPage {
     facts.entryPhase = entry?.phase ?? 'none'
     facts.layoutReady = entry?.target?.geometryReady ?? false
     facts.decodedReady = entry?.target?.decodedReady ?? false
-    facts.hostActive = !this.originalProbeHostClosed && this.routeActive && this.labVisibility.foreground
+    facts.hostActive = !this.originalProbeHostClosed && this.hostRouteActive() && this.labVisibility.foreground
     const state = this.session?.snapshot()
     if (state !== undefined) {
       facts.sessionPhase = state.phase
@@ -994,7 +997,7 @@ export struct NextNReaderLabPage {
 
   private writableBookmarks(): boolean {
     return this.request.productionSources === true && this.request.progressReadWrite && !this.bookmarkChanges.restoring &&
-      this.routeActive && this.labVisibility.foreground && !this.closeRequested && !this.hostClosing && !this.volumeDisposed
+      this.hostRouteActive() && this.labVisibility.foreground && !this.closeRequested && !this.hostClosing && !this.volumeDisposed
   }
 
   private fillBookmarkImages(position: ReaderObservedPosition): void {

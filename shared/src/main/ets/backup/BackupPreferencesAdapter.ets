@@ -1,3 +1,5 @@
+import { ReaderContinuationSettings } from '../settings/ReaderContinuationSettings'
+import { connectReaderDisplay } from '../state/ReaderDisplayState'
 import { ReaderLayoutPresets, READER_PRESETS_KEY, commitReaderValues } from '../settings/ReaderLayoutPresets'
 import { MotionSettings } from '../settings/MotionSettings'
 import { common } from '@kit.AbilityKit'
@@ -105,9 +107,14 @@ export class BackupPreferencesAdapter {
     'nextn_comic_visual_provider.torii_legacy_byok_model',
   ]
 
-  // Non-secret keys → plaintext section.
-  static async exportPreferences(context: common.UIAbilityContext): Promise<SettingsMap> {
+  // Only portable envelopes need presence markers for empty collections.
+  static async exportPortablePreferences(context: common.UIAbilityContext): Promise<SettingsMap> {
     return BackupPreferencesAdapter.dump(context, false)
+  }
+
+  // Rollback must preserve absence. Export-only zero counts describe an explicitly empty group.
+  static async exportPreferences(context: common.UIAbilityContext): Promise<SettingsMap> {
+    return BackupPreferencesAdapter.dump(context, false, false)
   }
 
   // Secret keys → encrypted-only section.
@@ -118,6 +125,7 @@ export class BackupPreferencesAdapter {
   private static async dump(
     context: common.UIAbilityContext,
     secret: boolean,
+    portable: boolean = true,
   ): Promise<SettingsMap> {
     const out: SettingsMap = {}
     const stores: string[] = secret ? BackupPreferencesAdapter.SECRET_STORES : BackupPreferencesAdapter.PLAINTEXT_STORES
@@ -125,8 +133,12 @@ export class BackupPreferencesAdapter {
       const storeName: string = stores[i]
       const store: preferences.Preferences = await preferences.getPreferences(context, storeName)
       const all = store.getAllSync() as Record<string, preferences.ValueType>
-      if (!secret && storeName === 'nextn_settings' && all[READER_PRESETS_KEY] === undefined) {
-        all[READER_PRESETS_KEY] = 0
+      if (portable && !secret && storeName === 'nextn_settings') {
+        ReaderLayoutPresets.decode(all)
+        if (all[READER_PRESETS_KEY] === undefined) all[READER_PRESETS_KEY] = 0
+        all['reader.overrideCount.v1'] = Object.keys(all).filter((key: string): boolean =>
+          key.startsWith('reader.gallery.v1.')).length
+        if (all['reader.favoriteSettings.v1'] === undefined) all['reader.favoriteSettings.v1'] = '[]'
       }
       const keys: string[] = Object.keys(all)
       for (let j: number = 0; j < keys.length; j++) {
@@ -233,6 +245,15 @@ export class BackupPreferencesAdapter {
       const store: preferences.Preferences = await preferences.getPreferences(context, storeName)
       const values: SettingsMap = grouped[storeName]
       if (!allowSecret && storeName === 'nextn_settings') {
+        // A pre-feature backup has no count and leaves current books alone.
+        const count = values['reader.overrideCount.v1']
+        if (count !== undefined) {
+          const incoming = Object.keys(values).filter((key: string): boolean => key.startsWith('reader.gallery.v1.'))
+          if (count !== incoming.length) throw new Error('Incomplete reader overrides')
+          const remove = Object.keys(store.getAllSync()).filter((key: string): boolean =>
+            key.startsWith('reader.gallery.v1.') && values[key] === undefined)
+          commitReaderValues(store, {}, remove)
+        }
         const presetValues: Record<string, preferences.ValueType> = {}
         for (const key of Object.keys(values)) {
           if (ReaderLayoutPresets.isPresetKey(key)) presetValues[key] = values[key]
@@ -256,6 +277,7 @@ export class BackupPreferencesAdapter {
       }
       for (let j: number = 0; j < valueKeys.length; j++) {
         const valueKey: string = valueKeys[j]
+        if (storeName === 'nextn_settings' && valueKey === 'reader.overrideCount.v1') continue
         if (storeName === BackupPreferencesAdapter.ACCOUNT_ACTIVE_ID_STORE &&
           valueKey === BackupPreferencesAdapter.ACCOUNT_IDS_KEY && preserveExistingPrimary) {
           store.putSync(valueKey, BackupPreferencesAdapter.mergeAccountIdLists(
@@ -484,6 +506,10 @@ export class BackupPreferencesAdapter {
     await BrowsePresentationService.restore(context)
     await HomeSourcePresentationService.restore(context)
     await ReaderPresentationService.restoreFromBackup(context)
+    await ReaderContinuationSettings.restore(context)
+    const display = connectReaderDisplay()
+    display.closePreview()
+    await display.load(context)
     await CatalogPreferencesService.restoreFromBackup(context)
     await DownloadSettingsService.restoreFromBackup(context)
     await LlmSourceProfileRepository.restoreFromBackup(context)

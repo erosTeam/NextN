@@ -3,7 +3,7 @@ import { fileIo } from '@kit.CoreFileKit'
 
 const EXPORT_CACHE_DIRECTORY: string = 'nextn-download-exports'
 const EXPORT_MAX_AGE_MS: number = 24 * 60 * 60 * 1000
-const EXPORT_FILE_PATTERN: RegExp = /^nextn-gallery-([1-9][0-9]*)-[1-9][0-9]*\.(?:cbz|zip|epub|htmlz|pdf)(?:\.part)?$/
+const EXPORT_FILE_PATTERN: RegExp = /^nextn-gallery-([1-9][0-9]*)-[1-9][0-9]*\.(?:cbz|zip|epub|htmlz|pdf|(?:cbz|zip)\.p[0-9]+\.[a-z0-9]{1,8})(?:\.part)?$/
 
 /**
  * Owns only the private, cache-backed CBZ handoff artifacts. It has no queue,
@@ -12,6 +12,15 @@ const EXPORT_FILE_PATTERN: RegExp = /^nextn-gallery-([1-9][0-9]*)-[1-9][0-9]*\.(
  */
 export class NhDownloadExportCacheService {
   private static activeGalleryIds: Set<number> = new Set<number>()
+
+  static latestArchive(context: common.UIAbilityContext, galleryId: number): string {
+    if (NhDownloadExportCacheService.activeGalleryIds.has(galleryId)) return ''
+    let newest = ''
+    NhDownloadExportCacheService.forEachOwnedFile(context, (name: string, owner: number): void => {
+      if (owner === galleryId && /\.(cbz|zip)$/.test(name) && name > newest) newest = name
+    })
+    return newest ? NhDownloadExportCacheService.directory(context) + '/' + newest : ''
+  }
 
   static beginUse(galleryId: number): boolean {
     const normalizedGalleryId: number = NhDownloadExportCacheService.galleryId(galleryId)
