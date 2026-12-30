@@ -183,8 +183,17 @@ NhApiClient.parseGalleryPage
   涉及详情加载的界面验收须覆盖只有列表快照、已有详情缓存和完全无快照三种失败
   状态，以及重新加载成功后的恢复。
 - 阅读：`ReaderImageCacheService` 私有页字节缓存，`*.part` 原子提升。
+  全局布局仍从 `ReaderSettingsRepository` 读取，`ReaderGallerySettings` 只覆盖单本显式修改的字段。
+  跟随全局后，开关回填不能重新创建覆盖。主动套用命名预设时则须写入完整布局。
+  书内模型管理走设置表单的原生子路由。单本文件管理不得替换全局模型选择。
+  连续阅读时，实时进度用于接续，长按实际命中的页用于单页收藏。嵌入式阅读器按宿主路由判断可写性。
+  接续仅传作品 ID 和页索引，目标端拿到非空目录后才可替换当前阅读器。
 - 下载：`DownloadQueueRepository` / `DownloadQueueService` 持久队列，
   `context.filesDir` 私有文件。
+  批量导出只统计完整任务，进入系统分享前结束生成进度。分享取消或失败不改变下载状态。
+  `ReaderZipArchive` 只打开当前已完成任务对应且页序匹配的私有 CBZ/ZIP 缓存，缓存消失后仍走原下载入口。
+- 恢复前先暂停自动同步，等待阅读显示设置和书签的待处理写入完成。单页收藏和命名预设区分旧备份缺项与显式空列表。
+  失败时恢复各存储和运行态，并单独报告回滚失败。字段归属见[持久化清单](plans/active/persistence-dataset-inventory.md)。
 
 ## 4. 强制规则
 

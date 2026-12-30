@@ -1,5 +1,19 @@
 # 当前运行验收
 
+## NextE 至 ec8445fd 的 Koma 同步（2026-12-31，部分验收）
+
+以 f1a67cc5 为基线，分批签名增量构建并同签覆盖。末包为 dca4c076 对应的 debug HAP，SHA-256 为 `bb64fd7945969b22f453f3b6867ef502f26fe8ebffca99e2072a49a19f9f4526`。早期场景使用同轮较早的组合包，不能视为末包全部重跑。原图、布局、录屏和协议回执在 `.hvigor/outputs/nextn-koma/` 下各设备的 `acceptance` 目录。
+
+- 197 竖屏。创建预设后冷启读回，修复“更多操作”资源名外露后删除测试项。评论、漫画、标签、供应商设置可达。独立测试连接冷启后可见且凭据遮罩，删除并再次冷启恢复原列表。见 `preset-restart`、`preset-localized`、`removed-advanced`、`translate-entry` 和 `fixture-restart`、`fixture-restored`。未发起真实供应商请求。
+- 197 末包。进度 2/2 时长按上方可见的第 1 页收藏，第 2 页仍可收藏，第 1 页可取消。已取消并恢复跟随全局，冷启仍是原方向和页码。见 `neighbor-save13`、`neighbor-clear13` 和 `restore13`。
+- 237 展开竖屏。下载进入阅读，单页收藏、缩略图跳回、取消、纸张和快捷项恢复，见 `bookmark-save`、`bookmark-back`、`bookmark-remove`、`reset-book`、`quick-restore`。下载分组折叠与展开、批量生成 CBZ 至系统分享、取消分享、导出归档首尾页见 `fold-check`、`batch-video`、`batch-result`、`archive-boundary`、`archive-last`。未向外发送文件。
+- 237 末包。模型管理的系统返回和标题返回均保留常规分段与原滚动位置。浏览列表两次进入详情并返回，原卡片位置保留。见 `route13`、`arrow13`、`gallery-video13`。导出缓存目录回读为空，归档入口消失，原下载仍从 1/56 打开，见 `export-list13` 和 `export-clean13`。
+- 两机均未卸载或清空应用，普通浏览与使用时间按应用规则记录。两机 `power13` 均读回睡眠和原 10000 ms 覆盖值，已释租。
+
+237 命名框和下载搜索未成功输入，197 命名通过。真实系统跨机接续、旧阅读器全流程、物理旋转与折叠切换、在线模型安装和翻译、设备整库恢复未验。备份回滚、接续载荷和目录边界另用实际代码与受控依赖执行。
+
+四项完整检查仍失败。基线的 `reader_data_source_runtime`、`reader_host_actions`、`reader_tap_zone_handoff_runtime` 仍卡在源码正则。`reader_initial_policy_runtime` 补齐真实模式依赖后，原正文透明度正则与根代理关闭分支冲突。保留原断言。另行执行初始化等逻辑并对比 NextE 的正文显隐结果，不能折算成完整脚本通过。
+
 ## 公共半模态滚动透底（2026-11-08）
 
 - 237 展开竖屏复测「我的 → 界面 → 主题色 → 自定义」。橙色预览圆点上滚后在确认按钮背后呈渐变模糊，回顶首行清晰，关闭回到界面设置。保留原选色，恢复设备电源。
