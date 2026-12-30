@@ -96,6 +96,7 @@ export class BackupPreferencesAdapter {
     'nextn_settings.safeMode.unlocked',
     'nextn_layout.clipboard_link_enabled',
     'nextn_layout.clipboard_link_change_count',
+    'nextn_llm_secrets.pending_profiles_v1',
     'nextn_comic_visual_provider.torii_credits_cache',
     'nextn_comic_visual_provider.torii_legacy_billing_mode',
     'nextn_comic_visual_provider.torii_legacy_byok_provider',

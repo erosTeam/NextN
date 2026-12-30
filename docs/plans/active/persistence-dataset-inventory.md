@@ -20,7 +20,8 @@ backup. Cache/output exclusions are intentional, not omissions.
 | `shared/src/main/ets/settings/ActionAlignmentSettings.ets#LAYOUT_STORE` | store | excluded | excluded | Store name only |
 | `shared/src/main/ets/settings/AppColorFavoritesSettings.ets#APPEARANCE_STORE` | store | excluded | excluded | Store name only |
 | `shared/src/main/ets/settings/BackGuardSettings.ets#BACK_GUARD_STORE` | store | excluded | excluded | Store name only |
-| `shared/src/main/ets/settings/ComicVisualProviderSettings.ets#PROVIDER_STORE` | store | excluded | excluded | Store name only |
+| `shared/src/main/ets/settings/TranslationKeys.ets#VISUAL_STORE` | store | excluded | excluded | Shared configuration and credential store |
+| `shared/src/main/ets/settings/TranslationKeys.ets#CACHE_STORE` | store | excluded | excluded | Device-local provider observations |
 | `shared/src/main/ets/settings/CommentTranslationSettings.ets#SETTINGS_STORE` | store | excluded | excluded | Store name only |
 | `shared/src/main/ets/settings/CoverBackgroundSettings.ets#LAYOUT_STORE` | store | excluded | excluded | Store name only |
 | `shared/src/main/ets/settings/DiagnosticsSettings.ets#DIAGNOSTICS_STORE` | store | excluded | excluded | Store name only |
@@ -43,7 +44,7 @@ backup. Cache/output exclusions are intentional, not omissions.
 | `shared/src/main/ets/settings/TextTranslationPromptProfileRepository.ets#SETTINGS_STORE` | store | excluded | excluded | Store name only |
 | `shared/src/main/ets/settings/ThemeColorSettings.ets#APPEARANCE_STORE` | store | excluded | excluded | Store name only |
 | `shared/src/main/ets/settings/ThemeSettings.ets#APPEARANCE_STORE` | store | excluded | excluded | Store name only |
-| `shared/src/main/ets/storage/LlmSourceProfileRepository.ets#LLM_SOURCE_STORE` | store | excluded | excluded | Store name only |
+| `shared/src/main/ets/settings/TranslationKeys.ets#SOURCE_STORE` | store | excluded | excluded | Store name only |
 | `shared/src/main/ets/storage/NhCloudBlacklistRepository.ets#BLACKLIST_STORE` | store | excluded | excluded | Store name only |
 | `entry/src/ohosTest/ets/test/TextTranslationPromptProfiles.test.ets#SETTINGS_STORE` | store | excluded | excluded | Test mirror of the production prompt-profile store |
 
@@ -52,7 +53,8 @@ backup. Cache/output exclusions are intentional, not omissions.
 | Owner | Class | Backup | Sync | Notes |
 | --- | --- | --- | --- | --- |
 | `shared/src/main/ets/services/AppReleaseService.ets#APP_RELEASES_CACHE_KEY` | remote-cache | excluded | excluded | Regenerable GitHub release cache |
-| `shared/src/main/ets/services/LlmSourceSecretVault.ets#SECRET_ENVELOPE_KEY` | secret | encrypted-only | excluded | Exported as decrypted source map, then target-HUKS re-wrapped |
+| `shared/src/main/ets/services/LlmSourceSecretVault.ets#SECRET_ENVELOPE_KEY` | secret | encrypted-only | excluded | API keys and Codex OAuth records re-wrapped by target HUKS |
+| `shared/src/main/ets/services/LlmSourceSecretVault.ets#PENDING_PROFILES_KEY` | recovery | excluded | excluded | Interrupted profile write undo record on this device only |
 | `shared/src/main/ets/services/NhAccountSessionService.ets#ACCOUNT_PRESENT_KEY` | derived-runtime | excluded | excluded | Rebuilt from sealed sessions |
 | `shared/src/main/ets/services/NhAccountSessionService.ets#AUTH_REFRESH_RETRY_AT_KEY` | runtime | excluded | excluded | Server cooldown timestamp |
 | `shared/src/main/ets/services/ToriiCreditsService.ets#TORII_CREDITS_CACHE_KEY` | volatile-cache | excluded | excluded | API-key-scoped balance cache |
@@ -62,14 +64,23 @@ backup. Cache/output exclusions are intentional, not omissions.
 | `shared/src/main/ets/settings/ActionAlignmentSettings.ets#ACTION_ALIGNMENT_MODE_KEY` | setting | plaintext | excluded | Action placement |
 | `shared/src/main/ets/settings/AppColorFavoritesSettings.ets#FAVORITES_KEY` | setting | plaintext | excluded | Theme favorites |
 | `shared/src/main/ets/settings/BackGuardSettings.ets#BACK_GUARD_ENABLED_KEY` | setting | plaintext | excluded | Home double-back exit guard toggle |
-| `shared/src/main/ets/settings/ComicVisualProviderSettings.ets#ROUTE_KEY` | setting | plaintext | excluded | Local, self-hosted, or Torii route |
-| `shared/src/main/ets/settings/ComicVisualProviderSettings.ets#MULTIMODAL_ASSIST_KEY` | setting | plaintext | excluded | Multimodal translation policy |
-| `shared/src/main/ets/settings/ComicVisualProviderSettings.ets#TORII_MODEL_KEY` | setting | plaintext | excluded | Torii model |
-| `shared/src/main/ets/settings/ComicVisualProviderSettings.ets#TORII_FONT_KEY` | setting | plaintext | excluded | Torii rendering font |
-| `shared/src/main/ets/settings/ComicVisualProviderSettings.ets#LEGACY_BILLING_MODE_KEY` | retired-tombstone | excluded | excluded | Deleted on load |
-| `shared/src/main/ets/settings/ComicVisualProviderSettings.ets#LEGACY_BYOK_PROVIDER_KEY` | retired-tombstone | excluded | excluded | Deleted on load |
-| `shared/src/main/ets/settings/ComicVisualProviderSettings.ets#LEGACY_BYOK_SOURCE_PROFILE_KEY` | retired-tombstone | excluded | excluded | Deleted on load |
-| `shared/src/main/ets/settings/ComicVisualProviderSettings.ets#LEGACY_BYOK_MODEL_KEY` | retired-tombstone | excluded | excluded | Deleted on load |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_ACTIVE_CONFIGURATION_ID` | setting | plaintext | excluded | Active configuration id |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_CONFIGURATIONS` | setting | plaintext | excluded | Named routes, endpoints, languages and model bindings without credentials |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_CONFIGURATION_SECRETS` | secret | encrypted-only | excluded | Per-configuration Torii, Koharu and Web credentials |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_KOHARU_TOKEN` | secret | encrypted-only | excluded | Koharu bearer token |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_KOHARU_URL` | setting | plaintext | excluded | Koharu url |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_MULTIMODAL_ASSIST` | setting | plaintext | excluded | Multimodal assist |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_RENDER_SERVICE_CREDENTIAL` | secret | encrypted-only | excluded | Manga Translator UI Web account |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_RENDER_SERVICE_URL` | setting | plaintext | excluded | Manga Translator UI endpoint |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_SOURCE_LANGUAGE` | setting | plaintext | excluded | Source language |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_TARGET_LANGUAGE` | setting | plaintext | excluded | Target language |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_TORII_FONT` | setting | plaintext | excluded | Torii font |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_TORII_LEGACY_BILLING_MODE` | retired-tombstone | excluded | excluded | Deleted on load |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_TORII_LEGACY_BYOK_MODEL` | retired-tombstone | excluded | excluded | Deleted on load |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_TORII_LEGACY_BYOK_PROVIDER` | retired-tombstone | excluded | excluded | Deleted on load |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_TORII_LEGACY_BYOK_SOURCE_PROFILE` | retired-tombstone | excluded | excluded | Deleted on load |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_TORII_MODEL` | setting | plaintext | excluded | Torii model |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_VISUAL_ROUTE` | setting | plaintext | excluded | Local, original sidecar, Torii, Koharu or Manga Translator UI |
 | `shared/src/main/ets/settings/CommentTranslationSettings.ets#KEY_ENABLED` | setting | plaintext | excluded | Comment translation switch |
 | `shared/src/main/ets/settings/CommentTranslationSettings.ets#KEY_FREE_ONLY` | setting | plaintext | excluded | Built-in Bing route preference |
 | `shared/src/main/ets/settings/CommentTranslationSettings.ets#KEY_AUTO` | setting | plaintext | excluded | Auto translation |
@@ -122,13 +133,18 @@ backup. Cache/output exclusions are intentional, not omissions.
 | `shared/src/main/ets/settings/TextTranslationPromptProfileRepository.ets#KEY_SELECTED_PROFILE` | setting | plaintext | excluded | Selected text-translation prompt profile |
 | `shared/src/main/ets/settings/ThemeColorSettings.ets#THEME_COLOR_KEY` | setting | plaintext | excluded | Theme accent |
 | `shared/src/main/ets/settings/ThemeSettings.ets#THEME_KEY` | setting | plaintext | excluded | Theme mode |
-| `shared/src/main/ets/storage/LlmSourceProfileRepository.ets#LLM_SOURCE_PROFILES_KEY` | setting | plaintext | excluded | Provider metadata |
-| `shared/src/main/ets/storage/LlmSourceProfileRepository.ets#COMMENT_SOURCE_KEY` | setting | plaintext | excluded | Comment source selection |
-| `shared/src/main/ets/storage/LlmSourceProfileRepository.ets#COMMENT_MODEL_KEY` | setting | plaintext | excluded | Comment model selection |
-| `shared/src/main/ets/storage/LlmSourceProfileRepository.ets#COMMENT_REASONING_EFFORT_KEY` | setting | plaintext | excluded | Comment translation reasoning-effort override |
-| `shared/src/main/ets/storage/LlmSourceProfileRepository.ets#MANGA_SOURCE_KEY` | setting | plaintext | excluded | Manga source selection |
-| `shared/src/main/ets/storage/LlmSourceProfileRepository.ets#MANGA_MODEL_KEY` | setting | plaintext | excluded | Manga model selection |
-| `shared/src/main/ets/storage/LlmSourceProfileRepository.ets#MANGA_REASONING_EFFORT_KEY` | setting | plaintext | excluded | Manga translation reasoning-effort override |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_LLM_MODEL` | setting | plaintext | excluded | Manga model |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_LLM_REASONING_EFFORT` | setting | plaintext | excluded | Manga reasoning effort |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMIC_TRANSLATION_LLM_SOURCE_PROFILE` | setting | plaintext | excluded | Manga source |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMMENT_TRANSLATION_LLM_MODEL` | setting | plaintext | excluded | Comment model |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMMENT_TRANSLATION_LLM_REASONING_EFFORT` | setting | plaintext | excluded | Comment reasoning effort |
+| `shared/src/main/ets/settings/TranslationKeys.ets#COMMENT_TRANSLATION_LLM_SOURCE_PROFILE` | setting | plaintext | excluded | Comment source |
+| `shared/src/main/ets/settings/TranslationKeys.ets#LLM_PUBLIC_MODEL_ROUTES_CACHE` | volatile-cache | excluded | excluded | LLM public model routes cache |
+| `shared/src/main/ets/settings/TranslationKeys.ets#LLM_SELECTED_MODEL_ROUTES_CACHE` | volatile-cache | excluded | excluded | LLM selected model routes cache |
+| `shared/src/main/ets/settings/TranslationKeys.ets#LLM_SOURCE_CHECK_HISTORY` | volatile-cache | excluded | excluded | LLM source check history |
+| `shared/src/main/ets/settings/TranslationKeys.ets#LLM_SOURCE_PROFILES` | setting | plaintext | excluded | Provider metadata including presets and disabled models |
+| `shared/src/main/ets/settings/TranslationKeys.ets#LLM_SOURCE_QUOTA_CACHE` | volatile-cache | excluded | excluded | LLM source quota cache |
+| `shared/src/main/ets/settings/TranslationKeys.ets#LLM_SOURCE_USAGE_CACHE` | volatile-cache | excluded | excluded | LLM source usage cache |
 | `shared/src/main/ets/storage/NhCloudBlacklistRepository.ets#KEY_BLACKLIST_IDS` | account-cache | excluded | excluded | Refreshed from account API |
 | `entry/src/ohosTest/ets/test/TextTranslationPromptProfiles.test.ets#KEY_CUSTOM_PROFILES` | setting | plaintext | excluded | Test mirror of the production custom prompt profiles key |
 | `entry/src/ohosTest/ets/test/TextTranslationPromptProfiles.test.ets#KEY_SELECTED_PROFILE` | setting | plaintext | excluded | Test mirror of the production selected prompt profile key |
@@ -172,6 +188,9 @@ backup. Cache/output exclusions are intentional, not omissions.
 | `shared/src/main/ets/services/ComicLocalVisualBackend.ets` | temporary | excluded | excluded | Derived work files |
 | `shared/src/main/ets/services/ComicRenderedPageRepository.ets` | cache | excluded | excluded | Regenerable rendered pages |
 | `shared/src/main/ets/services/ComicTranslationModelService.ets` | model-cache | excluded | excluded | Downloadable local model |
+| `shared/src/main/ets/services/ComicTranslationLiveEvaluationService.ets` | temporary | excluded | excluded | Temporary evaluation fixture copies |
+| `shared/src/main/ets/services/KoharuWholePageRenderBackend.ets` | cache | excluded | excluded | Rendered pages |
+| `shared/src/main/ets/services/MangaTranslatorUiWholePageBackend.ets` | cache | excluded | excluded | Rendered pages |
 | `shared/src/main/ets/services/DownloadQueueService.ets` | download | excluded | excluded | Downloaded user media is outside settings backup |
 | `shared/src/main/ets/services/MangaRenderingServiceArchive.ets` | temporary | excluded | excluded | Imported/rendering archive work files |
 | `shared/src/main/ets/services/MangaRenderingServiceBackend.ets` | temporary | excluded | excluded | Rendering work files |

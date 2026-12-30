@@ -51,6 +51,7 @@ export class LlmSourceProfileRepository {
           context,
           TranslationKeys.SOURCE_STORE,
         )
+        await LlmSourceSecretVault.recoverProfiles(context, store)
         LlmSourceProfileRepository.applyState(
           LlmSourceProfileRepository.readProfiles(store),
           LlmSourceProfileRepository.readBinding(store, LLM_CONSUMER_COMMENT_TRANSLATION),
@@ -100,6 +101,7 @@ export class LlmSourceProfileRepository {
         context,
         TranslationKeys.SOURCE_STORE,
       )
+      await LlmSourceSecretVault.recoverProfiles(context, store)
       const profiles: LlmSourceProfile[] = LlmSourceProfileRepository.readProfiles(store)
       const index: number = LlmSourceProfileRepository.indexOfProfile(
         profiles,
@@ -108,9 +110,13 @@ export class LlmSourceProfileRepository {
       const existing: LlmSourceProfile | null = index < 0 ? null : profiles[index]
       // Verify the editor's own saved version inside the write queue before touching credentials.
       LlmSourceProfileRepository.requireEditVersion(existing, expectedUpdatedAt)
-      if (isolated.sourceType === LLM_SOURCE_TYPE_OPENAI_COMPATIBLE) {
-        isolated.accountIdentityHash = apiKey === undefined ? existing?.accountIdentityHash ?? '' :
-          apiKey.length === 0 ? '' : LlmSourceSecretVault.apiKeyIdentityHash(apiKey)
+      const isApi: boolean = isolated.sourceType === LLM_SOURCE_TYPE_OPENAI_COMPATIBLE
+      const sameType: boolean = existing?.sourceType === isolated.sourceType
+      const nextKey = isApi && (sameType || apiKey !== undefined) ? apiKey : ''
+      const nextTokens = !isApi && (sameType || tokens !== undefined) ? tokens : null
+      if (isApi) {
+        isolated.accountIdentityHash = nextKey === undefined ? existing?.accountIdentityHash ?? '' :
+          nextKey.length === 0 ? '' : LlmSourceSecretVault.apiKeyIdentityHash(nextKey)
       }
       const next: LlmSourceProfile = LlmSourceProfileRepository.prepareForUpsert(
         existing,
@@ -124,39 +130,7 @@ export class LlmSourceProfileRepository {
         profiles[index] = next
       }
       const encoded: string = LlmSourceProfileCodec.encode(profiles)
-      const previous: string = store.getSync(TranslationKeys.LLM_SOURCE_PROFILES, '') as string
-      // Commit the non-secret identity first. A failed key replacement must fail closed.
-      store.putSync(TranslationKeys.LLM_SOURCE_PROFILES, encoded)
-      store.flushSync()
-      try {
-        if (next.sourceType === LLM_SOURCE_TYPE_OPENAI_COMPATIBLE) {
-          if (apiKey !== undefined) {
-            if (apiKey.length > 0) {
-              await LlmSourceSecretVault.saveApiKey(context, next.sourceProfileId, apiKey)
-            } else {
-              await LlmSourceSecretVault.removeApiKey(context, next.sourceProfileId)
-            }
-          }
-          if (existing?.sourceType === LLM_SOURCE_TYPE_CODEX_OAUTH_EXPERIMENTAL) {
-            await LlmSourceSecretStore.saveCodexTokens(context, next.sourceProfileId, null)
-          }
-        } else {
-          if (tokens !== undefined) {
-            await LlmSourceSecretStore.saveCodexTokens(context, next.sourceProfileId, tokens)
-          }
-          if (existing?.sourceType === LLM_SOURCE_TYPE_OPENAI_COMPATIBLE) {
-            await LlmSourceSecretVault.removeApiKey(context, next.sourceProfileId)
-          }
-        }
-      } catch (error) {
-        if (previous.length === 0) {
-          store.deleteSync(TranslationKeys.LLM_SOURCE_PROFILES)
-        } else {
-          store.putSync(TranslationKeys.LLM_SOURCE_PROFILES, previous)
-        }
-        store.flushSync()
-        throw error
-      }
+      await LlmSourceSecretVault.commitProfile(context, store, encoded, next.sourceProfileId, nextKey, nextTokens)
       LlmSourceProfileRepository.applyProfiles(profiles)
       return next.copy()
     })
@@ -180,6 +154,7 @@ export class LlmSourceProfileRepository {
         context,
         TranslationKeys.SOURCE_STORE,
       )
+      await LlmSourceSecretVault.recoverProfiles(context, store)
       const profiles: LlmSourceProfile[] = LlmSourceProfileRepository.readProfiles(store)
       const index: number = LlmSourceProfileRepository.indexOfProfile(profiles, canonicalId)
       LlmSourceProfileRepository.requireEditVersion(index < 0 ? null : profiles[index], expectedUpdatedAt)
@@ -192,15 +167,9 @@ export class LlmSourceProfileRepository {
       if (remaining.length === profiles.length) {
         return
       }
-      if (remaining.length === 0) {
-        store.deleteSync(TranslationKeys.LLM_SOURCE_PROFILES)
-      } else {
-        store.putSync(TranslationKeys.LLM_SOURCE_PROFILES, LlmSourceProfileCodec.encode(remaining))
-      }
-      store.flushSync()
+      const encoded: string = remaining.length === 0 ? '' : LlmSourceProfileCodec.encode(remaining)
+      await LlmSourceSecretVault.commitProfile(context, store, encoded, canonicalId, '', null)
       LlmSourceProfileRepository.applyProfiles(remaining)
-      await LlmSourceSecretVault.removeApiKey(context, canonicalId)
-      await LlmSourceSecretStore.saveCodexTokens(context, canonicalId, null)
     })
   }
 
@@ -228,6 +197,7 @@ export class LlmSourceProfileRepository {
         context,
         TranslationKeys.SOURCE_STORE,
       )
+      await LlmSourceSecretVault.recoverProfiles(context, store)
       const profiles: LlmSourceProfile[] = LlmSourceProfileRepository.readProfiles(store)
       const index: number = LlmSourceProfileRepository.indexOfProfile(profiles, isolated.sourceProfileId)
       if (isolated.sourceProfileId.length > 0 && index < 0) {
