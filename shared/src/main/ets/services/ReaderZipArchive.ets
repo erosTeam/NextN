@@ -16,7 +16,7 @@ const ZIP_MAX_COMMENT_BYTES: number = 0xffff
 const ZIP_MAX_DIRECTORY_BYTES: number = 16 * 1024 * 1024
 const ZIP_MAX_PAGE_BYTES: number = 64 * 1024 * 1024
 
-/** Reads single-disk ZIP32, with ordinary stored or deflated image entries. Other ZIPs use system extraction. */
+/** Reads single-disk ZIP32, with ordinary stored or deflated image entries. Refuse other containers without extracting files. */
 export class ReaderZipArchive {
   static available(context: common.UIAbilityContext, task: NhDownloadTask): boolean {
     return task.isComplete() && NhDownloadExportCacheService.latestArchive(context, task.galleryId).length > 0

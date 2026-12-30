@@ -6495,6 +6495,10 @@
     {
       "name": "settings_write_failed",
       "value": "設定を保存できませんでした"
+    },
+    {
+      "name": "common_more_actions",
+      "value": "その他の操作"
     }
   ]
 }

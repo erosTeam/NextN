@@ -182,6 +182,7 @@ export struct NextNReaderLabPage {
   @Param hostClosing: boolean = false
   @Param windowPresentation: ReaderSystemBarController | null = null
   @Param hostSettingsAvailable: boolean = false
+  @Event onSettingsSheetBack: () => boolean = (): boolean => false
   @BuilderParam settingsSheetContent: (scope: ReaderGallerySettings | null) => void = this.EmptySettingsSheetContent
   @Event onClose: (context: ReaderCloseContext | null, image: NhGalleryPage | null) => void = () => {}
   @Event onShown: () => void = () => {}
@@ -1629,6 +1630,10 @@ export struct NextNReaderLabPage {
         detents: [this.filterSheetDetent(), SheetSize.LARGE],
         detentSelection: this.filterSheetDetent(),
         maskColor: this.filterPreviewActive() ? Color.Transparent : $r('sys.color.ohos_id_color_mask_thin'),
+        onWillDismiss: (action: DismissSheetAction): void => {
+          if (action.reason === DismissReason.PRESS_BACK && this.onSettingsSheetBack()) return
+          action.dismiss()
+        },
         showClose: false,
         onDisappear: (): void => { this.closeHostSettings() },
       }),

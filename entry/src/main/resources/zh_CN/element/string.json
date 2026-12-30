@@ -6495,6 +6495,10 @@
     {
       "name": "settings_write_failed",
       "value": "设置保存失败"
+    },
+    {
+      "name": "common_more_actions",
+      "value": "更多操作"
     }
   ]
 }

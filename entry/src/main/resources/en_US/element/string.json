@@ -6495,6 +6495,10 @@
     {
       "name": "settings_write_failed",
       "value": "Could not save settings"
+    },
+    {
+      "name": "common_more_actions",
+      "value": "More actions"
     }
   ]
 }

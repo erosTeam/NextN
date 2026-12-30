@@ -2927,6 +2927,7 @@ export struct ReaderPage {
   @Local private displayRouteActive: boolean = false
   @Require @Param galleryId: number
   /** Entry injects the shared Reader settings surface without crossing feature HAR boundaries. */
+  @Event onSettingsSheetBack: () => boolean = (): boolean => false
   @BuilderParam settingsSheetContent: () => void
   /** A non-negative route index is an explicit user page choice and wins over local resume. */
   @Param initialPageIndex: number = -1
@@ -5598,6 +5599,10 @@ export struct ReaderPage {
             detents: [this.filterSheetDetent(), SheetSize.LARGE],
             detentSelection: this.filterSheetDetent(),
             maskColor: this.filterPreviewActive() ? Color.Transparent : $r('sys.color.ohos_id_color_mask_thin'),
+            onWillDismiss: (action: DismissSheetAction): void => {
+              if (action.reason === DismissReason.PRESS_BACK && this.onSettingsSheetBack()) return
+              action.dismiss()
+            },
             showClose: false,
             onDisappear: (): void => {
               this.closeReaderSettings()

@@ -1,6 +1,7 @@
-import { NhReaderBackgroundMode, NhReaderImageScalingQuality, NhReaderSuperResolutionModel } from '../model/NhReaderSettings'
-import { NhReaderTapZoneInvert, NhReaderTapZoneLayout } from '../model/NhReaderTapZone'
-import { NhReaderPresentation, NhReaderMode, NhReaderSpreadLayout, normalizePageGap } from '../model/NhReaderSettings'
+import { ReaderPageCropDetector } from '../model/ReaderPageCropBounds'
+import { NhReaderTapZoneResolver } from '../model/NhReaderTapZone'
+import { NhReaderPresentation, normalizePageGap } from '../model/NhReaderSettings'
+import { ReaderSettingsRepository } from '../storage/ReaderSettingsRepository'
 import { connectReaderPresentation } from '../state/ReaderPresentationState'
 import { ReaderLayoutPresets, commitReaderValues } from './ReaderLayoutPresets'
 import { common } from '@kit.AbilityKit'
@@ -59,52 +60,55 @@ export class ReaderGallerySettings {
     if (typeof showReaderBattery === 'boolean') value.showReaderBattery = showReaderBattery
     const showEnhancementIndicator = store.getSync(prefix + 'showEnhancementIndicator', value.showEnhancementIndicator)
     if (typeof showEnhancementIndicator === 'boolean') value.showEnhancementIndicator = showEnhancementIndicator
+    // The global extension namespace owns only the fields above. Existing
+    // mode, scaling and enhancement defaults still come from reader_settings.
+    if (!gallery) return
     const mode = store.getSync(prefix + 'mode', value.mode)
-    if (typeof mode === 'string') value.mode = mode as NhReaderMode
+    if (typeof mode === 'string') value.mode = ReaderSettingsRepository.normalizeMode(mode)
     const keepScreenOn = store.getSync(prefix + 'keepScreenOn', value.keepScreenOn)
     if (typeof keepScreenOn === 'boolean') value.keepScreenOn = keepScreenOn
     const preloadPages = store.getSync(prefix + 'preloadPages', value.preloadPages)
-    if (typeof preloadPages === 'number') value.preloadPages = preloadPages
+    if (typeof preloadPages === 'number') value.preloadPages = ReaderSettingsRepository.normalizePreloadPages(preloadPages)
     const showPageNumber = store.getSync(prefix + 'showPageNumber', value.showPageNumber)
     if (typeof showPageNumber === 'boolean') value.showPageNumber = showPageNumber
     const backgroundMode = store.getSync(prefix + 'backgroundMode', value.backgroundMode)
-    if (typeof backgroundMode === 'string') value.backgroundMode = backgroundMode as NhReaderBackgroundMode
+    if (typeof backgroundMode === 'string') value.backgroundMode = ReaderSettingsRepository.normalizeBackgroundMode(backgroundMode)
     const imageScalingQuality = store.getSync(prefix + 'imageScalingQuality', value.imageScalingQuality)
-    if (typeof imageScalingQuality === 'string') value.imageScalingQuality = imageScalingQuality as NhReaderImageScalingQuality
+    if (typeof imageScalingQuality === 'string') value.imageScalingQuality = ReaderSettingsRepository.normalizeImageScalingQuality(imageScalingQuality)
     const fullscreen = store.getSync(prefix + 'fullscreen', value.fullscreen)
     if (typeof fullscreen === 'boolean') value.fullscreen = fullscreen
     const autoPageSeconds = store.getSync(prefix + 'autoPageSeconds', value.autoPageSeconds)
-    if (typeof autoPageSeconds === 'number') value.autoPageSeconds = autoPageSeconds
+    if (typeof autoPageSeconds === 'number') value.autoPageSeconds = ReaderSettingsRepository.normalizeAutoPageSeconds(autoPageSeconds)
     const volumeKeyTurn = store.getSync(prefix + 'volumeKeyTurn', value.volumeKeyTurn)
     if (typeof volumeKeyTurn === 'boolean') value.volumeKeyTurn = volumeKeyTurn
     const doublePageEnabled = store.getSync(prefix + 'doublePageEnabled', value.doublePageEnabled)
     if (typeof doublePageEnabled === 'boolean') value.doublePageEnabled = doublePageEnabled
     const spreadLayoutMode = store.getSync(prefix + 'spreadLayoutMode', value.spreadLayoutMode)
-    if (typeof spreadLayoutMode === 'string') value.spreadLayoutMode = spreadLayoutMode as NhReaderSpreadLayout
+    if (typeof spreadLayoutMode === 'string') value.spreadLayoutMode = ReaderSettingsRepository.normalizeSpreadLayout(spreadLayoutMode)
     const pageTurnAnimation = store.getSync(prefix + 'pageTurnAnimation', value.pageTurnAnimation)
     if (typeof pageTurnAnimation === 'boolean') value.pageTurnAnimation = pageTurnAnimation
     const tapZoneLayoutPaged = store.getSync(prefix + 'tapZoneLayoutPaged', value.tapZoneLayoutPaged)
-    if (typeof tapZoneLayoutPaged === 'string') value.tapZoneLayoutPaged = tapZoneLayoutPaged as NhReaderTapZoneLayout
+    if (typeof tapZoneLayoutPaged === 'string') value.tapZoneLayoutPaged = NhReaderTapZoneResolver.normalizeLayout(tapZoneLayoutPaged)
     const tapZoneInvertPaged = store.getSync(prefix + 'tapZoneInvertPaged', value.tapZoneInvertPaged)
-    if (typeof tapZoneInvertPaged === 'string') value.tapZoneInvertPaged = tapZoneInvertPaged as NhReaderTapZoneInvert
+    if (typeof tapZoneInvertPaged === 'string') value.tapZoneInvertPaged = NhReaderTapZoneResolver.normalizeInvert(tapZoneInvertPaged)
     const tapZoneLayoutContinuous = store.getSync(prefix + 'tapZoneLayoutContinuous', value.tapZoneLayoutContinuous)
-    if (typeof tapZoneLayoutContinuous === 'string') value.tapZoneLayoutContinuous = tapZoneLayoutContinuous as NhReaderTapZoneLayout
+    if (typeof tapZoneLayoutContinuous === 'string') value.tapZoneLayoutContinuous = NhReaderTapZoneResolver.normalizeLayout(tapZoneLayoutContinuous)
     const tapZoneInvertContinuous = store.getSync(prefix + 'tapZoneInvertContinuous', value.tapZoneInvertContinuous)
-    if (typeof tapZoneInvertContinuous === 'string') value.tapZoneInvertContinuous = tapZoneInvertContinuous as NhReaderTapZoneInvert
+    if (typeof tapZoneInvertContinuous === 'string') value.tapZoneInvertContinuous = NhReaderTapZoneResolver.normalizeInvert(tapZoneInvertContinuous)
     const cropBordersPaged = store.getSync(prefix + 'cropBordersPaged', value.cropBordersPaged)
     if (typeof cropBordersPaged === 'boolean') value.cropBordersPaged = cropBordersPaged
     const cropBordersContinuous = store.getSync(prefix + 'cropBordersContinuous', value.cropBordersContinuous)
     if (typeof cropBordersContinuous === 'boolean') value.cropBordersContinuous = cropBordersContinuous
     const cropStrengthPaged = store.getSync(prefix + 'cropStrengthPaged', value.cropStrengthPaged)
-    if (typeof cropStrengthPaged === 'string') value.cropStrengthPaged = cropStrengthPaged
+    if (typeof cropStrengthPaged === 'string') value.cropStrengthPaged = ReaderPageCropDetector.normalizeStrength(cropStrengthPaged)
     const cropStrengthContinuous = store.getSync(prefix + 'cropStrengthContinuous', value.cropStrengthContinuous)
-    if (typeof cropStrengthContinuous === 'string') value.cropStrengthContinuous = cropStrengthContinuous
+    if (typeof cropStrengthContinuous === 'string') value.cropStrengthContinuous = ReaderPageCropDetector.normalizeStrength(cropStrengthContinuous)
     const superResolutionEnabled = store.getSync(prefix + 'superResolutionEnabled', value.superResolutionEnabled)
     if (typeof superResolutionEnabled === 'boolean') value.superResolutionEnabled = superResolutionEnabled
     const superResolutionModel = store.getSync(prefix + 'superResolutionModel', value.superResolutionModel)
-    if (typeof superResolutionModel === 'string') value.superResolutionModel = superResolutionModel as NhReaderSuperResolutionModel
+    if (typeof superResolutionModel === 'string') value.superResolutionModel = ReaderSettingsRepository.normalizeSuperResolutionModel(superResolutionModel)
     const superResolutionMaxHeight = store.getSync(prefix + 'superResolutionMaxHeight', value.superResolutionMaxHeight)
-    if (typeof superResolutionMaxHeight === 'number') value.superResolutionMaxHeight = superResolutionMaxHeight
+    if (typeof superResolutionMaxHeight === 'number') value.superResolutionMaxHeight = ReaderSettingsRepository.normalizeSuperResolutionMaxHeight(superResolutionMaxHeight)
   }
 
   async refresh(context: common.UIAbilityContext): Promise<void> {
@@ -187,8 +191,9 @@ export class ReaderGallerySettings {
 
   async write(context: common.UIAbilityContext, key: string, value: preferences.ValueType): Promise<void> {
     const store = await preferences.getPreferences(context, STORE_NAME)
-    store.putSync(this.prefix + key, value)
-    store.flushSync()
+    const values: Record<string, preferences.ValueType> = {}
+    values[this.prefix + key] = value
+    commitReaderValues(store, values)
     this.hasOverrides = true
   }
 

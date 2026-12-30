@@ -394,6 +394,8 @@ export class GalleryDetailTransitionState {
   @Trace translateX: number = 0
   @Trace translateY: number = 0
   @Trace radius: number = 0
+  @Trace sourceSurfaceScale: number = 1
+  @Trace sourceSurfaceBrightness: number = 1
   @Trace cardOpacity: number = 0
   @Trace contentOpacity: number = 1
   @Trace chromeVisible: boolean = true
@@ -1014,6 +1016,8 @@ export class GalleryDetailTransitionState {
     this.heading.active = false
     this.heading.omit = ''
     this.phase = GalleryDetailTransitionPhase.OPEN
+    this.sourceSurfaceScale = 1
+    this.sourceSurfaceBrightness = 1
     if (this.isCoverExpand()) {
       this.radius = 0
       this.cardOpacity = 0
@@ -1070,6 +1074,8 @@ export class GalleryDetailTransitionState {
     this.heading.active = false
     this.heading.omit = ''
     this.phase = GalleryDetailTransitionPhase.OPEN
+    this.sourceSurfaceScale = 1
+    this.sourceSurfaceBrightness = 1
     this.coverFadePopFallback = false
     this.fallbackCoverOpacity = 0
     this.expandWindow()
@@ -1183,6 +1189,8 @@ export class GalleryDetailTransitionState {
     this.heading.active = false
     this.heading.omit = ''
     this.phase = GalleryDetailTransitionPhase.OPEN
+    this.sourceSurfaceScale = 1
+    this.sourceSurfaceBrightness = 1
     this.scaleX = 1
     this.scaleY = 1
     this.translateX = 0
@@ -1206,6 +1214,8 @@ export class GalleryDetailTransitionState {
     this.heading = new GalleryHeadingFlight()
     this.eligible = false
     this.phase = GalleryDetailTransitionPhase.IDLE
+    this.sourceSurfaceScale = 1
+    this.sourceSurfaceBrightness = 1
     this.routeToken = ''
     this.mode = GalleryDetailTransitionMode.SEAMLESS
     this.galleryId = ''

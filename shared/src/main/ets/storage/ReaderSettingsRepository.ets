@@ -55,7 +55,7 @@ const SQL_UPSERT_MODE: string =
 export class ReaderSettingsRepository {
   private static writeTail: Promise<void> = Promise.resolve()
 
-  private static normalizeMode(value: string): NhReaderMode {
+  static normalizeMode(value: string): NhReaderMode {
     if (value === NhReaderMode.VERTICAL || isNhReaderHorizontalContinuousMode(value) ||
       value === NhReaderMode.PAGED ||
       value === NhReaderMode.PAGED_RTL ||
@@ -75,28 +75,28 @@ export class ReaderSettingsRepository {
     return `${READER_COLUMN_MODE_PREFIX}${Math.max(0, Math.floor(galleryId))}`
   }
 
-  private static normalizePreloadPages(value: number): number {
+  static normalizePreloadPages(value: number): number {
     if (!Number.isFinite(value)) {
       return 2
     }
     return Math.max(0, Math.min(5, Math.round(value)))
   }
 
-  private static normalizeAutoPageSeconds(value: number): number {
+  static normalizeAutoPageSeconds(value: number): number {
     if (!Number.isFinite(value)) {
       return 3
     }
     return Math.max(1, Math.min(60, Math.round(value)))
   }
 
-  private static normalizeImageScalingQuality(value: string): NhReaderImageScalingQuality {
+  static normalizeImageScalingQuality(value: string): NhReaderImageScalingQuality {
     if (value === NhReaderImageScalingQuality.LOW || value === NhReaderImageScalingQuality.HIGH) {
       return value as NhReaderImageScalingQuality
     }
     return NhReaderImageScalingQuality.MEDIUM
   }
 
-  private static normalizeBackgroundMode(value: string): NhReaderBackgroundMode {
+  static normalizeBackgroundMode(value: string): NhReaderBackgroundMode {
     if (value === NhReaderBackgroundMode.GRAY ||
       value === NhReaderBackgroundMode.WHITE ||
       value === NhReaderBackgroundMode.AUTO) {
@@ -105,7 +105,7 @@ export class ReaderSettingsRepository {
     return NhReaderBackgroundMode.BLACK
   }
 
-  private static normalizeSpreadLayout(value: string): NhReaderSpreadLayout {
+  static normalizeSpreadLayout(value: string): NhReaderSpreadLayout {
     if (value === NhReaderSpreadLayout.SPLIT) {
       return NhReaderSpreadLayout.SPLIT
     }
@@ -520,7 +520,7 @@ export class ReaderSettingsRepository {
     )
   }
 
-  private static normalizeSuperResolutionModel(value: string): NhReaderSuperResolutionModel {
+  static normalizeSuperResolutionModel(value: string): NhReaderSuperResolutionModel {
     if (value === NhReaderSuperResolutionModel.QUICKSRNET_MEDIUM_2X ||
       value === NhReaderSuperResolutionModel.WAIFU2X_FAST_NOISE2 ||
       value === NhReaderSuperResolutionModel.WAIFU2X_CUNET_NOISE2 ||
@@ -538,7 +538,7 @@ export class ReaderSettingsRepository {
     return NhReaderSuperResolutionModel.WAIFU2X_ART_NOISE0_2X
   }
 
-  private static normalizeSuperResolutionMaxHeight(value: number): number {
+  static normalizeSuperResolutionMaxHeight(value: number): number {
     const normalized: number = Math.round(value)
     for (let index: number = 0; index < READER_SUPER_RESOLUTION_MAX_SOURCE_HEIGHT_CHOICES.length; index++) {
       if (normalized === READER_SUPER_RESOLUTION_MAX_SOURCE_HEIGHT_CHOICES[index]) {

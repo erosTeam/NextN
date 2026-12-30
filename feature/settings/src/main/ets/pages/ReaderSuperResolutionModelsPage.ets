@@ -1,11 +1,9 @@
 import { common } from '@kit.AbilityKit'
-import { IconStyleMode } from '@kit.UIDesignKit'
 import {
   AppPrompt,
   AppStrings,
   NextNGroupedListSection,
   NextNListRow,
-  NextNModalScaffold,
   ReaderPresentationService,
   ReaderPresentationState,
   NhReaderSuperResolutionModel,
@@ -25,12 +23,8 @@ export struct ReaderSuperResolutionModelsPage {
   @Local readerPresentation: ReaderPresentationState = connectReaderPresentation()
   @Local installedModels: NhReaderSuperResolutionModel[] = []
   @Local modelChanging: string = ''
-  @Param modal: boolean = false
-  @Param modalCloseIcon: Resource = $r('sys.symbol.xmark')
-  @Param modalCloseIconStyle: IconStyleMode = IconStyleMode.SMALL
+  @Param manageFilesOnly: boolean = false
   @Param scroller: Scroller = new Scroller()
-  @Event onClose?: () => void
-  @Event onModelsChanged?: () => void
 
   aboutToAppear(): void {
     this.refreshInstallState()
@@ -99,12 +93,6 @@ export struct ReaderSuperResolutionModelsPage {
       : AppStrings.get('settings_reader_enhancement_model_download')
   }
 
-  private notifyModelsChanged(): void {
-    if (this.onModelsChanged) {
-      this.onModelsChanged()
-    }
-  }
-
   private async installModel(model: NhReaderSuperResolutionModel): Promise<void> {
     if (this.modelChanging.length > 0 || this.isModelInstalled(model) ||
       model === NhReaderSuperResolutionModel.SYSTEM_CORE_VISION) {
@@ -114,7 +102,6 @@ export struct ReaderSuperResolutionModelsPage {
     try {
       await ReaderSuperResolutionModelService.install(this.context(), model)
       await this.refreshInstallState()
-      this.notifyModelsChanged()
     } catch (_error) {
       AppPrompt.showToast(this.getUIContext(), AppStrings.get('settings_reader_enhancement_model_download_failed'))
     } finally {
@@ -153,25 +140,28 @@ export struct ReaderSuperResolutionModelsPage {
     }
     this.modelChanging = model
     try {
-      const installed: NhReaderSuperResolutionModel[] = await ReaderSuperResolutionModelService.installedModels(
-        this.context(),
-      )
-      let replacement: NhReaderSuperResolutionModel | null = null
-      for (let index: number = 0; index < installed.length; index++) {
-        if (installed[index] !== model) {
-          replacement = installed[index]
-          break
+      // A book owns its own fallback via the model revision. Removing a file
+      // from that route must not silently replace the global model preference.
+      if (!this.manageFilesOnly) {
+        const installed: NhReaderSuperResolutionModel[] = await ReaderSuperResolutionModelService.installedModels(
+          this.context(),
+        )
+        let replacement: NhReaderSuperResolutionModel | null = null
+        for (let index: number = 0; index < installed.length; index++) {
+          if (installed[index] !== model) {
+            replacement = installed[index]
+            break
+          }
         }
-      }
-      if (this.readerPresentation.superResolutionModel === model && replacement !== null) {
-        await ReaderPresentationService.setSuperResolutionModel(this.context(), replacement)
-      } else if (this.readerPresentation.superResolutionModel === model &&
-        this.readerPresentation.superResolutionEnabled) {
-        await ReaderPresentationService.setSuperResolutionEnabled(this.context(), false)
+        if (this.readerPresentation.superResolutionModel === model && replacement !== null) {
+          await ReaderPresentationService.setSuperResolutionModel(this.context(), replacement)
+        } else if (this.readerPresentation.superResolutionModel === model &&
+          this.readerPresentation.superResolutionEnabled) {
+          await ReaderPresentationService.setSuperResolutionEnabled(this.context(), false)
+        }
       }
       ReaderSuperResolutionModelService.remove(this.context(), model)
       await this.refreshInstallState()
-      this.notifyModelsChanged()
     } catch (_error) {
       AppPrompt.showToast(this.getUIContext(), AppStrings.get('settings_reader_enhancement_model_remove_failed'))
     } finally {
@@ -273,29 +263,12 @@ export struct ReaderSuperResolutionModelsPage {
   }
 
   build() {
-    if (this.modal) {
-      NextNModalScaffold({
-        title: AppStrings.get('settings_reader_enhancement_models'),
-        contentBackgroundColor: $r('app.color.surface'),
-        scroller: this.scroller,
-        closeIcon: this.modalCloseIcon,
-        closeIconStyle: this.modalCloseIconStyle,
-        onClose: (): void => {
-          if (this.onClose) {
-            this.onClose()
-          }
-        },
-      }) {
-        this.ModelListItems()
-      }
-    } else {
-      SecondaryListScaffold({
-        scroller: this.scroller,
-        bottomPadding: ThemeTokens.LIST_BOTTOM_PADDING,
-        alwaysEnableEdgeSpring: true,
-      }) {
-        this.ModelListItems()
-      }
+    SecondaryListScaffold({
+      scroller: this.scroller,
+      bottomPadding: ThemeTokens.LIST_BOTTOM_PADDING,
+      alwaysEnableEdgeSpring: true,
+    }) {
+      this.ModelListItems()
     }
   }
 }

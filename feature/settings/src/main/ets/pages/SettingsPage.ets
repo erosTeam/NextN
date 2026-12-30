@@ -10,8 +10,6 @@ import { uniformTypeDescriptor as utd } from '@kit.ArkData'
 import { CustomContentDialog, SymbolGlyphModifier } from '@kit.ArkUI'
 import { pasteboard } from '@kit.BasicServicesKit'
 import { systemShare } from '@kit.ShareKit'
-import { IconStyleMode } from '@kit.UIDesignKit'
-import { ReaderSuperResolutionModelsPage } from './ReaderSuperResolutionModelsPage'
 import {
   AppStrings,
   BackupService,
@@ -350,8 +348,6 @@ export struct SettingsPage {
   @Local readerBackendRehearsalAvailable: boolean = false
   @Local readerEnhancementModels: ReaderEnhancementModelsState = connectReaderEnhancementModels()
   @Local readerEnhancementInstalledModels: NhReaderSuperResolutionModel[] = []
-  @Local readerEnhancementModelsShown: boolean = false
-  @Local readerSheetPanelWidth: number = 0
   @Local downloadSettings: DownloadSettingsState = connectDownloadSettings()
   @Local diagnostics: DiagnosticsState = connectDiagnostics()
   @Local backGuard: BackGuardState = connectBackGuard()
@@ -819,15 +815,6 @@ export struct SettingsPage {
   }
 
   private openReaderEnhancementModels(): void {
-    if (this.sheetPresentation) {
-      this.getUIContext().animateTo({
-        duration: ThemeTokens.ANIM_DURATION,
-        curve: Curve.EaseOut,
-      }, (): void => {
-        this.readerEnhancementModelsShown = true
-      })
-      return
-    }
     if (this.onOpenReaderEnhancementModels) {
       this.onOpenReaderEnhancementModels()
     }
@@ -4409,57 +4396,6 @@ export struct SettingsPage {
   }
 
   @Builder
-  private ReaderEnhancementModelsSheet() {
-    ReaderSuperResolutionModelsPage({
-      modal: true,
-      modalCloseIcon: $r('sys.media.ohos_ic_compnent_titlebar_back'),
-      modalCloseIconStyle: IconStyleMode.NORMAL,
-      onClose: (): void => {
-        this.loadReaderPresentation()
-        this.getUIContext().animateTo({
-          duration: ThemeTokens.ANIM_DURATION,
-          curve: Curve.EaseOut,
-        }, (): void => {
-          this.readerEnhancementModelsShown = false
-        })
-      },
-      onModelsChanged: (): void => {
-        this.loadReaderPresentation()
-      },
-    })
-  }
-
-  @Builder
-  private ReaderSheetPanel() {
-    Stack() {
-      Column() {
-        this.ReaderPresentationSheet()
-      }
-      .width('100%')
-      .height('100%')
-      .translate({
-        x: this.readerEnhancementModelsShown ? -this.readerSheetPanelWidth : 0,
-      })
-
-      Column() {
-        this.ReaderEnhancementModelsSheet()
-      }
-      .width('100%')
-      .height('100%')
-      .opacity(this.readerSheetPanelWidth > 0 ? 1 : 0)
-      .translate({
-        x: this.readerEnhancementModelsShown ? 0 : this.readerSheetPanelWidth,
-      })
-    }
-    .width('100%')
-    .height('100%')
-    .clip(true)
-    .onAreaChange((_oldArea: Area, area: Area): void => {
-      this.readerSheetPanelWidth = area.width as number
-    })
-  }
-
-  @Builder
   private ReaderEnhancementModelMenu(select: (action: () => void) => void) {
     Menu() {
       ForEach(
@@ -5313,7 +5249,7 @@ export struct SettingsPage {
         onSwitchChange: (value: boolean): void => {
           CatalogPreferencesService.setSearchIgnoreLocalUserTagFiltering(this.context(), value)
             .catch((): void => {
-              this.toast(AppStrings.get('settings_catalog_save_failed'))
+              this.toast(AppStrings.get('settings_catalog_preferences_save_failed'))
             })
         },
       })
@@ -5427,7 +5363,7 @@ export struct SettingsPage {
 
   build() {
     if (this.surface === SettingsSurface.READER && this.sheetPresentation) {
-      this.ReaderSheetPanel()
+      this.ReaderPresentationSheet()
     } else {
       Column() {
         SecondaryListScaffold({

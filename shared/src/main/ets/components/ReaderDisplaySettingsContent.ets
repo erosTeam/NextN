@@ -39,7 +39,10 @@ export struct ReaderDisplaySettingsContent {
     edit(next)
     this.display.preview = normalizeReaderDisplaySettings(next)
     if (commit) {
-      this.display.save(this.getUIContext().getHostContext() as common.UIAbilityContext, next)
+      const ui = this.getUIContext()
+      this.display.save(ui.getHostContext() as common.UIAbilityContext, next).catch((): void => {
+        ui.getPromptAction().showToast({ message: AppStrings.get('settings_write_failed') })
+      })
       this.display.preview = null
     }
   }

@@ -85,7 +85,7 @@ import {
   SnackBarOperationType,
   SnackBarStyleOptions,
 } from '@kit.UIDesignKit'
-import { ComponentContent, curves, FrameCallback, UIUtils, window } from '@kit.ArkUI'
+import { ColorMetrics, ComponentContent, curves, FrameCallback, UIUtils, window } from '@kit.ArkUI'
 import { image } from '@kit.ImageKit'
 import {
   nextNHdsTitle,
@@ -259,6 +259,11 @@ function galleryDetailTimeAtProgress(curve: curves.ICurve, targetProgress: numbe
   return (lower + upper) / 2
 }
 
+const GALLERY_DETAIL_SOURCE_SCALE: number = 0.94
+const GALLERY_DETAIL_SOURCE_BRIGHTNESS: number = 0.8
+const GALLERY_DETAIL_OPEN_DIM_END_TIME: number = galleryDetailTimeAtProgress(GALLERY_DETAIL_OPEN_CURVE, 0.5)
+const GALLERY_DETAIL_CLOSE_UNDIM_START_TIME: number = galleryDetailTimeAtProgress(GALLERY_DETAIL_CLOSE_CURVE, 0.7)
+const GALLERY_DETAIL_CLOSE_UNDIM_END_TIME: number = galleryDetailTimeAtProgress(GALLERY_DETAIL_CLOSE_CURVE, 0.98)
 const GALLERY_DETAIL_OPEN_CARD_EXIT_START_TIME: number = galleryDetailTimeAtProgress(
   GALLERY_DETAIL_OPEN_CURVE,
   GALLERY_DETAIL_OPEN_CARD_EXIT_START_PROGRESS,
@@ -617,6 +622,8 @@ struct Index {
   @Local private readerLabLaunch: ReaderLabLaunchState = connectReaderLabLaunch()
   @Local private readerTrialRequest: ReaderLabRequest | null = null
   @Local private readerTrialEpoch: number = 0
+  private readerSheetStack: NavPathStack = new NavPathStack()
+  private readerSheetModelScroller: Scroller = new Scroller()
   private readerTrialStack: NavPathStack = new NavPathStack()
   private readerTrialWindow: ReaderTrialWindow | null = null
   private readerTrialWindowEpoch: number = -1
@@ -3500,6 +3507,7 @@ struct Index {
         hostClosing: this.readerDestinationClosing,
         windowPresentation: this.readerSystemBars,
         hostSettingsAvailable: true,
+        onSettingsSheetBack: (): boolean => this.popReaderSheetDestination(),
         settingsSheetContent: (scope: ReaderGallerySettings | null): void => {
           this.ReaderSettingsSheet(NextNReaderBackend.SHARED, scope)
         },
@@ -3584,6 +3592,7 @@ struct Index {
         galleryId: this.readerParams(param).galleryId,
         initialPageIndex: this.readerParams(param).initialPageIndex,
         readerRouteEpoch: this.readerParams(param).routeEpoch,
+        onSettingsSheetBack: (): boolean => this.popReaderSheetDestination(),
         settingsSheetContent: (): void => {
           this.ReaderSettingsSheet(NextNReaderBackend.LEGACY)
         },
@@ -3632,14 +3641,47 @@ struct Index {
   }
 
   /** The private Reader overlay injects the shared Settings semantic surface as a modal sheet. */
+  private popReaderSheetDestination(): boolean {
+    if (this.readerSheetStack.size() === 0) return false
+    this.readerSheetStack.pop()
+    return true
+  }
+
+  @Builder
+  private readerSheetDestination(name: string, param: Object) {
+    if (name === ROUTE_READER_SUPER_RESOLUTION_MODELS) {
+      HdsNavDestination() {
+        ReaderSuperResolutionModelsPage({ scroller: this.readerSheetModelScroller, manageFilesOnly: param === true })
+      }
+      .titleBar(nextNHdsTitle(AppStrings.get('settings_reader_enhancement_models')))
+      .bindToScrollable([this.readerSheetModelScroller])
+      .backgroundColor(ThemeTokens.SURFACE)
+    }
+  }
+
   @Builder
   private ReaderSettingsSheet(backend: NextNReaderBackend, scope: ReaderGallerySettings | null = null) {
-    SettingsPage({
-      surface: SettingsSurface.READER,
-      sheetPresentation: true,
-      readerSettingsBackend: backend,
-      gallerySettings: scope,
-    })
+    // Keep the settings lists mounted beneath the native destination. The parent
+    // sheet alone owns drag/mask dismissal, and the reader owns its outer route.
+    HdsNavigation(this.readerSheetStack) {
+      SettingsPage({
+        surface: SettingsSurface.READER,
+        sheetPresentation: true,
+        readerSettingsBackend: backend,
+        gallerySettings: scope,
+        onOpenReaderEnhancementModels: (): void => {
+          if (this.readerSheetStack.size() === 0) {
+            this.readerSheetStack.pushPathByName(ROUTE_READER_SUPER_RESOLUTION_MODELS, scope !== null)
+          }
+        },
+      })
+    }
+    .mode(NavigationMode.Stack)
+    .hideTitleBar(true)
+    .navDestination(this.readerSheetDestination)
+    .width('100%')
+    .height('100%')
+    .onDisAppear((): void => { this.readerSheetStack.clear(false) })
   }
 
   @Builder
@@ -4465,6 +4507,19 @@ struct Index {
     .hitTestBehavior(HitTestMode.None)
   }
 
+  private galleryDetailBackdropColor(): ResourceColor {
+    const background: Resource = $r('sys.color.ohos_id_color_sub_background')
+    const brightness: number = this.galleryDetailTransition.sourceSurfaceBrightness
+    if (brightness === 1) {
+      return background
+    }
+    try {
+      return ColorMetrics.resourceColor(background).blendColor(ColorMetrics.rgba(0, 0, 0, 1 - brightness)).color
+    } catch {
+      return background
+    }
+  }
+
   @Builder
   private GalleryDetailSourceSurfaceSnapshot() {
     if (this.galleryDetailTransition.sourceSnapshot !== undefined) {
@@ -4477,6 +4532,14 @@ struct Index {
           x: this.galleryDetailTransition.sourceSnapshotX,
           y: this.galleryDetailTransition.sourceSnapshotY,
         })
+        .scale({
+          x: this.galleryDetailTransition.sourceSurfaceScale,
+          y: this.galleryDetailTransition.sourceSurfaceScale,
+          centerX: this.galleryDetailTransition.rootWidth / 2 - this.galleryDetailTransition.sourceSnapshotX,
+          centerY: this.galleryDetailTransition.rootHeight / 2 - this.galleryDetailTransition.sourceSnapshotY,
+        })
+        .brightness(this.galleryDetailTransition.sourceSurfaceBrightness)
+        .transition(TransitionEffect.IDENTITY)
         .hitTestBehavior(HitTestMode.None)
     }
   }
@@ -4530,7 +4593,17 @@ struct Index {
               }
             },
           }, (): void => {
-            this.galleryDetailTransition.expandWindow()
+            UIUtils.applySync((): void => {
+              this.galleryDetailTransition.sourceSurfaceScale = GALLERY_DETAIL_SOURCE_SCALE
+              this.galleryDetailTransition.expandWindow()
+            })
+          })
+          this.getUIContext().animateTo({
+            duration: duration * GALLERY_DETAIL_OPEN_DIM_END_TIME, curve: Curve.Linear,
+          }, (): void => {
+            UIUtils.applySync((): void => {
+              this.galleryDetailTransition.sourceSurfaceBrightness = GALLERY_DETAIL_SOURCE_BRIGHTNESS
+            })
           })
           if (!coverExpand) {
             this.getUIContext().animateTo({
@@ -4567,6 +4640,12 @@ struct Index {
             )
             this.galleryDetailTransition.useCoverFadePopFallback()
           }
+          // An independent pop is already showing live navigation behind the
+          // detail snapshot. Apply the same pose to just that surface.
+          UIUtils.applySync((): void => {
+            this.galleryDetailTransition.sourceSurfaceScale = GALLERY_DETAIL_SOURCE_SCALE
+            this.galleryDetailTransition.sourceSurfaceBrightness = GALLERY_DETAIL_SOURCE_BRIGHTNESS
+          })
           const coverExpand: boolean = this.galleryDetailTransition.isCoverExpand()
           this.getUIContext().animateTo({
             duration: duration,
@@ -4577,7 +4656,17 @@ struct Index {
               }
             },
           }, (): void => {
-            this.galleryDetailTransition.collapseWindow(ThemeTokens.RADIUS_CARD)
+            UIUtils.applySync((): void => {
+              this.galleryDetailTransition.sourceSurfaceScale = 1
+              this.galleryDetailTransition.collapseWindow(ThemeTokens.RADIUS_CARD)
+            })
+          })
+          this.getUIContext().animateTo({
+            delay: duration * GALLERY_DETAIL_CLOSE_UNDIM_START_TIME,
+            duration: duration * (GALLERY_DETAIL_CLOSE_UNDIM_END_TIME - GALLERY_DETAIL_CLOSE_UNDIM_START_TIME),
+            curve: Curve.Linear,
+          }, (): void => {
+            UIUtils.applySync((): void => { this.galleryDetailTransition.sourceSurfaceBrightness = 1 })
           })
           if (!coverExpand) {
             this.getUIContext().animateTo({
@@ -4954,6 +5043,13 @@ struct Index {
         y: this.coverExpandSurfaceActive() ? this.galleryDetailTransition.clipY : 0,
       })
       .backgroundColor(ThemeTokens.SURFACE)
+      .scale({
+        x: this.galleryDetailTransition.independentPopSurfaceActive ? this.galleryDetailTransition.sourceSurfaceScale : 1,
+        y: this.galleryDetailTransition.independentPopSurfaceActive ? this.galleryDetailTransition.sourceSurfaceScale : 1,
+        centerX: '50%', centerY: '50%',
+      })
+      .brightness(this.galleryDetailTransition.independentPopSurfaceActive ?
+        this.galleryDetailTransition.sourceSurfaceBrightness : 1)
       .shadow(ShadowStyle.OUTER_DEFAULT_MD)
       .borderRadius(this.coverExpandSurfaceActive() ? this.galleryDetailTransition.radius : 0)
       .clip(this.coverExpandSurfaceActive())
@@ -5208,6 +5304,7 @@ struct Index {
     }
     .width('100%')
     .height('100%')
+    .backgroundColor(this.galleryDetailBackdropColor())
     .id('nextn-reader-entry-host')
   }
 }

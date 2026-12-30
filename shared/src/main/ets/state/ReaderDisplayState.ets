@@ -1,3 +1,4 @@
+import { commitReaderValues } from '../settings/ReaderLayoutPresets'
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
 import { AppStorageV2 } from '@kit.ArkUI'
@@ -49,25 +50,31 @@ export class ReaderDisplayState {
     }
   }
 
-  save(context: common.UIAbilityContext, settings: ReaderDisplaySettings): void {
+  save(context: common.UIAbilityContext, settings: ReaderDisplaySettings): Promise<void> {
     const previous = this.settings
     const next = normalizeReaderDisplaySettings(settings)
     this.settings = next
-    this.revision += 1
-    const value = JSON.stringify(next)
-    this.pendingWrite = this.pendingWrite.then(async (): Promise<void> => {
+    const revision = ++this.revision
+    const write = this.pendingWrite.then(async (): Promise<void> => {
       const store = await preferences.getPreferences(context, STORE_NAME)
+      const values: Record<string, preferences.ValueType> = {}
       if (this.galleryPrefix.length > 0) {
-        const changed = this.writeGalleryChanges(store, previous, next)
-        if (changed) {
-          store.flushSync()
-          this.onGalleryWrite()
-        }
+        this.collectGalleryChanges(values, previous, next)
       } else {
-        store.putSync(KEY_DISPLAY_SETTINGS, value)
-        await store.flush()
+        values[KEY_DISPLAY_SETTINGS] = JSON.stringify(next)
       }
-    }).catch((): void => { console.warn('[ReaderDisplay] preferences save failed') })
+      if (Object.keys(values).length === 0) return
+      commitReaderValues(store, values)
+      if (this.galleryPrefix.length > 0) this.onGalleryWrite()
+    })
+    // The queue remains usable after failure. Reload once pending edits settle,
+    // so a failed color channel cannot survive in the preview or the next backup.
+    this.pendingWrite = write.catch((): void => {})
+    return write.catch(async (error: Error): Promise<void> => {
+      if (revision === this.revision) this.settings = previous
+      await this.load(context)
+      throw error
+    })
   }
 
   private loadGallerySettings(store: preferences.Preferences, next: ReaderDisplaySettings): ReaderDisplaySettings {
@@ -89,63 +96,48 @@ export class ReaderDisplayState {
   }
 
   /** Sliders preview in memory. Only values changed by a committed edit become overrides. */
-  private writeGalleryChanges(store: preferences.Preferences, previous: ReaderDisplaySettings,
-    next: ReaderDisplaySettings): boolean {
+  private collectGalleryChanges(values: Record<string, preferences.ValueType>, previous: ReaderDisplaySettings,
+    next: ReaderDisplaySettings): void {
     const key = this.galleryPrefix + KEY_DISPLAY_SETTINGS + '.'
-    let changed = false
     if (previous.brightnessEnabled !== next.brightnessEnabled) {
-      store.putSync(key + 'brightnessEnabled', next.brightnessEnabled)
-      changed = true
+      values[key + 'brightnessEnabled'] = next.brightnessEnabled
     }
     if (previous.brightness !== next.brightness) {
-      store.putSync(key + 'brightness', next.brightness)
-      changed = true
+      values[key + 'brightness'] = next.brightness
     }
     if (previous.filterEnabled !== next.filterEnabled) {
-      store.putSync(key + 'filterEnabled', next.filterEnabled)
-      changed = true
+      values[key + 'filterEnabled'] = next.filterEnabled
     }
     if (previous.red !== next.red) {
-      store.putSync(key + 'red', next.red)
-      changed = true
+      values[key + 'red'] = next.red
     }
     if (previous.green !== next.green) {
-      store.putSync(key + 'green', next.green)
-      changed = true
+      values[key + 'green'] = next.green
     }
     if (previous.blue !== next.blue) {
-      store.putSync(key + 'blue', next.blue)
-      changed = true
+      values[key + 'blue'] = next.blue
     }
     if (previous.alpha !== next.alpha) {
-      store.putSync(key + 'alpha', next.alpha)
-      changed = true
+      values[key + 'alpha'] = next.alpha
     }
     if (previous.blendMode !== next.blendMode) {
-      store.putSync(key + 'blendMode', next.blendMode)
-      changed = true
+      values[key + 'blendMode'] = next.blendMode
     }
     if (previous.grayscale !== next.grayscale) {
-      store.putSync(key + 'grayscale', next.grayscale)
-      changed = true
+      values[key + 'grayscale'] = next.grayscale
     }
     if (previous.inverted !== next.inverted) {
-      store.putSync(key + 'inverted', next.inverted)
-      changed = true
+      values[key + 'inverted'] = next.inverted
     }
     if (previous.hdrBrightness !== next.hdrBrightness) {
-      store.putSync(key + 'hdrBrightness', next.hdrBrightness)
-      changed = true
+      values[key + 'hdrBrightness'] = next.hdrBrightness
     }
     if (previous.paperTexture !== next.paperTexture) {
-      store.putSync(key + 'paperTexture', next.paperTexture)
-      changed = true
+      values[key + 'paperTexture'] = next.paperTexture
     }
     if (previous.paperTextureStrength !== next.paperTextureStrength) {
-      store.putSync(key + 'paperTextureStrength', next.paperTextureStrength)
-      changed = true
+      values[key + 'paperTextureStrength'] = next.paperTextureStrength
     }
-    return changed
   }
 
   closePreview(): void {
