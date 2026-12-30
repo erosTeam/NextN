@@ -3,7 +3,7 @@ import { fileIo } from '@kit.CoreFileKit'
 
 const EXPORT_CACHE_DIRECTORY: string = 'nextn-download-exports'
 const EXPORT_MAX_AGE_MS: number = 24 * 60 * 60 * 1000
-const EXPORT_FILE_PATTERN: RegExp = /^nextn-gallery-([1-9][0-9]*)-[1-9][0-9]*\.cbz(?:\.part)?$/
+const EXPORT_FILE_PATTERN: RegExp = /^nextn-gallery-([1-9][0-9]*)-[1-9][0-9]*\.(?:cbz|zip|epub|htmlz|pdf)(?:\.part)?$/
 
 /**
  * Owns only the private, cache-backed CBZ handoff artifacts. It has no queue,

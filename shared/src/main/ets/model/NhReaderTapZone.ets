@@ -9,6 +9,7 @@ export enum NhReaderTapZoneLayout {
   L_SHAPED = 'lShaped',
   KINDLE = 'kindle',
   EDGE = 'edge',
+  MENU_ONLY = 'menuOnly',
 }
 
 export enum NhReaderTapZoneInvert {
@@ -59,7 +60,7 @@ export class NhReaderTapZoneRegion {
  */
 export class NhReaderTapZoneResolver {
   static normalizeLayout(value: string): NhReaderTapZoneLayout {
-    if (value === NhReaderTapZoneLayout.L_SHAPED ||
+    if (value === NhReaderTapZoneLayout.MENU_ONLY || value === NhReaderTapZoneLayout.L_SHAPED ||
       value === NhReaderTapZoneLayout.KINDLE ||
       value === NhReaderTapZoneLayout.EDGE ||
       value === NhReaderTapZoneLayout.RIGHT_LEFT) {
@@ -121,6 +122,9 @@ export class NhReaderTapZoneResolver {
   private static baseRegions(layout: NhReaderTapZoneLayout): NhReaderTapZoneRegion[] {
     const oneThird: number = 1 / 3
     const twoThirds: number = 2 / 3
+    if (layout === NhReaderTapZoneLayout.MENU_ONLY) {
+      return [new NhReaderTapZoneRegion('menu', 0, 0, 1, 1, NhReaderTapZoneAction.MENU)]
+    }
     if (layout === NhReaderTapZoneLayout.L_SHAPED) {
       return [
         new NhReaderTapZoneRegion('l-prev-top', 0, 0, 1, oneThird, NhReaderTapZoneAction.PREVIOUS),

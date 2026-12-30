@@ -31,6 +31,16 @@ export function downloadTaskGroupTitle(group: number): string {
 /** UI-only bridge between Downloads List geometry and the root HDS slot. */
 @ObservedV2
 export class DownloadPinnedGroupHeaderState {
+  @Trace folded: number = 0
+
+  isFolded(group: number): boolean {
+    return (this.folded & (1 << group)) !== 0
+  }
+
+  toggle(group: number): void {
+    if (group >= 0 && group < 4) this.folded ^= 1 << group
+  }
+
   @Trace group: number = -1
   @Trace count: number = 0
   @Trace visible: boolean = false
@@ -70,6 +80,11 @@ export struct DownloadPinnedGroupHeader {
             })
             .borderRadius(ThemeTokens.RADIUS_ROUND)
             .backgroundColor(ThemeTokens.BRAND)
+          Blank()
+          SymbolGlyph($r('sys.symbol.chevron_down'))
+            .fontSize(ThemeTokens.FONT_SIZE_BODY)
+            .fontColor([ThemeTokens.BRAND])
+            .rotate({ angle: this.state.isFolded(this.state.group) ? -90 : 0 })
         }
         .width('100%')
         .height('100%')
@@ -78,6 +93,8 @@ export struct DownloadPinnedGroupHeader {
           right: ThemeTokens.LIST_HORIZONTAL_PADDING + ThemeTokens.SPACE_SM,
         })
         .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .onClick((): void => { this.state.toggle(this.state.group) })
       }
     }
     .width('100%')

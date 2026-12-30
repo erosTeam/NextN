@@ -5148,25 +5148,461 @@
       "name": "fab_layout_style_centered",
       "value": "Centered column"
     },
-    {"name": "reader_display_brightness_enabled", "value": "Custom brightness"},
-    {"name": "reader_display_brightness", "value": "Brightness"},
-    {"name": "reader_display_filter_enabled", "value": "Color filter"},
-    {"name": "reader_display_red", "value": "Red"},
-    {"name": "reader_display_green", "value": "Green"},
-    {"name": "reader_display_blue", "value": "Blue"},
-    {"name": "reader_display_alpha", "value": "Opacity"},
-    {"name": "reader_display_blend", "value": "Blend mode"},
-    {"name": "reader_display_blend_default", "value": "Default"},
-    {"name": "reader_display_blend_multiply", "value": "Multiply"},
-    {"name": "reader_display_blend_screen", "value": "Screen"},
-    {"name": "reader_display_blend_overlay", "value": "Overlay"},
-    {"name": "reader_display_blend_lighten", "value": "Lighten"},
-    {"name": "reader_display_blend_darken", "value": "Darken"},
-    {"name": "reader_display_grayscale", "value": "Grayscale"},
-    {"name": "reader_display_inverted", "value": "Invert colors"},
-    {"name": "reader_display_hdr", "value": "Auto HDR brightening"},
-    {"name": "reader_settings_tab_mode", "value": "Reading mode"},
-    {"name": "reader_settings_tab_general", "value": "General"},
-    {"name": "reader_settings_tab_filters", "value": "Filters"}
+    {
+      "name": "reader_display_brightness_enabled",
+      "value": "Custom brightness"
+    },
+    {
+      "name": "reader_display_brightness",
+      "value": "Brightness"
+    },
+    {
+      "name": "reader_display_filter_enabled",
+      "value": "Color filter"
+    },
+    {
+      "name": "reader_display_red",
+      "value": "Red"
+    },
+    {
+      "name": "reader_display_green",
+      "value": "Green"
+    },
+    {
+      "name": "reader_display_blue",
+      "value": "Blue"
+    },
+    {
+      "name": "reader_display_alpha",
+      "value": "Opacity"
+    },
+    {
+      "name": "reader_display_blend",
+      "value": "Blend mode"
+    },
+    {
+      "name": "reader_display_blend_default",
+      "value": "Default"
+    },
+    {
+      "name": "reader_display_blend_multiply",
+      "value": "Multiply"
+    },
+    {
+      "name": "reader_display_blend_screen",
+      "value": "Screen"
+    },
+    {
+      "name": "reader_display_blend_overlay",
+      "value": "Overlay"
+    },
+    {
+      "name": "reader_display_blend_lighten",
+      "value": "Lighten"
+    },
+    {
+      "name": "reader_display_blend_darken",
+      "value": "Darken"
+    },
+    {
+      "name": "reader_display_grayscale",
+      "value": "Grayscale"
+    },
+    {
+      "name": "reader_display_inverted",
+      "value": "Invert colors"
+    },
+    {
+      "name": "reader_display_hdr",
+      "value": "Auto HDR brightening"
+    },
+    {
+      "name": "reader_settings_tab_mode",
+      "value": "Layout"
+    },
+    {
+      "name": "reader_settings_tab_general",
+      "value": "General"
+    },
+    {
+      "name": "reader_settings_tab_filters",
+      "value": "Filters"
+    },
+    {
+      "name": "download_batch_export_progress",
+      "value": "Exporting item {0} of {1}"
+    },
+    {
+      "name": "download_export_selected",
+      "value": "Export selected"
+    },
+    {
+      "name": "download_batch_export_result",
+      "value": "Exported {0}, failed {1}, skipped {2}"
+    },
+    {
+      "name": "download_batch_export_saved",
+      "value": "Exported files are in the download export folder"
+    },
+    {
+      "name": "page_bookmarks",
+      "value": "Page bookmarks"
+    },
+    {
+      "name": "page_bookmark_action",
+      "value": "Page bookmark"
+    },
+    {
+      "name": "page_bookmark_add",
+      "value": "Bookmark this page"
+    },
+    {
+      "name": "page_bookmark_remove",
+      "value": "Remove bookmark"
+    },
+    {
+      "name": "page_bookmark_jump",
+      "value": "Go to page"
+    },
+    {
+      "name": "page_bookmark_empty",
+      "value": "No page bookmarks"
+    },
+    {
+      "name": "page_bookmark_selected",
+      "value": "{0} selected"
+    },
+    {
+      "name": "page_bookmark_done",
+      "value": "Done"
+    },
+    {
+      "name": "page_bookmark_failed",
+      "value": "Could not update page bookmarks"
+    },
+    {
+      "name": "page_bookmark_left",
+      "value": "Left page"
+    },
+    {
+      "name": "page_bookmark_right",
+      "value": "Right page"
+    },
+    {
+      "name": "backup_failure_title",
+      "value": "Restore failed"
+    },
+    {
+      "name": "backup_failure_plaintext",
+      "value": "A plaintext backup contains credentials. No changes were made."
+    },
+    {
+      "name": "backup_failure_sync",
+      "value": "Could not pause sync. No changes were made."
+    },
+    {
+      "name": "backup_failure_snapshot",
+      "value": "Could not save the current data before restoring."
+    },
+    {
+      "name": "backup_failure_webdav",
+      "value": "Could not save the WebDAV credentials."
+    },
+    {
+      "name": "backup_failure_reapply",
+      "value": "Could not apply the restored settings."
+    },
+    {
+      "name": "backup_failure_write",
+      "value": "Could not write the backup data."
+    },
+    {
+      "name": "backup_failure_rollback",
+      "value": "Rollback was incomplete. Check your local data before syncing."
+    },
+    {
+      "name": "backup_failure_reverted",
+      "value": "The previous data was restored."
+    },
+    {
+      "name": "settings_reader_group_indicators",
+      "value": "Reading indicators"
+    },
+    {
+      "name": "settings_reader_show_enhancement_indicator",
+      "value": "Show image enhancement badge"
+    },
+    {
+      "name": "settings_reader_show_clock",
+      "value": "Show time"
+    },
+    {
+      "name": "settings_reader_show_battery",
+      "value": "Show battery level"
+    },
+    {
+      "name": "settings_reader_indicator_immersive_detail",
+      "value": "Visible when the system status bar and reader toolbar are hidden"
+    },
+    {
+      "name": "reader_display_paper_texture",
+      "value": "Paper texture"
+    },
+    {
+      "name": "reader_display_paper_fine",
+      "value": "Fine paper"
+    },
+    {
+      "name": "reader_display_paper_fiber",
+      "value": "Fiber paper"
+    },
+    {
+      "name": "reader_display_paper_newsprint",
+      "value": "Newsprint"
+    },
+    {
+      "name": "reader_display_paper_cotton",
+      "value": "Cool-white cotton"
+    },
+    {
+      "name": "reader_display_paper_bamboo",
+      "value": "Bamboo paper"
+    },
+    {
+      "name": "reader_display_paper_aged",
+      "value": "Aged book paper"
+    },
+    {
+      "name": "reader_display_paper_strength",
+      "value": "Strength"
+    },
+    {
+      "name": "reader_presets",
+      "value": "Reading presets"
+    },
+    {
+      "name": "reader_preset_apply",
+      "value": "Apply preset"
+    },
+    {
+      "name": "reader_preset_save",
+      "value": "Save current layout as a new preset…"
+    },
+    {
+      "name": "reader_preset_none",
+      "value": "No presets"
+    },
+    {
+      "name": "reader_preset_new",
+      "value": "New reading preset"
+    },
+    {
+      "name": "reader_preset_name",
+      "value": "Preset name"
+    },
+    {
+      "name": "reader_preset_rename",
+      "value": "Rename preset"
+    },
+    {
+      "name": "reader_preset_delete",
+      "value": "Delete preset?"
+    },
+    {
+      "name": "reader_preset_delete_hint",
+      "value": "Books using this layout will keep their settings."
+    },
+    {
+      "name": "reader_preset_empty",
+      "value": "Open a book and go to Settings › Layout to save your first preset."
+    },
+    {
+      "name": "reader_preset_limit",
+      "value": "Use up to {0} characters"
+    },
+    {
+      "name": "reader_preset_saved",
+      "value": "Preset saved"
+    },
+    {
+      "name": "reader_preset_applied",
+      "value": "Preset applied"
+    },
+    {
+      "name": "reader_preset_failed",
+      "value": "Couldn’t update presets"
+    },
+    {
+      "name": "reader_preset_width",
+      "value": "Width {0}%"
+    },
+    {
+      "name": "reader_preset_gap",
+      "value": "Spacing {0}"
+    },
+    {
+      "name": "reader_preset_trim",
+      "value": "Trim margins"
+    },
+    {
+      "name": "settings_reader_super_resolution_quicksrnet_speed",
+      "value": "Fast 2× RGB upscaling"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_2x",
+      "value": "2× enlargement"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_fast",
+      "value": "Traits: Moderate denoising for low-resolution scans. Pros: Fast with sharper lettering. Cons: Fine screentones may still look coarse."
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_cunet2",
+      "value": "Traits: Stronger denoising for dialogue and line art. Pros: Clean lettering and clear lines. Cons: Dense screentones may soften."
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_cugan_se",
+      "value": "Traits: SE no-denoise model for scanned line art. Pros: Clarifies outlines. Cons: Fine screentones can fade."
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_cugan_pro",
+      "value": "Traits: Pro no-denoise model for hatched artwork. Pros: Retained more background hatching than Nose in testing. Cons: Fine dots can still disappear."
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_cugan_nose",
+      "value": "Traits: Nose no-denoise model with strong smoothing. Pros: Smooths busy backgrounds. Cons: Faint lines may disappear and dense screentones can turn flat gray."
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_mangajanai8",
+      "value": "Traits: For monochrome manga on small screens. Requires Auto mode and NPU. Pros: Faster than the 12-block model. Cons: Fine dots soften, small letters can distort and color pages may lose color. Based on work by the-database · CC BY-NC-SA 4.0"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_mangajanai12",
+      "value": "Traits: For monochrome manga. Requires Auto mode and NPU. Pros: Rebuilds printed screentones. Cons: Color pages may lose color. Brushwork and paper grain can turn into dots. Based on work by the-database · CC BY-NC-SA 4.0"
+    },
+    {
+      "name": "settings_reader_super_resolution_quicksrnet_details",
+      "value": "Traits: For dialogue and illustrated line art. Pros: Fast with clear outlines. Cons: Letter edges can look grainy and fine dots may disappear."
+    },
+    {
+      "name": "settings_reader_super_resolution_input_percent",
+      "value": "Model input scale"
+    },
+    {
+      "name": "settings_reader_super_resolution_input_percent_hint",
+      "value": "100% uses the original size. Auto scales down only images wider than the displayed page before enhancement. Smaller inputs are faster but can soften fine detail."
+    },
+    {
+      "name": "settings_reader_super_resolution_input_auto",
+      "value": "Auto (fit screen)"
+    },
+    {
+      "name": "reader_series_override_reset",
+      "value": "Follow global settings"
+    },
+    {
+      "name": "reader_settings_tab_favorites",
+      "value": "Favorites"
+    },
+    {
+      "name": "reader_settings_favorites_empty",
+      "value": "Touch and hold a setting to add it here"
+    },
+    {
+      "name": "reader_setting_favorite_added",
+      "value": "Added to Favorites"
+    },
+    {
+      "name": "reader_setting_favorite_removed",
+      "value": "Removed from Favorites"
+    },
+    {
+      "name": "reader_setting_favorite_save_failed",
+      "value": "Could not save favorites"
+    },
+    {
+      "name": "reader_series_override_different",
+      "value": "Clear this title’s custom settings and use the global defaults"
+    },
+    {
+      "name": "reader_series_override_inherited",
+      "value": "This title uses the global defaults"
+    },
+    {
+      "name": "settings_reader_tap_zone_menu_only",
+      "value": "Menu only"
+    },
+    {
+      "name": "settings_reader_page_gap",
+      "value": "Page gap"
+    },
+    {
+      "name": "settings_reader_page_gap_hint",
+      "value": "Spacing during page turns and between separate pages in two-page view"
+    },
+    {
+      "name": "settings_reader_continuous_page_gap",
+      "value": "Vertical scroll page gap"
+    },
+    {
+      "name": "settings_reader_continuous_page_gap_hint",
+      "value": "Spacing between adjacent pages when scrolling vertically"
+    },
+    {
+      "name": "settings_reader_page_gap_none",
+      "value": "Seamless"
+    },
+    {
+      "name": "settings_reader_page_gap_compact",
+      "value": "Compact"
+    },
+    {
+      "name": "settings_reader_page_gap_normal",
+      "value": "Standard"
+    },
+    {
+      "name": "settings_reader_page_gap_wide",
+      "value": "Wide"
+    },
+    {
+      "name": "settings_reader_webtoon_width",
+      "value": "Vertical scroll image width"
+    },
+    {
+      "name": "settings_reader_webtoon_turn_distance",
+      "value": "Vertical scroll turn distance"
+    },
+    {
+      "name": "reader_super_resolution_session_enabled",
+      "value": "Super resolution enabled for this session"
+    },
+    {
+      "name": "reader_super_resolution_session_disabled",
+      "value": "Super resolution disabled for this session"
+    },
+    {
+      "name": "download_group_expand",
+      "value": "Expand group"
+    },
+    {
+      "name": "download_group_collapse",
+      "value": "Collapse group"
+    },
+    {
+      "name": "reader_continuation",
+      "value": "Continue reading on another device"
+    },
+    {
+      "name": "reader_continuation_hint",
+      "value": "Open the current gallery and page on a nearby device using HarmonyOS app continuation."
+    },
+    {
+      "name": "reader_continuation_unavailable",
+      "value": "This gallery could not be opened on this device."
+    },
+    {
+      "name": "common_close",
+      "value": "Close"
+    }
   ]
 }

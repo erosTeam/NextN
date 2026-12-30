@@ -1,3 +1,9 @@
+import { appDateTime } from 'shared'
+import { ReaderContinuationSettingsState } from 'shared'
+import { ReaderContinuationSettings, connectReaderContinuationSettings } from 'shared'
+import { ReaderGallerySettings, ReaderIndicatorOption, READER_INDICATOR_OPTIONS, ReaderPageGap,
+  ReaderSettingOption, NhReaderPresentation, connectReaderDisplay } from 'shared'
+import { ReaderPresetPanel } from './ReaderPresetPanel'
 import { ReaderSettingsTabs, ReaderDisplaySettingsContent } from 'shared'
 import { common, bundleManager } from '@kit.AbilityKit'
 import { uniformTypeDescriptor as utd } from '@kit.ArkData'
@@ -204,6 +210,49 @@ export enum SettingsSurface {
  * hierarchy and actions, while the surrounding sections only explain the
  * capability boundary. No setting here implies an unavailable remote action.
  */
+const LAYOUT_SETTING_KEYS: string[] = [
+  'settings_reader_direction',
+]
+const PAGED_MODE_SETTING_KEYS: string[] = [
+  'paged-settings_reader_double_page',
+  'paged-settings_reader_spread_layout',
+  'paged-settings_reader_page_turn_animation',
+  'paged-settings_reader_tap_zones',
+  'paged-settings_reader_tap_zone_invert',
+  'paged-reader_crop_borders',
+  'paged-settings_reader_crop_strength',
+  'paged-settings_reader_page_gap',
+]
+const CONTINUOUS_MODE_SETTING_KEYS: string[] = [
+  'continuous-settings_reader_tap_zones',
+  'continuous-settings_reader_tap_zone_invert',
+  'continuous-reader_crop_borders',
+  'continuous-settings_reader_crop_strength',
+  'settings_reader_webtoon_width',
+  'settings_reader_webtoon_turn_distance',
+  'settings_reader_continuous_page_gap',
+]
+const DISPLAY_SETTING_KEYS: string[] = [
+  'settings_reader_background',
+  'settings_reader_image_scaling_quality',
+  'settings_reader_fullscreen',
+  'settings_reader_keep_screen_on',
+]
+const IMAGE_ENHANCEMENT_SETTING_KEYS: string[] = [
+  'settings_reader_super_resolution',
+  'settings_reader_super_resolution_model',
+  'settings_reader_super_resolution_models',
+  'settings_reader_super_resolution_max_height',
+  'settings_reader_super_resolution_input_percent',
+]
+const CONTROLS_SETTING_KEYS: string[] = [
+  'settings_reader_auto_page_interval',
+  'settings_reader_volume_key',
+]
+const LOADING_SETTING_KEYS: string[] = [
+  'settings_reader_preload_pages',
+]
+
 @ComponentV2
 export struct SettingsPage {
   @Local safeMode: SafeModeState = connectSafeMode()
@@ -287,6 +336,9 @@ export struct SettingsPage {
   });
   @Local commentTranslationCacheStatus: CacheStat = new CacheStat()
   @Local comicTranslationCacheStatus: CacheStat = new CacheStat()
+  @Local private continuation: ReaderContinuationSettingsState = connectReaderContinuationSettings()
+  @Param gallerySettings: ReaderGallerySettings | null = null
+  @Event onOpenPresets?: () => void
   @Local readerPresentation: ReaderPresentationState = connectReaderPresentation()
   @Local readerBackendSelection: NextNReaderBackendSelectionState = connectNextNReaderBackendSelection()
   @Local readerBackendRehearsalAvailable: boolean = false
@@ -360,6 +412,7 @@ export struct SettingsPage {
   @Event onDidScroll?: (offset: number, state: ScrollState) => void
 
   aboutToAppear(): void {
+    if (this.gallerySettings) this.readerPresentation = this.gallerySettings.mode
     if (this.surface === SettingsSurface.ROOT) {
       this.refreshAccountSession()
       return
@@ -749,12 +802,11 @@ export struct SettingsPage {
     if (this.readerEnhancementInstalledModels.length > 0) {
       await ReaderPresentationService.setSuperResolutionModel(
         this.context(),
-        this.readerEnhancementInstalledModels[0],
-      )
+        this.readerEnhancementInstalledModels[0], this.gallerySettings)
       return
     }
     if (this.readerPresentation.superResolutionEnabled) {
-      await ReaderPresentationService.setSuperResolutionEnabled(this.context(), false)
+      await ReaderPresentationService.setSuperResolutionEnabled(this.context(), false, this.gallerySettings)
     }
   }
 
@@ -779,7 +831,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setSuperResolutionEnabled(this.context(), enabled)
+      await ReaderPresentationService.setSuperResolutionEnabled(this.context(), enabled, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_enhancement_save_failed'))
     }
@@ -791,7 +843,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setSuperResolutionModel(this.context(), model)
+      await ReaderPresentationService.setSuperResolutionModel(this.context(), model, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_enhancement_save_failed'))
     }
@@ -804,7 +856,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setSuperResolutionMaxHeight(this.context(), height)
+      await ReaderPresentationService.setSuperResolutionMaxHeight(this.context(), height, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_enhancement_save_failed'))
     }
@@ -989,13 +1041,7 @@ export struct SettingsPage {
     if (value <= 0) {
       return AppStrings.get('unknown_time')
     }
-    const date = new Date(value)
-    const year: string = date.getFullYear().toString().padStart(4, '0')
-    const month: string = (date.getMonth() + 1).toString().padStart(2, '0')
-    const day: string = date.getDate().toString().padStart(2, '0')
-    const hour: string = date.getHours().toString().padStart(2, '0')
-    const minute: string = date.getMinutes().toString().padStart(2, '0')
-    return `${year}-${month}-${day} ${hour}:${minute}`
+    return appDateTime(value)
   }
 
   private formatDiagnosticsFileSize(sizeBytes: number): string {
@@ -1296,6 +1342,9 @@ export struct SettingsPage {
     }
     if (this.readerTapZoneLayout(continuous) === NhReaderTapZoneLayout.KINDLE) {
       return AppStrings.get('settings_reader_tap_zone_kindle')
+    }
+    if (this.readerTapZoneLayout(continuous) === NhReaderTapZoneLayout.MENU_ONLY) {
+      return AppStrings.get('settings_reader_tap_zone_menu_only')
     }
     if (this.readerTapZoneLayout(continuous) === NhReaderTapZoneLayout.EDGE) {
       return AppStrings.get('settings_reader_tap_zone_edge')
@@ -1795,6 +1844,9 @@ export struct SettingsPage {
     if (layout === NhReaderTapZoneLayout.KINDLE) {
       return AppStrings.get('settings_reader_tap_zone_kindle')
     }
+    if (layout === NhReaderTapZoneLayout.MENU_ONLY) {
+      return AppStrings.get('settings_reader_tap_zone_menu_only')
+    }
     if (layout === NhReaderTapZoneLayout.EDGE) {
       return AppStrings.get('settings_reader_tap_zone_edge')
     }
@@ -1808,6 +1860,7 @@ export struct SettingsPage {
       this.ReaderTapZoneMenuItem(continuous, NhReaderTapZoneLayout.L_SHAPED, select)
       this.ReaderTapZoneMenuItem(continuous, NhReaderTapZoneLayout.KINDLE, select)
       this.ReaderTapZoneMenuItem(continuous, NhReaderTapZoneLayout.EDGE, select)
+      this.ReaderTapZoneMenuItem(continuous, NhReaderTapZoneLayout.MENU_ONLY, select)
     }
   }
 
@@ -2086,7 +2139,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setMode(this.context(), mode)
+      await ReaderPresentationService.setMode(this.context(), mode, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_layout_save_failed'))
     }
@@ -2097,7 +2150,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setKeepScreenOn(this.context(), enabled)
+      await ReaderPresentationService.setKeepScreenOn(this.context(), enabled, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_keep_screen_on_save_failed'))
     }
@@ -2105,7 +2158,7 @@ export struct SettingsPage {
 
   private async saveReaderPreloadPages(pages: number): Promise<void> {
     try {
-      await ReaderPresentationService.setPreloadPages(this.context(), pages)
+      await ReaderPresentationService.setPreloadPages(this.context(), pages, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_preload_save_failed'))
     }
@@ -2116,7 +2169,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setShowPageNumber(this.context(), enabled)
+      await ReaderPresentationService.setShowPageNumber(this.context(), enabled, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_show_page_number_save_failed'))
     }
@@ -2127,7 +2180,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setImageScalingQuality(this.context(), quality)
+      await ReaderPresentationService.setImageScalingQuality(this.context(), quality, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_image_scaling_quality_save_failed'))
     }
@@ -2138,7 +2191,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setBackgroundMode(this.context(), mode)
+      await ReaderPresentationService.setBackgroundMode(this.context(), mode, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_background_save_failed'))
     }
@@ -2149,7 +2202,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setFullscreen(this.context(), enabled)
+      await ReaderPresentationService.setFullscreen(this.context(), enabled, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_fullscreen_save_failed'))
     }
@@ -2157,7 +2210,7 @@ export struct SettingsPage {
 
   private async saveReaderAutoPageSeconds(seconds: number): Promise<void> {
     try {
-      await ReaderPresentationService.setAutoPageSeconds(this.context(), seconds)
+      await ReaderPresentationService.setAutoPageSeconds(this.context(), seconds, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_auto_advance_save_failed'))
     }
@@ -2168,7 +2221,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setVolumeKeyTurn(this.context(), enabled)
+      await ReaderPresentationService.setVolumeKeyTurn(this.context(), enabled, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_volume_key_save_failed'))
     }
@@ -2179,7 +2232,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setDoublePageEnabled(this.context(), enabled)
+      await ReaderPresentationService.setDoublePageEnabled(this.context(), enabled, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_double_page_save_failed'))
     }
@@ -2193,7 +2246,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setSpreadLayout(this.context(), layout)
+      await ReaderPresentationService.setSpreadLayout(this.context(), layout, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_spread_layout_save_failed'))
     }
@@ -2204,7 +2257,7 @@ export struct SettingsPage {
       return
     }
     try {
-      await ReaderPresentationService.setPageTurnAnimation(this.context(), enabled)
+      await ReaderPresentationService.setPageTurnAnimation(this.context(), enabled, this.gallerySettings)
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_page_turn_animation_save_failed'))
     }
@@ -2216,9 +2269,9 @@ export struct SettingsPage {
     }
     try {
       if (continuous) {
-        await ReaderPresentationService.setTapZoneLayoutContinuous(this.context(), layout)
+        await ReaderPresentationService.setTapZoneLayoutContinuous(this.context(), layout, this.gallerySettings)
       } else {
-        await ReaderPresentationService.setTapZoneLayoutPaged(this.context(), layout)
+        await ReaderPresentationService.setTapZoneLayoutPaged(this.context(), layout, this.gallerySettings)
       }
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_tap_zone_save_failed'))
@@ -2231,9 +2284,9 @@ export struct SettingsPage {
     }
     try {
       if (continuous) {
-        await ReaderPresentationService.setTapZoneInvertContinuous(this.context(), invert)
+        await ReaderPresentationService.setTapZoneInvertContinuous(this.context(), invert, this.gallerySettings)
       } else {
-        await ReaderPresentationService.setTapZoneInvertPaged(this.context(), invert)
+        await ReaderPresentationService.setTapZoneInvertPaged(this.context(), invert, this.gallerySettings)
       }
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_tap_zone_save_failed'))
@@ -2243,9 +2296,9 @@ export struct SettingsPage {
   private async saveReaderCropBorders(continuous: boolean, enabled: boolean): Promise<void> {
     try {
       if (continuous) {
-        await ReaderPresentationService.setCropBordersContinuous(this.context(), enabled)
+        await ReaderPresentationService.setCropBordersContinuous(this.context(), enabled, this.gallerySettings)
       } else {
-        await ReaderPresentationService.setCropBordersPaged(this.context(), enabled)
+        await ReaderPresentationService.setCropBordersPaged(this.context(), enabled, this.gallerySettings)
       }
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_crop_borders_save_failed'))
@@ -2258,9 +2311,9 @@ export struct SettingsPage {
     }
     try {
       if (continuous) {
-        await ReaderPresentationService.setCropStrengthContinuous(this.context(), strength)
+        await ReaderPresentationService.setCropStrengthContinuous(this.context(), strength, this.gallerySettings)
       } else {
-        await ReaderPresentationService.setCropStrengthPaged(this.context(), strength)
+        await ReaderPresentationService.setCropStrengthPaged(this.context(), strength, this.gallerySettings)
       }
     } catch (_error) {
       this.toast(AppStrings.get('settings_reader_crop_strength_save_failed'))
@@ -3469,390 +3522,486 @@ export struct SettingsPage {
   }
 
   @Builder
-  private ReaderLayoutGroup() {
+  private ReaderLayoutGroup(favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_layout') })
       NextNGroupedListSection() {
-        NextNListRow({
-          title: AppStrings.get('settings_reader_layout'),
-          trailingText: this.readerModeLabel(),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderModeMenu(select)
-          },
-          accessibilityLabel: AppStrings.format('settings_reader_layout_a11y', [this.readerModeLabel()]),
-        })
+        ForEach(this.readerOptionKeys(LAYOUT_SETTING_KEYS, favorite), (key: string, index: number) => {
+          if (index > 0) { this.RowDivider() }
+          ReaderSettingOption({ settingKey: key, favoriteList: favorite,
+            longPressEnabled: this.gallerySettings !== null,
+            onFavorite: (id: string): void => { this.toggleFavorite(id) } }) {
+            this.ReaderLayoutOption(key)
+          }
+        }, (key: string): string => key)
       }
     }
   }
 
   @Builder
-  private ReaderPagedModeGroup() {
+  private ReaderLayoutOption(key: string) {
+    if (key === 'settings_reader_direction') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_layout'),
+        trailingText: this.readerModeLabel(),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderModeMenu(select)
+        },
+        accessibilityLabel: AppStrings.format('settings_reader_layout_a11y', [this.readerModeLabel()]),
+      })
+    }
+  }
+
+  @Builder
+  private ReaderPagedModeGroup(favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_paged_mode') })
       NextNGroupedListSection() {
-        NextNListRow({
-          title: AppStrings.get('settings_reader_double_page'),
-          hasSwitch: true,
-          checked: this.doublePageAvailable() && this.readerPresentation.doublePageEnabled,
-          isEnabled: this.doublePageAvailable(),
-          showChevron: false,
-          accessibilityLabel: AppStrings.format('settings_reader_double_page_a11y', [
-            this.toggleStateLabel(this.doublePageAvailable() && this.readerPresentation.doublePageEnabled),
-          ]),
-          onAction: (): void => {
-            if (this.doublePageAvailable()) {
-              this.saveReaderDoublePageEnabled(!this.readerPresentation.doublePageEnabled)
-            }
-          },
-          onSwitchChange: (value: boolean): void => {
-            if (this.doublePageAvailable()) {
-              this.saveReaderDoublePageEnabled(value)
-            }
-          },
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_spread_layout'),
-          trailingText: this.readerSpreadLayoutLabel(),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderSpreadLayoutMenu(select)
-          },
-          isEnabled: this.doublePageAvailable(),
-          accessibilityLabel: AppStrings.format('settings_reader_spread_layout_a11y', [
-            this.readerSpreadLayoutLabel(),
-          ]),
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_page_turn_animation'),
-          hasSwitch: true,
-          checked: this.readerPresentation.pageTurnAnimation,
-          showChevron: false,
-          accessibilityLabel: AppStrings.format('settings_reader_page_turn_animation_a11y', [
-            this.toggleStateLabel(this.readerPresentation.pageTurnAnimation),
-          ]),
-          onAction: (): void => {
-            this.saveReaderPageTurnAnimation(!this.readerPresentation.pageTurnAnimation)
-          },
-          onSwitchChange: (value: boolean): void => {
-            this.saveReaderPageTurnAnimation(value)
-          },
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_tap_zones'),
-          trailingText: this.readerTapZoneLayoutLabel(false),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderTapZoneMenu(false, select)
-          },
-          accessibilityLabel: AppStrings.format('settings_reader_tap_zones_a11y', [
-            this.readerTapZoneLayoutLabel(false),
-          ]),
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_tap_zone_invert'),
-          trailingText: this.readerTapZoneInvertLabel(false),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderTapZoneInvertMenu(false, select)
-          },
-          accessibilityLabel: AppStrings.format('settings_reader_tap_zone_invert_a11y', [
-            this.readerTapZoneInvertLabel(false),
-          ]),
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('reader_crop_borders'),
-          hasSwitch: true,
-          checked: this.readerPresentation.cropBordersPaged,
-          showChevron: false,
-          accessibilityLabel: AppStrings.format('settings_reader_crop_borders_a11y', [
-            this.toggleStateLabel(this.readerPresentation.cropBordersPaged),
-          ]),
-          onAction: (): void => {
-            this.saveReaderCropBorders(false, !this.readerPresentation.cropBordersPaged)
-          },
-          onSwitchChange: (value: boolean): void => {
-            this.saveReaderCropBorders(false, value)
-          },
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_crop_strength'),
-          trailingText: this.readerCropStrengthLabel(false),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderCropStrengthMenu(false, select)
-          },
-          isEnabled: this.readerPresentation.cropBordersPaged,
-          accessibilityLabel: AppStrings.format('settings_reader_crop_strength_a11y', [
-            this.readerCropStrengthLabel(false),
-          ]),
-        })
+        ForEach(this.readerOptionKeys(PAGED_MODE_SETTING_KEYS, favorite), (key: string, index: number) => {
+          if (index > 0) { this.RowDivider() }
+          ReaderSettingOption({ settingKey: key, favoriteList: favorite,
+            longPressEnabled: this.gallerySettings !== null,
+            onFavorite: (id: string): void => { this.toggleFavorite(id) } }) {
+            this.ReaderPagedModeOption(key)
+          }
+        }, (key: string): string => key)
       }
     }
   }
 
   @Builder
-  private ReaderContinuousModeGroup() {
+  private ReaderPagedModeOption(key: string) {
+    if (key === 'paged-settings_reader_double_page') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_double_page'),
+        hasSwitch: true,
+        checked: this.doublePageAvailable() && this.readerPresentation.doublePageEnabled,
+        isEnabled: this.doublePageAvailable(),
+        showChevron: false,
+        accessibilityLabel: AppStrings.format('settings_reader_double_page_a11y', [
+          this.toggleStateLabel(this.doublePageAvailable() && this.readerPresentation.doublePageEnabled),
+        ]),
+        onAction: (): void => {
+          if (this.doublePageAvailable()) {
+            this.saveReaderDoublePageEnabled(!this.readerPresentation.doublePageEnabled)
+          }
+        },
+        onSwitchChange: (value: boolean): void => {
+          if (this.doublePageAvailable()) {
+            this.saveReaderDoublePageEnabled(value)
+          }
+        },
+      })
+    } else if (key === 'paged-settings_reader_spread_layout') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_spread_layout'),
+        trailingText: this.readerSpreadLayoutLabel(),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderSpreadLayoutMenu(select)
+        },
+        isEnabled: this.doublePageAvailable(),
+        accessibilityLabel: AppStrings.format('settings_reader_spread_layout_a11y', [
+          this.readerSpreadLayoutLabel(),
+        ]),
+      })
+    } else if (key === 'paged-settings_reader_page_turn_animation') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_page_turn_animation'),
+        hasSwitch: true,
+        checked: this.readerPresentation.pageTurnAnimation,
+        showChevron: false,
+        accessibilityLabel: AppStrings.format('settings_reader_page_turn_animation_a11y', [
+          this.toggleStateLabel(this.readerPresentation.pageTurnAnimation),
+        ]),
+        onAction: (): void => {
+          this.saveReaderPageTurnAnimation(!this.readerPresentation.pageTurnAnimation)
+        },
+        onSwitchChange: (value: boolean): void => {
+          this.saveReaderPageTurnAnimation(value)
+        },
+      })
+    } else if (key === 'paged-settings_reader_tap_zones') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_tap_zones'),
+        trailingText: this.readerTapZoneLayoutLabel(false),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderTapZoneMenu(false, select)
+        },
+        accessibilityLabel: AppStrings.format('settings_reader_tap_zones_a11y', [
+          this.readerTapZoneLayoutLabel(false),
+        ]),
+      })
+    } else if (key === 'paged-settings_reader_tap_zone_invert') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_tap_zone_invert'),
+        trailingText: this.readerTapZoneInvertLabel(false),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderTapZoneInvertMenu(false, select)
+        },
+        accessibilityLabel: AppStrings.format('settings_reader_tap_zone_invert_a11y', [
+          this.readerTapZoneInvertLabel(false),
+        ]),
+      })
+    } else if (key === 'paged-reader_crop_borders') {
+      NextNListRow({
+        title: AppStrings.get('reader_crop_borders'),
+        hasSwitch: true,
+        checked: this.readerPresentation.cropBordersPaged,
+        showChevron: false,
+        accessibilityLabel: AppStrings.format('settings_reader_crop_borders_a11y', [
+          this.toggleStateLabel(this.readerPresentation.cropBordersPaged),
+        ]),
+        onAction: (): void => {
+          this.saveReaderCropBorders(false, !this.readerPresentation.cropBordersPaged)
+        },
+        onSwitchChange: (value: boolean): void => {
+          this.saveReaderCropBorders(false, value)
+        },
+      })
+    } else if (key === 'paged-settings_reader_crop_strength') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_crop_strength'),
+        trailingText: this.readerCropStrengthLabel(false),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderCropStrengthMenu(false, select)
+        },
+        isEnabled: this.readerPresentation.cropBordersPaged,
+        accessibilityLabel: AppStrings.format('settings_reader_crop_strength_a11y', [
+          this.readerCropStrengthLabel(false),
+        ]),
+      })
+    } else if (key === 'paged-settings_reader_page_gap') {
+      this.GapRow(false)
+    }
+  }
+
+  @Builder
+  private ReaderContinuousModeGroup(favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_continuous_mode') })
       NextNGroupedListSection() {
-        NextNListRow({
-          title: AppStrings.get('settings_reader_tap_zones'),
-          trailingText: this.readerTapZoneLayoutLabel(true),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderTapZoneMenu(true, select)
-          },
-          accessibilityLabel: AppStrings.format('settings_reader_tap_zones_a11y', [
-            this.readerTapZoneLayoutLabel(true),
-          ]),
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_tap_zone_invert'),
-          trailingText: this.readerTapZoneInvertLabel(true),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderTapZoneInvertMenu(true, select)
-          },
-          accessibilityLabel: AppStrings.format('settings_reader_tap_zone_invert_a11y', [
-            this.readerTapZoneInvertLabel(true),
-          ]),
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('reader_crop_borders'),
-          hasSwitch: true,
-          checked: this.readerPresentation.cropBordersContinuous,
-          showChevron: false,
-          accessibilityLabel: AppStrings.format('settings_reader_crop_borders_a11y', [
-            this.toggleStateLabel(this.readerPresentation.cropBordersContinuous),
-          ]),
-          onAction: (): void => {
-            this.saveReaderCropBorders(true, !this.readerPresentation.cropBordersContinuous)
-          },
-          onSwitchChange: (value: boolean): void => {
-            this.saveReaderCropBorders(true, value)
-          },
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_crop_strength'),
-          trailingText: this.readerCropStrengthLabel(true),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderCropStrengthMenu(true, select)
-          },
-          isEnabled: this.readerPresentation.cropBordersContinuous,
-          accessibilityLabel: AppStrings.format('settings_reader_crop_strength_a11y', [
-            this.readerCropStrengthLabel(true),
-          ]),
-        })
+        ForEach(this.readerOptionKeys(CONTINUOUS_MODE_SETTING_KEYS, favorite), (key: string, index: number) => {
+          if (index > 0) { this.RowDivider() }
+          ReaderSettingOption({ settingKey: key, favoriteList: favorite,
+            longPressEnabled: this.gallerySettings !== null,
+            onFavorite: (id: string): void => { this.toggleFavorite(id) } }) {
+            this.ReaderContinuousModeOption(key)
+          }
+        }, (key: string): string => key)
       }
     }
   }
 
   @Builder
-  private ReaderDisplayGroup() {
+  private ReaderContinuousModeOption(key: string) {
+    if (key === 'continuous-settings_reader_tap_zones') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_tap_zones'),
+        trailingText: this.readerTapZoneLayoutLabel(true),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderTapZoneMenu(true, select)
+        },
+        accessibilityLabel: AppStrings.format('settings_reader_tap_zones_a11y', [
+          this.readerTapZoneLayoutLabel(true),
+        ]),
+      })
+    } else if (key === 'continuous-settings_reader_tap_zone_invert') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_tap_zone_invert'),
+        trailingText: this.readerTapZoneInvertLabel(true),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderTapZoneInvertMenu(true, select)
+        },
+        accessibilityLabel: AppStrings.format('settings_reader_tap_zone_invert_a11y', [
+          this.readerTapZoneInvertLabel(true),
+        ]),
+      })
+    } else if (key === 'continuous-reader_crop_borders') {
+      NextNListRow({
+        title: AppStrings.get('reader_crop_borders'),
+        hasSwitch: true,
+        checked: this.readerPresentation.cropBordersContinuous,
+        showChevron: false,
+        accessibilityLabel: AppStrings.format('settings_reader_crop_borders_a11y', [
+          this.toggleStateLabel(this.readerPresentation.cropBordersContinuous),
+        ]),
+        onAction: (): void => {
+          this.saveReaderCropBorders(true, !this.readerPresentation.cropBordersContinuous)
+        },
+        onSwitchChange: (value: boolean): void => {
+          this.saveReaderCropBorders(true, value)
+        },
+      })
+    } else if (key === 'continuous-settings_reader_crop_strength') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_crop_strength'),
+        trailingText: this.readerCropStrengthLabel(true),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderCropStrengthMenu(true, select)
+        },
+        isEnabled: this.readerPresentation.cropBordersContinuous,
+        accessibilityLabel: AppStrings.format('settings_reader_crop_strength_a11y', [
+          this.readerCropStrengthLabel(true),
+        ]),
+      })
+    } else if (key === 'settings_reader_webtoon_width') {
+      ReaderWebtoonSlider({ title: $r('app.string.settings_reader_webtoon_width'),
+        value: this.readerPresentation.webtoonWidth, min: 20, step: 10,
+        onCommit: (percent: number): void => {
+          ReaderPresentationService.setExtra(this.context(), this.gallerySettings,
+            (value: NhReaderPresentation): void => { value.webtoonWidth = percent })
+            .catch((): void => { this.readerWriteFailed() })
+        } })
+    } else if (key === 'settings_reader_webtoon_turn_distance') {
+      ReaderWebtoonSlider({ title: $r('app.string.settings_reader_webtoon_turn_distance'),
+        value: this.readerPresentation.webtoonTurnDistance, min: 30, step: 5,
+        onCommit: (percent: number): void => {
+          ReaderPresentationService.setExtra(this.context(), this.gallerySettings,
+            (value: NhReaderPresentation): void => { value.webtoonTurnDistance = percent })
+            .catch((): void => { this.readerWriteFailed() })
+        } })
+    } else if (key === 'settings_reader_continuous_page_gap') {
+      this.GapRow(true)
+    }
+  }
+
+  @Builder
+  private ReaderDisplayGroup(favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_display') })
       NextNGroupedListSection() {
-        NextNListRow({
-          title: AppStrings.get('settings_reader_background'),
-          trailingText: this.readerBackgroundModeLabel(),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderBackgroundModeMenu(select)
-          },
-          accessibilityLabel: AppStrings.format('settings_reader_background_a11y', [
-            this.readerBackgroundModeLabel(),
-          ]),
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_image_scaling_quality'),
-          subtitle: AppStrings.get('settings_reader_image_scaling_quality_hint'),
-          subtitleMaxLines: 3,
-          trailingText: this.readerImageScalingQualityLabel(),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderImageScalingQualityMenu(select)
-          },
-          accessibilityLabel: AppStrings.format('settings_reader_image_scaling_quality_a11y', [
-            this.readerImageScalingQualityLabel(),
-          ]),
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_show_page_number'),
-          hasSwitch: true,
-          checked: this.readerPresentation.showPageNumber,
-          showChevron: false,
-          accessibilityLabel: AppStrings.format('settings_reader_show_page_number_a11y', [
-            this.toggleStateLabel(this.readerPresentation.showPageNumber),
-          ]),
-          onAction: (): void => {
-            this.saveReaderShowPageNumber(!this.readerPresentation.showPageNumber)
-          },
-          onSwitchChange: (value: boolean): void => {
-            this.saveReaderShowPageNumber(value)
-          },
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_fullscreen'),
-          hasSwitch: true,
-          checked: this.readerPresentation.fullscreen,
-          showChevron: false,
-          accessibilityLabel: AppStrings.format('settings_reader_fullscreen_a11y', [
-            this.toggleStateLabel(this.readerPresentation.fullscreen),
-          ]),
-          onAction: (): void => {
-            this.saveReaderFullscreen(!this.readerPresentation.fullscreen)
-          },
-          onSwitchChange: (value: boolean): void => {
-            this.saveReaderFullscreen(value)
-          },
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_keep_screen_on'),
-          hasSwitch: true,
-          checked: this.readerPresentation.keepScreenOn,
-          showChevron: false,
-          accessibilityLabel: AppStrings.format('settings_reader_keep_screen_on_a11y', [
-            this.toggleStateLabel(this.readerPresentation.keepScreenOn),
-          ]),
-          onAction: (): void => {
-            this.saveReaderKeepScreenOn(!this.readerPresentation.keepScreenOn)
-          },
-          onSwitchChange: (value: boolean): void => {
-            this.saveReaderKeepScreenOn(value)
-          },
-        })
+        ForEach(this.readerOptionKeys(DISPLAY_SETTING_KEYS, favorite), (key: string, index: number) => {
+          if (index > 0) { this.RowDivider() }
+          ReaderSettingOption({ settingKey: key, favoriteList: favorite,
+            longPressEnabled: this.gallerySettings !== null,
+            onFavorite: (id: string): void => { this.toggleFavorite(id) } }) {
+            this.ReaderDisplayOption(key)
+          }
+        }, (key: string): string => key)
       }
     }
   }
 
   @Builder
-  private ReaderEnhancementGroup() {
+  private ReaderDisplayOption(key: string) {
+    if (key === 'settings_reader_background') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_background'),
+        trailingText: this.readerBackgroundModeLabel(),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderBackgroundModeMenu(select)
+        },
+        accessibilityLabel: AppStrings.format('settings_reader_background_a11y', [
+          this.readerBackgroundModeLabel(),
+        ]),
+      })
+    } else if (key === 'settings_reader_image_scaling_quality') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_image_scaling_quality'),
+        subtitle: AppStrings.get('settings_reader_image_scaling_quality_hint'),
+        subtitleMaxLines: 3,
+        trailingText: this.readerImageScalingQualityLabel(),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderImageScalingQualityMenu(select)
+        },
+        accessibilityLabel: AppStrings.format('settings_reader_image_scaling_quality_a11y', [
+          this.readerImageScalingQualityLabel(),
+        ]),
+      })
+    } else if (key === 'settings_reader_fullscreen') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_fullscreen'),
+        hasSwitch: true,
+        checked: this.readerPresentation.fullscreen,
+        showChevron: false,
+        accessibilityLabel: AppStrings.format('settings_reader_fullscreen_a11y', [
+          this.toggleStateLabel(this.readerPresentation.fullscreen),
+        ]),
+        onAction: (): void => {
+          this.saveReaderFullscreen(!this.readerPresentation.fullscreen)
+        },
+        onSwitchChange: (value: boolean): void => {
+          this.saveReaderFullscreen(value)
+        },
+      })
+    } else if (key === 'settings_reader_keep_screen_on') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_keep_screen_on'),
+        hasSwitch: true,
+        checked: this.readerPresentation.keepScreenOn,
+        showChevron: false,
+        accessibilityLabel: AppStrings.format('settings_reader_keep_screen_on_a11y', [
+          this.toggleStateLabel(this.readerPresentation.keepScreenOn),
+        ]),
+        onAction: (): void => {
+          this.saveReaderKeepScreenOn(!this.readerPresentation.keepScreenOn)
+        },
+        onSwitchChange: (value: boolean): void => {
+          this.saveReaderKeepScreenOn(value)
+        },
+      })
+    }
+  }
+
+  @Builder
+  private ReaderEnhancementGroup(favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_image_enhancement') })
       NextNGroupedListSection() {
-        NextNListRow({
-          title: AppStrings.get('settings_reader_enhancement'),
-          hasSwitch: true,
-          checked: this.readerPresentation.superResolutionEnabled,
-          showChevron: false,
-          isEnabled: this.selectedReaderEnhancementModelInstalled(),
-          accessibilityLabel: AppStrings.format('settings_reader_enhancement_a11y', [
-            this.toggleStateLabel(this.readerPresentation.superResolutionEnabled),
-          ]),
-          onAction: (): void => {
-            this.saveReaderEnhancementEnabled(!this.readerPresentation.superResolutionEnabled)
-          },
-          onSwitchChange: (value: boolean): void => {
-            this.saveReaderEnhancementEnabled(value)
-          },
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_enhancement_model_selection'),
-          trailingText: this.readerEnhancementModelLabel(),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderEnhancementModelMenu(select)
-          },
-          isEnabled: this.readerEnhancementInstalledModels.length > 0,
-          accessibilityLabel: AppStrings.format('settings_reader_enhancement_model_selection_a11y', [
-            this.readerEnhancementModelLabel(),
-          ]),
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_enhancement_models'),
-          trailingText: this.readerEnhancementInstalledModels.length > 0
-            ? AppStrings.get('settings_reader_enhancement_model_ready')
-            : AppStrings.get('settings_reader_enhancement_model_download'),
-          accessibilityLabel: AppStrings.get('settings_reader_enhancement_models_a11y'),
-          onAction: (): void => {
-            this.openReaderEnhancementModels()
-          },
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_enhancement_max_height'),
-          subtitle: AppStrings.get('settings_reader_enhancement_max_height_hint'),
-          subtitleMaxLines: 3,
-          trailingText: this.readerEnhancementMaxHeightLabel(),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderEnhancementMaxHeightMenu(select)
-          },
-          isEnabled: this.readerPresentation.superResolutionEnabled &&
-            this.selectedReaderEnhancementModelInstalled(),
-          accessibilityLabel: AppStrings.format('settings_reader_enhancement_max_height_a11y', [
-            this.readerEnhancementMaxHeightLabel(),
-          ]),
-        })
+        ForEach(this.readerOptionKeys(IMAGE_ENHANCEMENT_SETTING_KEYS, favorite), (key: string, index: number) => {
+          if (index > 0) { this.RowDivider() }
+          ReaderSettingOption({ settingKey: key, favoriteList: favorite,
+            longPressEnabled: this.gallerySettings !== null,
+            onFavorite: (id: string): void => { this.toggleFavorite(id) } }) {
+            this.ReaderEnhancementOption(key)
+          }
+        }, (key: string): string => key)
       }
     }
   }
 
   @Builder
-  private ReaderControlsGroup() {
+  private ReaderEnhancementOption(key: string) {
+    if (key === 'settings_reader_super_resolution') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_enhancement'),
+        hasSwitch: true,
+        checked: this.readerPresentation.superResolutionEnabled,
+        showChevron: false,
+        isEnabled: this.selectedReaderEnhancementModelInstalled(),
+        accessibilityLabel: AppStrings.format('settings_reader_enhancement_a11y', [
+          this.toggleStateLabel(this.readerPresentation.superResolutionEnabled),
+        ]),
+        onAction: (): void => {
+          this.saveReaderEnhancementEnabled(!this.readerPresentation.superResolutionEnabled)
+        },
+        onSwitchChange: (value: boolean): void => {
+          this.saveReaderEnhancementEnabled(value)
+        },
+      })
+    } else if (key === 'settings_reader_super_resolution_model') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_enhancement_model_selection'),
+        trailingText: this.readerEnhancementModelLabel(),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderEnhancementModelMenu(select)
+        },
+        isEnabled: this.readerEnhancementInstalledModels.length > 0,
+        accessibilityLabel: AppStrings.format('settings_reader_enhancement_model_selection_a11y', [
+          this.readerEnhancementModelLabel(),
+        ]),
+      })
+    } else if (key === 'settings_reader_super_resolution_models') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_enhancement_models'),
+        trailingText: this.readerEnhancementInstalledModels.length > 0
+          ? AppStrings.get('settings_reader_enhancement_model_ready')
+          : AppStrings.get('settings_reader_enhancement_model_download'),
+        accessibilityLabel: AppStrings.get('settings_reader_enhancement_models_a11y'),
+        onAction: (): void => {
+          this.openReaderEnhancementModels()
+        },
+      })
+    } else if (key === 'settings_reader_super_resolution_max_height') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_enhancement_max_height'),
+        subtitle: AppStrings.get('settings_reader_enhancement_max_height_hint'),
+        subtitleMaxLines: 3,
+        trailingText: this.readerEnhancementMaxHeightLabel(),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderEnhancementMaxHeightMenu(select)
+        },
+        isEnabled: this.readerPresentation.superResolutionEnabled &&
+          this.selectedReaderEnhancementModelInstalled(),
+        accessibilityLabel: AppStrings.format('settings_reader_enhancement_max_height_a11y', [
+          this.readerEnhancementMaxHeightLabel(),
+        ]),
+      })
+    } else if (key === 'settings_reader_super_resolution_input_percent') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_super_resolution_input_percent'),
+        subtitle: AppStrings.get('settings_reader_super_resolution_input_percent_hint'),
+        trailingText: this.inputLabel(this.readerPresentation.superResolutionInputPercent),
+        trailingDropdown: true, dropdownMenuEnabled: true, showChevron: false,
+        dropdownMenuBuilder: (select: (action: () => void) => void) => { this.InputMenu(select) },
+      })
+    }
+  }
+
+  @Builder
+  private ReaderControlsGroup(favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_controls') })
       NextNGroupedListSection() {
-        NextNListRow({
-          title: AppStrings.get('settings_reader_auto_advance_interval'),
-          trailingText: this.readerAutoPageLabel(),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderAutoPageMenu(select)
-          },
-          accessibilityLabel: AppStrings.format('settings_reader_auto_advance_interval_a11y', [
-            this.readerAutoPageLabel(),
-          ]),
-        })
-        this.RowDivider()
-        NextNListRow({
-          title: AppStrings.get('settings_reader_volume_keys_turn_pages'),
-          subtitle: AppStrings.get('settings_reader_volume_keys_turn_pages_hint'),
-          subtitleMaxLines: 3,
-          hasSwitch: true,
-          checked: this.readerPresentation.volumeKeyTurn,
-          showChevron: false,
-          accessibilityLabel: AppStrings.format('settings_reader_volume_keys_turn_pages_a11y', [
-            this.toggleStateLabel(this.readerPresentation.volumeKeyTurn),
-          ]),
-          onAction: (): void => {
-            this.saveReaderVolumeKeyTurn(!this.readerPresentation.volumeKeyTurn)
-          },
-          onSwitchChange: (value: boolean): void => {
-            this.saveReaderVolumeKeyTurn(value)
-          },
-        })
+        ForEach(this.readerOptionKeys(CONTROLS_SETTING_KEYS, favorite), (key: string, index: number) => {
+          if (index > 0) { this.RowDivider() }
+          ReaderSettingOption({ settingKey: key, favoriteList: favorite,
+            longPressEnabled: this.gallerySettings !== null,
+            onFavorite: (id: string): void => { this.toggleFavorite(id) } }) {
+            this.ReaderControlsOption(key)
+          }
+        }, (key: string): string => key)
       }
+    }
+  }
+
+  @Builder
+  private ReaderControlsOption(key: string) {
+    if (key === 'settings_reader_auto_page_interval') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_auto_advance_interval'),
+        trailingText: this.readerAutoPageLabel(),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderAutoPageMenu(select)
+        },
+        accessibilityLabel: AppStrings.format('settings_reader_auto_advance_interval_a11y', [
+          this.readerAutoPageLabel(),
+        ]),
+      })
+    } else if (key === 'settings_reader_volume_key') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_volume_keys_turn_pages'),
+        subtitle: AppStrings.get('settings_reader_volume_keys_turn_pages_hint'),
+        subtitleMaxLines: 3,
+        hasSwitch: true,
+        checked: this.readerPresentation.volumeKeyTurn,
+        showChevron: false,
+        accessibilityLabel: AppStrings.format('settings_reader_volume_keys_turn_pages_a11y', [
+          this.toggleStateLabel(this.readerPresentation.volumeKeyTurn),
+        ]),
+        onAction: (): void => {
+          this.saveReaderVolumeKeyTurn(!this.readerPresentation.volumeKeyTurn)
+        },
+        onSwitchChange: (value: boolean): void => {
+          this.saveReaderVolumeKeyTurn(value)
+        },
+      })
     }
   }
 
@@ -3882,27 +4031,186 @@ export struct SettingsPage {
   }
 
   @Builder
-  private ReaderLoadingGroup() {
+  private ReaderLoadingGroup(favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_loading') })
       NextNGroupedListSection() {
-        NextNListRow({
-          title: AppStrings.get('settings_reader_preload_pages'),
-          trailingText: this.readerPreloadLabel(),
-          trailingDropdown: true,
-          dropdownMenuEnabled: true,
-          dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-            this.ReaderPreloadMenu(select)
-          },
-          accessibilityLabel: AppStrings.format('settings_reader_preload_pages_a11y', [this.readerPreloadLabel()]),
-        })
+        ForEach(this.readerOptionKeys(LOADING_SETTING_KEYS, favorite), (key: string, index: number) => {
+          if (index > 0) { this.RowDivider() }
+          ReaderSettingOption({ settingKey: key, favoriteList: favorite,
+            longPressEnabled: this.gallerySettings !== null,
+            onFavorite: (id: string): void => { this.toggleFavorite(id) } }) {
+            this.ReaderLoadingOption(key)
+          }
+        }, (key: string): string => key)
       }
     }
   }
 
+  @Builder
+  private ReaderLoadingOption(key: string) {
+    if (key === 'settings_reader_preload_pages') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_preload_pages'),
+        trailingText: this.readerPreloadLabel(),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderPreloadMenu(select)
+        },
+        accessibilityLabel: AppStrings.format('settings_reader_preload_pages_a11y', [this.readerPreloadLabel()]),
+      })
+    }
+  }
+
   /** Shared content for the routed Settings surface and the Reader-owned sheet. */
+  private readerWriteFailed(): void {
+    this.getUIContext().getPromptAction().showToast({ message: AppStrings.get('reader_preset_failed') })
+  }
+
+  private readerOptionKeys(keys: string[], favorite: boolean): string[] {
+    return keys.filter((key: string): boolean => {
+      if (this.readerSettingsBackend === NextNReaderBackend.LEGACY &&
+        (key.includes('page_gap') || key.includes('webtoon_') || key.endsWith('_input_percent'))) return false
+      return !favorite || this.gallerySettings?.favoriteKeys.includes(key) === true
+    })
+  }
+
+  private toggleFavorite(key: string): void {
+    const gallery = this.gallerySettings
+    if (!gallery) return
+    gallery.toggleFavorite(this.context(), key).then((): void => {
+      this.toast(AppStrings.get(gallery.favoriteKeys.includes(key) ?
+        'reader_setting_favorite_added' : 'reader_setting_favorite_removed'))
+    }).catch((): void => { this.toast(AppStrings.get('reader_setting_favorite_save_failed')) })
+  }
+
+  private setIndicator(option: ReaderIndicatorOption, enabled: boolean): void {
+    if (option.read(this.readerPresentation) === enabled) return
+    if (option.rowKey === 'settings_reader_show_page_number') {
+      this.saveReaderShowPageNumber(enabled)
+      return
+    }
+    ReaderPresentationService.setExtra(this.context(), this.gallerySettings, (value: NhReaderPresentation): void => {
+      option.write(value, enabled)
+    }).catch((): void => { this.readerWriteFailed() })
+  }
+
+  @Builder
+  private IndicatorRow(option: ReaderIndicatorOption, favorite: boolean) {
+    ReaderSettingOption({ settingKey: option.rowKey, favoriteList: favorite,
+      longPressEnabled: this.gallerySettings !== null,
+      onFavorite: (key: string): void => { this.toggleFavorite(key) } }) {
+      NextNListRow({ title: AppStrings.get(option.titleKey),
+        subtitle: option.detailKey ? AppStrings.get(option.detailKey) : '',
+        showChevron: false, hasSwitch: true, checked: option.read(this.readerPresentation),
+        onAction: (): void => { this.setIndicator(option, !option.read(this.readerPresentation)) },
+        onSwitchChange: (enabled: boolean): void => { this.setIndicator(option, enabled) } })
+    }
+  }
+
+  @Builder
+  private GapMenu(continuous: boolean, select: (action: () => void) => void) {
+    Menu() {
+      ForEach(['none', 'compact', 'normal', 'wide'], (gap: ReaderPageGap) => {
+        MenuItem({ content: AppStrings.get('settings_reader_page_gap_' + gap) })
+          .onClick((): void => { select((): void => {
+            ReaderPresentationService.setExtra(this.context(), this.gallerySettings,
+              (value: NhReaderPresentation): void => {
+                if (continuous) value.pageGapContinuous = gap
+                else value.pageGapPaged = gap
+              }).catch((): void => { this.readerWriteFailed() })
+          }) })
+      })
+    }
+  }
+
+  private inputLabel(value: number): string {
+    return value < 0 ? AppStrings.get('settings_reader_super_resolution_input_auto') : String(value) + '%'
+  }
+
+  @Builder
+  private InputMenu(select: (action: () => void) => void) {
+    Menu() {
+      ForEach([-1, 100, 90, 80, 70], (percent: number) => {
+        MenuItem({ content: this.inputLabel(percent) }).onClick((): void => { select((): void => {
+          ReaderPresentationService.setExtra(this.context(), this.gallerySettings,
+            (value: NhReaderPresentation): void => { value.superResolutionInputPercent = percent })
+            .catch((): void => { this.readerWriteFailed() })
+        }) })
+      })
+    }
+  }
+
+  @Builder
+  private GapRow(continuous: boolean) {
+    NextNListRow({ title: AppStrings.get(continuous ? 'settings_reader_continuous_page_gap' : 'settings_reader_page_gap'),
+      subtitle: AppStrings.get(continuous ? 'settings_reader_continuous_page_gap_hint' : 'settings_reader_page_gap_hint'),
+      trailingText: AppStrings.get('settings_reader_page_gap_' +
+        (continuous ? this.readerPresentation.pageGapContinuous : this.readerPresentation.pageGapPaged)),
+      trailingDropdown: true, dropdownMenuEnabled: true, showChevron: false,
+      dropdownMenuBuilder: (select: (action: () => void) => void) => { this.GapMenu(continuous, select) } })
+  }
+
+  @Builder
+  private FavoriteItems() {
+    if (this.gallerySettings && this.gallerySettings.favoriteKeys.length === 0) {
+      ListItem() { NextNListRow({ title: AppStrings.get('reader_settings_favorites_empty'), showChevron: false }) }
+    }
+    if (this.readerOptionKeys(LAYOUT_SETTING_KEYS, true).length > 0) {
+      ListItem() { this.ReaderLayoutGroup(true) }
+    }
+    if (this.readerOptionKeys(PAGED_MODE_SETTING_KEYS, true).length > 0) {
+      ListItem() { this.ReaderPagedModeGroup(true) }
+    }
+    if (this.readerOptionKeys(CONTINUOUS_MODE_SETTING_KEYS, true).length > 0) {
+      ListItem() { this.ReaderContinuousModeGroup(true) }
+    }
+    if (this.readerOptionKeys(DISPLAY_SETTING_KEYS, true).length > 0) {
+      ListItem() { this.ReaderDisplayGroup(true) }
+    }
+    if (this.readerOptionKeys(IMAGE_ENHANCEMENT_SETTING_KEYS, true).length > 0) {
+      ListItem() { this.ReaderEnhancementGroup(true) }
+    }
+    if (this.readerOptionKeys(CONTROLS_SETTING_KEYS, true).length > 0) {
+      ListItem() { this.ReaderControlsGroup(true) }
+    }
+    if (this.readerOptionKeys(LOADING_SETTING_KEYS, true).length > 0) {
+      ListItem() { this.ReaderLoadingGroup(true) }
+    }
+    ForEach(READER_INDICATOR_OPTIONS, (option: ReaderIndicatorOption) => {
+      if (this.gallerySettings?.favoriteKeys.includes(option.rowKey)) {
+        ListItem() { NextNGroupedListSection() { this.IndicatorRow(option, true) } }
+      }
+    })
+    ListItem() {
+      ReaderDisplaySettingsContent({ display: this.gallerySettings?.display ?? connectReaderDisplay(),
+        inModal: true, favoritesEnabled: true, favoriteKeys: this.gallerySettings?.favoriteKeys ?? [],
+        onFavorite: (key: string): void => { this.toggleFavorite(key) } })
+    }
+  }
+
   @Builder
   private ModeSettingsListItems() {
+    if (this.gallerySettings) {
+      ListItem() {
+        NextNGroupedListSection() {
+          NextNListRow({ title: AppStrings.get('reader_series_override_reset'),
+            subtitle: AppStrings.get(this.gallerySettings?.hasOverrides ?
+              'reader_series_override_different' : 'reader_series_override_inherited'),
+            showChevron: false, onAction: (): void => {
+              this.gallerySettings?.reset(this.context()).catch((): void => { this.readerWriteFailed() })
+            } })
+        }
+      }
+      ListItem() { ReaderPresetPanel({ gallery: this.gallerySettings }) }
+    } else if (!this.sheetPresentation) {
+      ListItem() {
+        NextNGroupedListSection() {
+          NextNListRow({ title: AppStrings.get('reader_presets'), onAction: (): void => { this.onOpenPresets?.() } })
+        }
+      }
+    }
     ListItem() {
       this.ReaderLayoutGroup()
     }
@@ -3921,7 +4229,28 @@ export struct SettingsPage {
   @Builder
   private GeneralSettingsListItems() {
     ListItem() {
+      NextNGroupedListSection() {
+        NextNListRow({ title: AppStrings.get('reader_continuation'), subtitle: AppStrings.get('reader_continuation_hint'),
+          hasSwitch: true, checked: this.continuation.enabled, showChevron: false,
+          onAction: (): void => { void ReaderContinuationSettings.setEnabled(this.context(), !this.continuation.enabled) },
+          onSwitchChange: (enabled: boolean): void => {
+            if (enabled !== this.continuation.enabled) void ReaderContinuationSettings.setEnabled(this.context(), enabled)
+          } })
+      }
+    }
+    ListItem() {
       this.ReaderDisplayGroup()
+    }
+    ListItem() {
+      Column({ space: ThemeTokens.SPACE_XS }) {
+        NextNSectionHeader({ title: AppStrings.get('settings_reader_group_indicators') })
+        NextNGroupedListSection() {
+          ForEach(READER_INDICATOR_OPTIONS, (option: ReaderIndicatorOption, index: number) => {
+            if (index > 0) { this.RowDivider() }
+            this.IndicatorRow(option, false)
+          })
+        }
+      }
     }
     ListItem() {
       this.ReaderEnhancementGroup()
@@ -3946,6 +4275,9 @@ export struct SettingsPage {
   @Builder
   private ReaderPresentationSheet() {
     ReaderSettingsTabs({
+      display: this.gallerySettings?.display ?? connectReaderDisplay(),
+      showFavorites: this.gallerySettings !== null,
+      favoriteItems: (): void => { this.FavoriteItems() },
       modeItems: (): void => { this.ModeSettingsListItems() },
       generalItems: (): void => { this.GeneralSettingsListItems() },
       filterContent: (): void => { this.ReaderFilterControls() },
@@ -3954,7 +4286,9 @@ export struct SettingsPage {
 
   @Builder
   private ReaderFilterControls() {
-    ReaderDisplaySettingsContent()
+    ReaderDisplaySettingsContent({ display: this.gallerySettings?.display ?? connectReaderDisplay(),
+      inModal: this.sheetPresentation, favoritesEnabled: this.gallerySettings !== null,
+      onFavorite: (key: string): void => { this.toggleFavorite(key) } })
   }
 
   @Builder
@@ -5051,5 +5385,42 @@ export struct SettingsPage {
       .height('100%')
       .backgroundColor(ThemeTokens.SURFACE_SUB)
     }
+  }
+}
+
+@ComponentV2
+struct ReaderWebtoonSlider {
+  @Require @Param title: Resource
+  @Require @Param value: number
+  @Require @Param min: number
+  @Require @Param step: number
+  @Event onCommit: (value: number) => void = () => {}
+  @Local private preview: number = -1
+
+  @Monitor('value')
+  private syncValue(): void {
+    this.preview = -1
+  }
+
+  build() {
+    Column({ space: ThemeTokens.SPACE_XS }) {
+      Row() {
+        Text(this.title).fontColor(ThemeTokens.TEXT_PRIMARY)
+        Blank()
+        Text(`${this.preview < 0 ? this.value : this.preview}%`).fontColor(ThemeTokens.TEXT_SECONDARY)
+      }.width('100%')
+      Slider({ value: this.preview < 0 ? this.value : this.preview, min: this.min, max: 100,
+        step: this.step, style: SliderStyle.InSet })
+        .width('100%')
+        .trackColor($r('app.color.reader_filter_slider_track'))
+        .selectedColor(ThemeTokens.BRAND)
+        .onChange((value: number, mode: SliderChangeMode): void => {
+          this.preview = value
+          if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+            this.preview = -1
+            if (value !== this.value) this.onCommit(value)
+          }
+        })
+    }.padding({ left: ThemeTokens.SPACE_LG, right: ThemeTokens.SPACE_LG, top: ThemeTokens.SPACE_SM })
   }
 }

@@ -131,6 +131,7 @@ export interface BackupLocalBlockSection {
 }
 
 export interface BackupLocalDataSection {
+  pageBookmarks?: BackupPageBookmark[]
   readProgress: BackupReadProgressEntry[]
   viewedHistory: BackupViewedHistoryEntry[]
   searchHistory: string[]
@@ -233,4 +234,11 @@ export interface BackupRestoreResult {
   restoredSections: BackupSectionName[]
   failedSections: BackupSectionName[]
   message: string
+}
+
+export interface BackupPageBookmark {
+  gid: string
+  pageIndex: number
+  pageKey: string
+  updatedAt: number
 }

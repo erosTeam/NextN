@@ -1,3 +1,4 @@
+import { PageBookmarkRepository } from '../storage/PageBookmarkRepository'
 import { common } from '@kit.AbilityKit'
 import { NhContentFilterRule, NhContentFilterType } from '../model/NhContentFilter'
 import { NhQuickSearchItem } from '../model/NhQuickSearch'
@@ -47,6 +48,7 @@ export class BackupLocalDataAdapter {
   static async exportSection(context: common.UIAbilityContext): Promise<BackupLocalDataSection> {
     const localUserTags: NhLocalUserTagSnapshot = await NhLocalUserTagRepository.exportSnapshot(context)
     return {
+      pageBookmarks: await PageBookmarkRepository.exportActive(context),
       readProgress: await BackupLocalDataAdapter.exportReadProgress(context),
       viewedHistory: await BackupLocalDataAdapter.exportViewedHistory(context),
       searchHistory: await BackupLocalDataAdapter.exportSearchHistory(context),
@@ -222,6 +224,7 @@ export class BackupLocalDataAdapter {
     }
     const candidate: BackupLocalDataSection = section as BackupLocalDataSection
     if (
+      (candidate.pageBookmarks !== undefined && !PageBookmarkRepository.validBackup(candidate.pageBookmarks)) ||
       !Array.isArray(candidate.readProgress) ||
       !Array.isArray(candidate.viewedHistory) ||
       !Array.isArray(candidate.searchHistory) ||
@@ -432,6 +435,8 @@ export class BackupLocalDataAdapter {
     if (!BackupLocalDataAdapter.hasCompleteRestoreShape(section)) {
       throw new Error('backup local data is malformed')
     }
+    // Backups created before page bookmarks must leave existing annotations intact.
+    if (section.pageBookmarks !== undefined) await PageBookmarkRepository.restore(context, section.pageBookmarks)
     await BackupLocalDataAdapter.restoreHistory(context, section)
     await SearchHistoryRepository.restoreBackup(context, section.searchHistory)
 

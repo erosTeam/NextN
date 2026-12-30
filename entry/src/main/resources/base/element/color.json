@@ -17,6 +17,7 @@
     { "name": "tagns_character", "value": "#D5E4F7" },
     { "name": "tagns_group", "value": "#DFD6F7" },
     { "name": "tagns_language", "value": "#F5D5E5" },
-    { "name": "reader_filter_slider_track", "value": "#E4E4E4" }
+    { "name": "reader_filter_slider_track", "value": "#E4E4E4" },
+    { "name": "modal_card_background", "value": "#80FFFFFF" }
   ]
 }

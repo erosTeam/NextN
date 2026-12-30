@@ -17,3 +17,4 @@ export { ComicTranslationSettingsPage } from './pages/ComicTranslationSettingsPa
 export { ToriiWholePageLiveEvaluationPage, ToriiWholePageLiveEvaluationRouteParams } from './pages/ToriiWholePageLiveEvaluationPage'
 export { TextTranslationPromptProfilesPage } from './pages/TextTranslationPromptProfilesPage'
 export { TextTranslationPromptProfileDetailPage } from './pages/TextTranslationPromptProfileDetailPage'
+export { ReaderPresetPanel } from './pages/ReaderPresetPanel'

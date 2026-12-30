@@ -19,6 +19,7 @@ export struct NextNModalScaffold {
   @Param contentHorizontalPadding: number = ThemeTokens.SPACE_MD
   @Param closeInMenu: boolean = false
   @Param footerReserveHeight: number = 0
+  @Param contentOwnsScrolling: boolean = false
   @Param scroller: Scroller = new Scroller()
   @Param closeIcon: Resource = $r('sys.symbol.xmark')
   @Param closeIconStyle: IconStyleMode = IconStyleMode.SMALL
@@ -42,31 +43,35 @@ export struct NextNModalScaffold {
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       HdsNavigation() {
-        List({ space: ThemeTokens.SPACE_SM, scroller: this.scroller }) {
+        if (this.contentOwnsScrolling) {
           this.content()
+        } else {
+          List({ space: ThemeTokens.SPACE_SM, scroller: this.scroller }) {
+            this.content()
 
-          ListItem() {
-            Column() {
-              Blank()
-                .height(this.layout.bottomAvoidHeight + ThemeTokens.SPACE_MD + this.footerReserveHeight)
+            ListItem() {
+              Column() {
+                Blank()
+                  .height(this.layout.bottomAvoidHeight + ThemeTokens.SPACE_MD + this.footerReserveHeight)
+              }
+              .width('100%')
             }
             .width('100%')
           }
+          .height('100%')
           .width('100%')
+          .backgroundColor(AppPrompt.modalContentBackgroundColor(this.contentBackgroundColor))
+          .padding({ left: this.contentHorizontalPadding, right: this.contentHorizontalPadding })
+          .scrollBar(BarState.Off)
+          // Keep outgoing rows visible beneath the native HDS title gradient.
+          .clip(false)
+          .cachedCount(3, true)
+          .edgeEffect(EdgeEffect.None)
+          .nestedScroll({
+            scrollForward: NestedScrollMode.SELF_FIRST,
+            scrollBackward: NestedScrollMode.SELF_FIRST,
+          })
         }
-        .height('100%')
-        .width('100%')
-        .backgroundColor(AppPrompt.modalContentBackgroundColor(this.contentBackgroundColor))
-        .padding({ left: this.contentHorizontalPadding, right: this.contentHorizontalPadding })
-        .scrollBar(BarState.Off)
-        // Keep outgoing rows visible beneath the native HDS title gradient.
-        .clip(false)
-        .cachedCount(3, true)
-        .edgeEffect(EdgeEffect.None)
-        .nestedScroll({
-          scrollForward: NestedScrollMode.SELF_FIRST,
-          scrollBackward: NestedScrollMode.SELF_FIRST,
-        })
       }
       .titleBar({
         enableComponentSafeArea: this.enableComponentSafeArea,

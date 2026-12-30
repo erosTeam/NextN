@@ -521,7 +521,15 @@ export class ReaderSettingsRepository {
   }
 
   private static normalizeSuperResolutionModel(value: string): NhReaderSuperResolutionModel {
-    if (value === NhReaderSuperResolutionModel.WAIFU2X_PHOTO_NOISE0_2X ||
+    if (value === NhReaderSuperResolutionModel.QUICKSRNET_MEDIUM_2X ||
+      value === NhReaderSuperResolutionModel.WAIFU2X_FAST_NOISE2 ||
+      value === NhReaderSuperResolutionModel.WAIFU2X_CUNET_NOISE2 ||
+      value === NhReaderSuperResolutionModel.REAL_CUGAN_SE ||
+      value === NhReaderSuperResolutionModel.REAL_CUGAN_PRO ||
+      value === NhReaderSuperResolutionModel.REAL_CUGAN_NOSE ||
+      value === NhReaderSuperResolutionModel.MANGAJANAI_8 ||
+      value === NhReaderSuperResolutionModel.MANGAJANAI_12 ||
+      value === NhReaderSuperResolutionModel.WAIFU2X_PHOTO_NOISE0_2X ||
       value === NhReaderSuperResolutionModel.WAIFU2X_ART_NOISE0_2X ||
       value === NhReaderSuperResolutionModel.REAL_ESRGAN_X2PLUS ||
       value === NhReaderSuperResolutionModel.SYSTEM_CORE_VISION) {

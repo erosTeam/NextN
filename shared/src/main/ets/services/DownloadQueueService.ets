@@ -83,6 +83,7 @@ export class DownloadQueueService {
    * still-open paths from durable progress reconciliation.
    */
   private static activePageWritePaths: Set<string> = new Set<string>()
+  private static cancellations: Map<number, Set<() => void>> = new Map<number, Set<() => void>>()
   private static executionTokens: Map<number, number> = new Map<number, number>()
   private static downloadPublicRoot: string = ''
   private static downloadRootRequest: Promise<boolean> | null = null
@@ -593,6 +594,7 @@ export class DownloadQueueService {
         .finally((): void => {
           if (DownloadQueueService.activeGalleryRuns.get(candidate.galleryId) === run) {
             DownloadQueueService.activeGalleryRuns.delete(candidate.galleryId)
+            DownloadQueueService.cancellations.delete(candidate.galleryId)
           }
           DownloadQueueService.activeGalleryIds.delete(candidate.galleryId)
           DownloadQueueService.pump(context)
@@ -833,6 +835,8 @@ export class DownloadQueueService {
           }
         },
         (): boolean => DownloadQueueService.isExecutionActive(task.galleryId, token),
+        READ_TIMEOUT_MS,
+        DownloadQueueService.cancellations.get(task.galleryId),
       )
       if (!DownloadQueueService.isExecutionActive(task.galleryId, token)) {
         return 0
@@ -991,6 +995,7 @@ export class DownloadQueueService {
   private static nextExecutionToken(galleryId: number): number {
     const token: number = (DownloadQueueService.executionTokens.get(galleryId) ?? 0) + 1
     DownloadQueueService.executionTokens.set(galleryId, token)
+    DownloadQueueService.cancellations.set(galleryId, new Set<() => void>())
     return token
   }
 
@@ -999,6 +1004,10 @@ export class DownloadQueueService {
       galleryId,
       (DownloadQueueService.executionTokens.get(galleryId) ?? 0) + 1,
     )
+    // Detach this batch before destruction. A resume owns a new set and token.
+    const pending = DownloadQueueService.cancellations.get(galleryId)
+    DownloadQueueService.cancellations.delete(galleryId)
+    pending?.forEach((cancel: () => void): void => { cancel() })
   }
 
   private static isExecutionActive(galleryId: number, token: number): boolean {

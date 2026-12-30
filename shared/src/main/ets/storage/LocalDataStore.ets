@@ -2,6 +2,13 @@ import { common } from '@kit.AbilityKit'
 import { relationalStore } from '@kit.ArkData'
 import { DiagnosticLogger } from '../diagnostics/DiagnosticLogger'
 
+const SQL_CREATE_PAGE_BOOKMARKS: string =
+  "CREATE TABLE IF NOT EXISTS reader_page_bookmarks (scope_key TEXT NOT NULL, gid TEXT NOT NULL, " +
+  "page_index INTEGER NOT NULL, page_key TEXT NOT NULL DEFAULT '', thumb_path TEXT NOT NULL DEFAULT '', " +
+  "updated_at INTEGER NOT NULL, deleted_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(scope_key, gid, page_index))"
+const SQL_CREATE_PAGE_BOOKMARKS_INDEX: string =
+  'CREATE INDEX IF NOT EXISTS idx_page_bookmarks_gallery ON reader_page_bookmarks (scope_key, gid, deleted_at, page_index)'
+
 const STORE_CONFIG: relationalStore.StoreConfig = {
   name: 'NextN.db',
   securityLevel: relationalStore.SecurityLevel.S3,
@@ -305,6 +312,8 @@ export class LocalDataStore {
 
   private static async createSchema(store: relationalStore.RdbStore): Promise<void> {
     try {
+      await store.executeSql(SQL_CREATE_PAGE_BOOKMARKS)
+      await store.executeSql(SQL_CREATE_PAGE_BOOKMARKS_INDEX)
       // RdbStore does not infer upgrades from this number. Read it once before
       // structural work, then persist the new version only after every schema
       // guarantee below has completed.

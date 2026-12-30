@@ -18,6 +18,8 @@ export class ReaderOverlayNavigationState {
    * destination, so this no longer selects a mount host; the shell uses it only
    * to delegate system Back to the registered shared-Reader controller.
    */
+  // Only an observed page of this route can be sent to another device.
+  @Trace observedPage: number = -1
   @Trace activeReader: ReaderRouteParams | null = null
   /** Admission epoch observed by the host before it presents the pending route. */
   @Trace mountEpoch: number = 0
@@ -81,6 +83,7 @@ export class ReaderOverlayNavigationState {
     this.nextRouteEpoch = routeEpoch
     const routeParams = new ReaderRouteParams(params.galleryId, params.initialPageIndex, routeEpoch, params.backend)
     this.attachStagedDetailSeed(routeParams)
+    this.observedPage = -1
     this.activeReader = routeParams.backend === NextNReaderBackend.SHARED ? routeParams : null
     // A Reader session owns one private stack. The accepted legacy path already
     // admits with a fresh stack today, so the shared backend joins it unchanged.

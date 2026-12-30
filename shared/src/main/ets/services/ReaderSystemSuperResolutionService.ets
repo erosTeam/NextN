@@ -38,10 +38,10 @@ export class ReaderSystemSuperResolutionService {
     return error instanceof Error ? error.name + ': ' + error.message : JSON.stringify(error)
   }
 
-  static process(sourcePath: string, maxSourceHeight: number): Promise<image.PixelMap | undefined> {
+  static process(sourcePath: string, maxSourceHeight: number, inputPercent: number = 100, targetWidth: number = 0): Promise<image.PixelMap | undefined> {
     const task: Promise<image.PixelMap | undefined> = ReaderSystemSuperResolutionService.queue.then(
       (): Promise<image.PixelMap | undefined> => {
-        return ReaderSystemSuperResolutionService.processSerial(sourcePath, maxSourceHeight)
+        return ReaderSystemSuperResolutionService.processSerial(sourcePath, maxSourceHeight, inputPercent, targetWidth)
       },
     )
     ReaderSystemSuperResolutionService.queue = task.then(
@@ -54,12 +54,13 @@ export class ReaderSystemSuperResolutionService {
   private static async processSerial(
     sourcePath: string,
     maxSourceHeight: number,
+    inputPercent: number, targetWidth: number,
   ): Promise<image.PixelMap | undefined> {
     let sourcePixelMap: image.PixelMap | undefined = undefined
     let outputPixelMap: image.PixelMap | undefined = undefined
     try {
       const decoded: ReaderSystemDecodedSource =
-        await ReaderSystemSuperResolutionService.decodeSourcePixelMap(sourcePath, maxSourceHeight)
+        await ReaderSystemSuperResolutionService.decodeSourcePixelMap(sourcePath, maxSourceHeight, inputPercent, targetWidth)
       sourcePixelMap = decoded.pixelMap
       const analyzer: imageSuperResolution.ImageSRAnalyzer =
         await ReaderSystemSuperResolutionService.ensureAnalyzer()
@@ -129,6 +130,7 @@ export class ReaderSystemSuperResolutionService {
   private static async decodeSourcePixelMap(
     sourcePath: string,
     maxSourceHeight: number,
+    inputPercent: number, targetWidth: number,
   ): Promise<ReaderSystemDecodedSource> {
     let source: image.ImageSource | undefined = undefined
     let pixelMap: image.PixelMap | undefined = undefined
@@ -141,7 +143,8 @@ export class ReaderSystemSuperResolutionService {
         throw new Error('Reader system super-resolution decode failed')
       }
       const longestEdge: number = Math.max(sourceWidth, sourceHeight)
-      const scale: number = longestEdge > maxSourceHeight ? maxSourceHeight / longestEdge : 1
+      const requested = inputPercent < 0 ? (targetWidth > 0 ? targetWidth / sourceWidth : 1) : inputPercent / 100
+      const scale = Math.min(1, requested, maxSourceHeight / longestEdge)
       const decodeOptions: image.DecodingOptions = {
         editable: false,
         desiredPixelFormat: image.PixelMapFormat.RGBA_8888,

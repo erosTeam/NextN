@@ -36,6 +36,7 @@
     "abilities": [
       {
         "name": "EntryAbility",
+        "continuable": true,
         "srcEntry": "./ets/entryability/EntryAbility.ets",
         "description": "$string:EntryAbility_desc",
         "label": "$string:EntryAbility_label",

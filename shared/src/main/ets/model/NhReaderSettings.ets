@@ -1,3 +1,4 @@
+import { ReaderIndicatorValues } from '../settings/ReaderIndicatorSettings'
 import { NhReaderTapZoneInvert, NhReaderTapZoneLayout } from './NhReaderTapZone'
 import { ReaderPageCropStrength } from './ReaderPageCropBounds'
 
@@ -66,6 +67,14 @@ export enum NhReaderBackgroundMode {
  * reader preferences, never model-file paths or a network selection.
  */
 export enum NhReaderSuperResolutionModel {
+  QUICKSRNET_MEDIUM_2X = 'quickSrNetMedium2x',
+  WAIFU2X_FAST_NOISE2 = 'waifu2x-fast-upconv7-noise2',
+  WAIFU2X_CUNET_NOISE2 = 'waifu2x-cunet-noise2',
+  REAL_CUGAN_SE = 'realcugan-se-no-denoise',
+  REAL_CUGAN_PRO = 'realcugan-pro-no-denoise',
+  REAL_CUGAN_NOSE = 'realcugan-nose-no-denoise',
+  MANGAJANAI_8 = 'mangajanai-8-176x240',
+  MANGAJANAI_12 = 'mangajanai-12-176x240',
   WAIFU2X_ART_NOISE0_2X = 'waifu2x_art_noise0_2x',
   WAIFU2X_PHOTO_NOISE0_2X = 'waifu2x_photo_noise0_2x',
   REAL_ESRGAN_X2PLUS = 'realesrgan_x2plus',
@@ -81,7 +90,15 @@ export const READER_SUPER_RESOLUTION_MAX_SOURCE_HEIGHT_CHOICES: number[] = [1000
  * gallery data and request state: changing one of these values must preserve
  * the current Reader route, source-page index, cache, and history boundary.
  */
-export class NhReaderPresentation {
+export class NhReaderPresentation implements ReaderIndicatorValues {
+  pageGapPaged: ReaderPageGap = 'none'
+  pageGapContinuous: ReaderPageGap = 'none'
+  webtoonWidth: number = 100
+  webtoonTurnDistance: number = 75
+  superResolutionInputPercent: number = -1
+  showReaderClock: boolean = false
+  showReaderBattery: boolean = false
+  showEnhancementIndicator: boolean = true
   mode: NhReaderMode = NhReaderMode.PAGED
   keepScreenOn: boolean = true
   preloadPages: number = 2
@@ -124,6 +141,14 @@ export class NhReaderPresentation {
 
   copy(): NhReaderPresentation {
     const result: NhReaderPresentation = new NhReaderPresentation()
+    result.pageGapPaged = this.pageGapPaged
+    result.pageGapContinuous = this.pageGapContinuous
+    result.webtoonWidth = this.webtoonWidth
+    result.webtoonTurnDistance = this.webtoonTurnDistance
+    result.superResolutionInputPercent = this.superResolutionInputPercent
+    result.showReaderClock = this.showReaderClock
+    result.showReaderBattery = this.showReaderBattery
+    result.showEnhancementIndicator = this.showEnhancementIndicator
     result.mode = this.mode
     result.keepScreenOn = this.keepScreenOn
     result.preloadPages = this.preloadPages
@@ -157,4 +182,20 @@ export class NhReaderPresentation {
   activeTapZoneInvert(): NhReaderTapZoneInvert {
     return isNhReaderContinuousMode(this.mode) ? this.tapZoneInvertContinuous : this.tapZoneInvertPaged
   }
+}
+
+export type ReaderPageGap = 'none' | 'compact' | 'normal' | 'wide'
+
+// Both preferences keep NextN's seamless layout when upgrading or reading an older backup.
+export function normalizePageGap(value: string): ReaderPageGap {
+  if (value === 'compact' || value === 'normal' || value === 'wide') return value
+  return 'none'
+}
+
+export function pagedPageGapVp(gap: ReaderPageGap): number {
+  return gap === 'compact' ? 2 : gap === 'normal' ? 8 : gap === 'wide' ? 18 : 0
+}
+
+export function continuousPageGapVp(gap: ReaderPageGap): number {
+  return gap === 'compact' ? 4 : gap === 'normal' ? 10 : gap === 'wide' ? 18 : 0
 }

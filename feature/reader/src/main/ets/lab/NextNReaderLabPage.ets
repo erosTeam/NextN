@@ -1,3 +1,12 @@
+import { ReaderEnhancementModelsState, ReaderSuperResolutionModelService, connectReaderEnhancementModels } from 'shared'
+import { NextNReaderSuperResolutionViewport } from './NextNReaderSuperResolutionViewport'
+import { BusinessError } from '@kit.BasicServicesKit'
+import { PageBookmark, PageBookmarkChanges, pageBookmarkChanges, PageBookmarkRepository, PageBookmarkThumbnail,
+  PageBookmarkGallery, appMenuOptions } from 'shared'
+import { ReaderChromeAppearance, DEFAULT_READER_CHROME_APPEARANCE } from '@reader-kit/ui'
+import { ReaderImageMenuTarget, ReaderPagedSnapshot } from '@reader-kit/core'
+import { ReaderGallerySettings, isNhReaderHorizontalContinuousMode, pagedPageGapVp, continuousPageGapVp } from 'shared'
+import { ReaderCornerIndicators, NextNReaderStatusFontSize, NextNReaderStatusHeightVp } from './ReaderCornerIndicators'
 import { connectReaderDisplay, ReaderDisplayState, readerImageEffects, ReaderBrightnessController } from 'shared'
 import { ReaderTrialLayoutCommit, ReaderKeepScreenOn, ReaderTapAction, ReaderTapPolicy, ReaderTapZonePreviewRegion, ReaderRuntimePolicyIntent,
   ReaderCloseContext, ReaderModeControlParams } from '@reader-kit/ui'
@@ -85,8 +94,73 @@ class NextNRootEntryHandoffHost implements ReaderRootEntryHandoffHost {
   notifyReaderImageReady(page: number): void { this.notify(page) }
 }
 
+// A continuous long press can address a visible neighbour without moving the reading anchor.
+// Keep validation side-effect free for ArkUI. Only menu opening publishes its label target.
+class NextNBookmarkSession extends ReaderPagedSession {
+  pressedPage: number = -1
+  private openOptions: MenuOptions | null = null
+  private menuLabel: string = ''
+  private menuItem: ReaderHostAction | undefined = undefined
+
+  // ReaderChrome opens the native menu synchronously. A parent @Local update reaches
+  // it too late. Bind both the current action copy and any refresh while it is open.
+  bindItem(item: ReaderHostAction | undefined): void {
+    this.menuItem = item
+    if (item && this.openOptions) item.label = this.menuLabel
+  }
+
+  bindMenu(options: MenuOptions, label: string): void {
+    this.openOptions = options
+    this.menuLabel = label
+    if (this.menuItem) this.menuItem.label = label
+    const dismiss = options.onDisappear
+    options.onDisappear = (): void => {
+      // A previous menu may finish dismissing after another press on the same page.
+      if (this.openOptions === options) {
+        this.openOptions = null
+        this.pressedPage = -1
+      }
+      dismiss?.()
+    }
+  }
+
+  imageMenuSnapshot(target: ReaderImageMenuTarget): ReaderPagedSnapshot | null {
+    const state = super.imageMenuSnapshot(target)
+    this.pressedPage = state?.anchor?.sourceIndexHint ?? -1
+    return state
+  }
+}
+
+// ReaderHostActions.items() returns copies. Only the bookmark label in NextN's
+// own menu needs the pressed target, which can differ from the progress anchor.
+class NextNHostActions extends ReaderHostActions {
+  private readonly session: ReaderPagedSession | null
+
+  constructor(session: ReaderPagedSession | null, actions: ReaderHostAction[],
+    request: (id: string, source: ReaderUnitKey, navigation: number, sourceIndex: number,
+      target?: ReaderImageMenuTarget) => void) {
+    super(actions, request)
+    this.session = session
+  }
+
+  items(): ReaderHostAction[] {
+    const items = super.items()
+    if (this.session instanceof NextNBookmarkSession) {
+      this.session.bindItem(items.find((item: ReaderHostAction): boolean => item.id === 'bookmark-page'))
+    }
+    return items
+  }
+}
+
 @ComponentV2
 export struct NextNReaderLabPage {
+  @Local private bookmarkSheetShown: boolean = false
+  @Local private bookmarkChanges: PageBookmarkChanges = pageBookmarkChanges
+  @Local private pageBookmarks: PageBookmark[] = []
+  @Local private bookmarkBusy: boolean = false
+  @Local private bookmarksLoaded: boolean = false
+  @Local private indicatorChromeVisible: boolean = false
+  @Local private gallerySettings: ReaderGallerySettings | null = null
   @Local private readerDisplay: ReaderDisplayState = connectReaderDisplay()
   private readerBrightness: ReaderBrightnessController = new ReaderBrightnessController()
   @Require @Param request: NextNReaderHostRequest
@@ -107,7 +181,7 @@ export struct NextNReaderLabPage {
   @Param hostClosing: boolean = false
   @Param windowPresentation: ReaderSystemBarController | null = null
   @Param hostSettingsAvailable: boolean = false
-  @BuilderParam settingsSheetContent: () => void = this.EmptySettingsSheetContent
+  @BuilderParam settingsSheetContent: (scope: ReaderGallerySettings | null) => void = this.EmptySettingsSheetContent
   @Event onClose: (context: ReaderCloseContext | null, image: NhGalleryPage | null) => void = () => {}
   @Event onShown: () => void = () => {}
   @Event onReaderPresentationChanged: (chromeVisible: boolean, fullscreen: boolean, canvasDark: boolean) => void =
@@ -172,7 +246,13 @@ export struct NextNReaderLabPage {
   @Local private mangaRenderingService: MangaRenderingServiceState = connectMangaRenderingService()
 
   aboutToAppear(): void {
-    void this.readerDisplay.load(this.getUIContext().getHostContext() as common.UIAbilityContext)
+    if (this.request.productionSources && this.request.progressReadWrite && /^[1-9]\d*$/.test(this.request.work)) {
+      this.gallerySettings = new ReaderGallerySettings(this.request.work)
+      this.readerDisplay = this.gallerySettings.display
+      this.readerPresentation = this.gallerySettings.mode
+    } else {
+      void this.readerDisplay.load(this.getUIContext().getHostContext() as common.UIAbilityContext)
+    }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
     const production = this.request.productionSources === true
     const lab = this.labRequest
@@ -242,7 +322,8 @@ export struct NextNReaderLabPage {
     const variantProvider = new NextNReaderSuperResolutionProvider(context, this.originalProbe ?? productionProvider,
       (): NextNReaderSuperResolutionConfiguration => this.superResolutionConfiguration(),
       (): string => this.cropStrength(),
-      (page: ReaderPage, cancellation: ReaderCancellation): Promise<ReaderAsset> => adapter.preloadAsset(page, cancellation))
+      (page: ReaderPage, cancellation: ReaderCancellation): Promise<ReaderAsset> => adapter.preloadAsset(page, cancellation),
+      (page: ReaderPage): number => this.enhancementTargetWidth(page))
     const translationProvider = new NextNReaderTranslationProvider(context, variantProvider,
       (page: ReaderPage): NextNReaderTranslationConfiguration => this.translationConfiguration(page),
       (): string => this.cropStrength(),
@@ -253,7 +334,7 @@ export struct NextNReaderLabPage {
         lab.originalVariantProbe, lab.assetFailureMessage)
     const autoReadSourceHost = lab?.autoReadSourceProbe === 'delay-once'
       ? new NextNReaderAutoReadSourceProbe(adapter, lab.autoReadSourceProbe) : adapter
-    const session = new ReaderPagedSession(catalog, assetProvider, adapter, adapter, autoReadSourceHost)
+    const session = new NextNBookmarkSession(catalog, assetProvider, adapter, adapter, autoReadSourceHost)
     connectNextNReaderTranslationProbe().bindAction(context, this.request.work, (id: string): boolean => {
       const state = this.session?.snapshot()
       const source = state?.unit?.key
@@ -271,6 +352,7 @@ export struct NextNReaderLabPage {
     try {
       await ReaderPresentationService.restore(context)
       if (this.volumeDisposed || this.closeRequested || this.hostClosing) return
+      if (this.gallerySettings) await this.gallerySettings.refresh(context)
       const galleryId = Number(this.request.work)
       const initialPageIndex = await (this.progressPersistence?.restore(
         this.request.work,
@@ -283,7 +365,7 @@ export struct NextNReaderLabPage {
         Number.isSafeInteger(galleryId) && galleryId > 0 ? galleryId : 0)
       if (this.volumeDisposed || this.closeRequested || this.hostClosing) return
       const policy = NextNReaderInitialPolicy.resolve(
-        ReaderPresentationService.snapshot(),
+        this.readerPresentation.snapshot(),
         column,
         this.labRequest?.entryLayoutOverride ?? null,
         this.labRequest?.entryDirectionOverride ?? null,
@@ -292,6 +374,7 @@ export struct NextNReaderLabPage {
       this.request.pageIndex = initialPageIndex
       console.info(`[NextNReaderLab] initial_policy gallery=${galleryId} database=${context.databaseDir} column=${column} cover=${policy.firstPageAlone} layout=${policy.layout} axis=${policy.pagingAxis} direction=${policy.direction} spread=${policy.spreadLayout}`)
       this.presentationReady = true
+      void this.loadPageBookmarks()
       if (this.embedded) {
         // Pre-mount record must match the chrome the surface actually opens with
         // (initialChromeVisible below); the surface publishes its own initial value
@@ -572,6 +655,7 @@ export struct NextNReaderLabPage {
   }
 
   private syncChromeVisible(visible: boolean): void {
+    this.indicatorChromeVisible = visible
     if (this.embedded) this.onReaderPresentationChanged(visible, this.readerPresentation.fullscreen, this.readerCanvasDark())
   }
 
@@ -674,11 +758,82 @@ export struct NextNReaderLabPage {
     return this.readerCanvasDark() ? '#FFFFFFFF' : '#FF000000'
   }
 
+  @Local private enhancementWidthPx: number = 0
+  @Local private enhancementHeightPx: number = 0
+
+  private enhancementViewport(): NextNReaderSuperResolutionViewport | null {
+    const policy = this.session?.snapshot().policy
+    if (policy === undefined) return null
+    const surfaceWidth = this.enhancementWidthPx || this.safeArea.mainWindowWidthPx
+    const width = policy.layout === 'continuous' && policy.continuousAxis === 'vertical' ?
+      Math.round(surfaceWidth * this.readerPresentation.webtoonWidth / 100) : surfaceWidth
+    const height = this.enhancementHeightPx || this.safeArea.mainWindowHeightPx
+    return new NextNReaderSuperResolutionViewport(width, height, policy)
+  }
+
+  private enhancementViewportIdentity(): string {
+    const viewport = this.enhancementViewport()
+    return viewport === null ? '' :
+      `${viewport.identity()}:${this.readerPresentation.mode}:${this.readerPresentation.doublePageEnabled}:${this.readerPresentation.spreadLayoutMode}`
+  }
+
+  private enhancementTargetWidth(page: ReaderPage): number {
+    const snapshot = this.session?.snapshot()
+    if (snapshot === undefined) return 0
+    const viewport = this.enhancementViewport()
+    const item = snapshot.window.find((candidate): boolean => candidate.frames.some((frame: ReaderPagedFrame): boolean =>
+      frame.part.sourceIndex === page.sourceIndex && frame.part.unit.equals(page.unit)))
+    return viewport?.targetWidth(page, item?.frames ?? snapshot.frames) ?? 0
+  }
+
+  @Local private sessionSuperResolution: boolean | null = null
+  @Local private installedSessionModel: string = ''
+  @Local private enhancementModels: ReaderEnhancementModelsState = connectReaderEnhancementModels()
+  private sessionModelCheck: number = 0
+
+  private enhancementEnabled(): boolean {
+    return this.presentationReady && (this.sessionSuperResolution ?? this.readerPresentation.superResolutionEnabled)
+  }
+
+  private canToggleSession(): boolean {
+    // Saved off removes the badge. Session off retains the same long-press target until exit.
+    return this.readerPresentation.superResolutionEnabled && this.request.productionSources === true &&
+      this.readerPresentation.superResolutionModel === this.installedSessionModel
+  }
+
+  @Monitor('readerPresentation.superResolutionEnabled', 'readerPresentation.superResolutionModel')
+  private resetSessionModel(): void {
+    this.sessionSuperResolution = null
+    this.refreshSessionModel()
+  }
+
+  @Monitor('presentationReady', 'readerSettingsSheetShown', 'enhancementModels.revision')
+  private refreshSessionModel(): void {
+    const generation = ++this.sessionModelCheck
+    if (!this.presentationReady || this.readerSettingsSheetShown || !this.request.productionSources) return
+    const model = this.readerPresentation.superResolutionModel
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+    ReaderSuperResolutionModelService.isInstalled(context, model).then((ok: boolean): void => {
+      if (generation === this.sessionModelCheck) this.installedSessionModel = ok ? model : ''
+    }).catch((): void => {
+      if (generation === this.sessionModelCheck) this.installedSessionModel = ''
+    })
+  }
+
+  private toggleSession(): void {
+    if (!this.canToggleSession() || !this.hostRouteActive() || this.hostClosing || this.closeRequested) return
+    this.sessionSuperResolution = !this.enhancementEnabled()
+    this.showHostActionUnavailable(this.sessionSuperResolution ? 'reader_super_resolution_session_enabled' :
+      'reader_super_resolution_session_disabled')
+  }
+
   private superResolutionConfiguration(): NextNReaderSuperResolutionConfiguration {
     return new NextNReaderSuperResolutionConfiguration(
-      this.presentationReady && this.readerPresentation.superResolutionEnabled,
+      this.enhancementEnabled(),
       this.readerPresentation.superResolutionModel,
       this.readerPresentation.superResolutionMaxHeight,
+      this.readerPresentation.superResolutionInputPercent,
+      this.readerPresentation.superResolutionInputPercent < 0 ? this.enhancementViewportIdentity() : '',
     )
   }
 
@@ -794,6 +949,179 @@ export struct NextNReaderLabPage {
     return enhancement.enabled
       ? new ReaderVariantPreference('enhanced', enhancement.identity())
       : new ReaderVariantPreference()
+  }
+
+  @Monitor('bookmarkChanges.revision')
+  private async loadPageBookmarks(): Promise<void> {
+    const session = this.session
+    if (!session || !this.request.productionSources || !this.request.progressReadWrite ||
+      this.bookmarkChanges.restoring) return
+    const revision = this.bookmarkChanges.revision
+    try {
+      const rows = await PageBookmarkRepository.list(this.getUIContext().getHostContext() as common.UIAbilityContext,
+        this.request.work)
+      if (session !== this.session || this.bookmarkChanges.restoring || revision !== this.bookmarkChanges.revision) return
+      this.pageBookmarks = rows
+      this.bookmarksLoaded = true
+      const position = session.snapshot().observedPosition()
+      if (position) this.fillBookmarkImages(position)
+    } catch (_) {
+      this.bookmarkError()
+    }
+  }
+
+  private bookmarkError(): void {
+    this.getUIContext().getPromptAction().showToast({ message: AppStrings.get('page_bookmark_failed') })
+  }
+
+  private writableBookmarks(): boolean {
+    return this.request.productionSources === true && this.request.progressReadWrite && !this.bookmarkChanges.restoring &&
+      this.routeActive && this.labVisibility.foreground && !this.closeRequested && !this.hostClosing && !this.volumeDisposed
+  }
+
+  private fillBookmarkImages(position: ReaderObservedPosition): void {
+    if (!this.pageBookmarks.length || !this.writableBookmarks() || !position.anchor.unit.equals(this.unitKey)) return
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+    for (const index of position.displayedSourceIndexes) {
+      const mark = this.pageBookmarks.find((row: PageBookmark): boolean => row.pageIndex === index)
+      if (!mark) continue
+      const frame = this.translationWindowFrame(index) ?? this.translationFrame(index)
+      if (!frame || frame.asset.phase !== 'displayed' || frame.asset.kind !== 'original' ||
+        !frame.part.unit.equals(this.unitKey) || mark.pageKey !== frame.part.pageKey) continue
+      void PageBookmarkThumbnail.fill(context, mark, this.bookmarkSource(frame))
+    }
+  }
+
+  private bookmarkSource(frame: ReaderPagedFrame): string {
+    const source = frame.asset.saveUri
+    if (source.startsWith('file://') || source.startsWith('/')) return source
+    if (frame.asset.variant === 'default' || frame.asset.variant === 'original') return frame.asset.uri
+    return ''
+  }
+
+  private bookmarkLabel(index: number): string {
+    return AppStrings.get(this.pageBookmarks.some((mark: PageBookmark): boolean => mark.pageIndex === index) ?
+      'page_bookmark_remove' : 'page_bookmark_add')
+  }
+
+  // Keep the existing toolbar layout. Only compactMoreActions exposes reader-kit's image submenu.
+  private bookmarkAppearance(): ReaderChromeAppearance {
+    if (!this.request.productionSources || !this.request.progressReadWrite) return DEFAULT_READER_CHROME_APPEARANCE
+    return {
+      bottomHeight: DEFAULT_READER_CHROME_APPEARANCE.bottomHeight, sliderHeight: DEFAULT_READER_CHROME_APPEARANCE.sliderHeight,
+      controlsHeight: DEFAULT_READER_CHROME_APPEARANCE.controlsHeight,
+      controlsPadding: DEFAULT_READER_CHROME_APPEARANCE.controlsPadding,
+      columnSpacing: DEFAULT_READER_CHROME_APPEARANCE.columnSpacing,
+      topActionSpacing: DEFAULT_READER_CHROME_APPEARANCE.topActionSpacing,
+      fixedCounterSides: DEFAULT_READER_CHROME_APPEARANCE.fixedCounterSides,
+      mediaActionsInMenu: DEFAULT_READER_CHROME_APPEARANCE.mediaActionsInMenu,
+      spreadControlsLeading: DEFAULT_READER_CHROME_APPEARANCE.spreadControlsLeading, compactMoreActions: true,
+      resolveMenuOptions: (options: MenuOptions): MenuOptions => {
+        const session = this.session
+        if (session instanceof NextNBookmarkSession &&
+          (options.placement === Placement.BottomLeft || options.placement === Placement.BottomRight)) {
+          const state = session.snapshot()
+          const index = options.placement === Placement.BottomLeft && session.pressedPage >= 0 ?
+            session.pressedPage : state.anchor?.sourceIndexHint ?? this.currentSourceIndex
+          session.bindMenu(options, state.policy.layout === 'spread' ?
+            AppStrings.get('page_bookmark_action') : this.bookmarkLabel(index))
+        }
+        return appMenuOptions(options)
+      },
+    }
+  }
+
+  private async togglePageBookmark(source: ReaderUnitKey, navigation: number, index: number,
+    target?: ReaderImageMenuTarget): Promise<void> {
+    const session = this.session
+    if (!session || !this.writableBookmarks() || this.bookmarkBusy || !this.bookmarksLoaded) return
+    const snapshot = (): ReaderPagedSnapshot | null => target ? session.imageMenuSnapshot(target) : session.snapshot()
+    const state = snapshot()
+    if (!state || !state.unit?.key.equals(source) || state.navigationRevision !== navigation ||
+      state.anchor?.sourceIndexHint !== index || !source.equals(this.unitKey)) return
+    const revision = PageBookmarkRepository.restoreRevision
+    this.bookmarkBusy = true
+    try {
+      let pageIndex = index
+      if (state.policy.layout === 'spread' && state.frames.length === 2) {
+        const left = state.frames[0].part.sourceIndex
+        const right = state.frames[1].part.sourceIndex
+        try {
+          // An empty color is rejected as an invalid parameter on device before either side appears.
+          const result = await this.getUIContext().getPromptAction().showActionMenu({
+            title: AppStrings.get('page_bookmarks'),
+            buttons: [
+              { text: AppStrings.get('page_bookmark_left') + ' P' + (left + 1) + ' · ' + this.bookmarkLabel(left), color: $r('sys.color.font_primary') },
+              { text: AppStrings.get('page_bookmark_right') + ' P' + (right + 1) + ' · ' + this.bookmarkLabel(right), color: $r('sys.color.font_primary') },
+            ],
+          })
+          if (result.index !== 0 && result.index !== 1) return
+          pageIndex = result.index === 0 ? left : right
+        } catch (error) {
+          const code = (error as BusinessError).code
+          if (code === 401 || code === 100001) this.bookmarkError()
+          return
+        }
+      }
+      const current = snapshot()
+      if (!current || current.navigationRevision !== navigation || !current.unit?.key.equals(source) ||
+        current.topologyRevision !== state.topologyRevision || !this.writableBookmarks() ||
+        revision !== PageBookmarkRepository.restoreRevision) return
+      const frame = current.frames.find((f: ReaderPagedFrame): boolean => f.part.sourceIndex === pageIndex &&
+        f.part.unit.equals(source) && f.asset.kind === 'original' && f.asset.phase === 'displayed')
+      if (!frame || !frame.part.pageKey) return
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+      const old = this.pageBookmarks.find((mark: PageBookmark): boolean => mark.pageIndex === pageIndex)
+      if (old) await PageBookmarkRepository.remove(context, [old])
+      else {
+        // This validated frame can leave the viewport before the async list read completes.
+        const uri = this.bookmarkSource(frame)
+        await PageBookmarkRepository.add(context, source.work, pageIndex, frame.part.pageKey,
+          (mark: PageBookmark): void => { void PageBookmarkThumbnail.fill(context, mark, uri) })
+      }
+    } catch (_) {
+      this.bookmarkError()
+    } finally { this.bookmarkBusy = false }
+  }
+
+  @Builder
+  private BookmarkSheet() {
+    PageBookmarkGallery({
+      marks: this.pageBookmarks,
+      close: (): void => { this.bookmarkSheetShown = false },
+      openPage: (mark: PageBookmark): void => {
+        const state = this.session?.snapshot()
+        if (state && mark.gid === this.request.work && this.writableBookmarks() &&
+          this.session?.seekSource(mark.pageIndex, this.unitKey, state.navigationRevision)) {
+          this.bookmarkSheetShown = false
+        } else {
+          this.bookmarkError()
+        }
+      },
+    })
+  }
+
+  private hostActions(): ReaderHostAction[] {
+    const actions = this.translationActions()
+    if (this.request.productionSources && this.request.progressReadWrite) {
+      const enabled = this.bookmarksLoaded && !this.bookmarkBusy && !this.bookmarkChanges.restoring
+      actions.push(new ReaderHostAction('bookmark-page', this.bookmarkLabel(this.currentSourceIndex), enabled, false, false, 'page'))
+      const count = this.pageBookmarks.length
+      actions.push(new ReaderHostAction('page-bookmarks', AppStrings.get('page_bookmarks') +
+        ' (' + count + ')', enabled))
+    }
+    return actions
+  }
+
+  private handleHostAction(id: string, source: ReaderUnitKey, navigation: number, sourceIndex: number,
+    target?: ReaderImageMenuTarget): void {
+    if (id === 'bookmark-page') {
+      void this.togglePageBookmark(source, navigation, sourceIndex, target)
+    } else if (id === 'page-bookmarks') {
+      if (this.writableBookmarks() && this.currentTranslationTarget(source, navigation, sourceIndex)) {
+        this.bookmarkSheetShown = true
+      }
+    } else this.handleTranslationAction(id, source, navigation, sourceIndex)
   }
 
   private translationActions(): ReaderHostAction[] {
@@ -960,6 +1288,7 @@ export struct NextNReaderLabPage {
   }
 
   private observeReaderPosition(position: ReaderObservedPosition): void {
+    this.fillBookmarkImages(position)
     // Content handoff is independent of whether this page's progress was saved.
     if (!this.rootOwnedEntryTarget || this.entryTransition === null || !this.entryTransition.pending()) {
       ReaderThumbnailTransitionCoordinator.notifyReaderImageReady(
@@ -973,6 +1302,11 @@ export struct NextNReaderLabPage {
         !this.pageIncluded(this.translationHiddenPages, pageIndex) &&
         this.translationFrame(pageIndex)?.asset.variant !== 'translated') this.translationBusyPage = pageIndex
       this.translationPreferenceRevision += 1
+    }
+    const overlay = connectReaderOverlayNavigation()
+    if (this.request.productionSources && overlay.activeReader?.routeEpoch === this.request.routeEpoch &&
+      overlay.activeReader?.galleryId === Number(this.request.work) && !overlay.closing) {
+      overlay.observedPage = pageIndex
     }
     this.progressWrites.save(this.progressEpoch, this.request.work, pageIndex)
     console.info(`[NextNReaderLab] observed_progress gallery=${this.request.work} page=${pageIndex}`)
@@ -998,17 +1332,17 @@ export struct NextNReaderLabPage {
   }
 
   @Monitor('routeActive', 'labVisibility.foreground', 'entryPhase', 'readerPresentation.volumeKeyTurn',
-    'presentationReady', 'closeRequested', 'hostClosing', 'readerSettingsSheetShown', 'session')
+    'presentationReady', 'closeRequested', 'hostClosing', 'readerSettingsSheetShown', 'bookmarkSheetShown', 'session')
   syncReaderActivity(): void {
     this.session?.setProcessingActive(this.request.readingChrome && !this.volumeDisposed &&
       !this.closeRequested && !this.hostClosing && this.hostRouteActive() &&
-      this.labVisibility.foreground && !this.readerSettingsSheetShown)
+      this.labVisibility.foreground && !this.readerSettingsSheetShown && !this.bookmarkSheetShown)
     this.syncKeepScreenOn()
     const enabled = this.labRequest?.volumeKeysOverride ??
       (this.presentationReady && this.readerPresentation.volumeKeyTurn)
     this.volumeKeys.setActive(!this.volumeDisposed && !this.closeRequested && !this.hostClosing &&
       this.session !== null && this.request.readingChrome && enabled &&
-      this.hostRouteActive() && this.labVisibility.foreground && !this.readerSettingsSheetShown &&
+      this.hostRouteActive() && this.labVisibility.foreground && !this.readerSettingsSheetShown && !this.bookmarkSheetShown &&
       this.entryPhase !== 'layout')
   }
 
@@ -1017,7 +1351,7 @@ export struct NextNReaderLabPage {
   }
 
   @Builder
-  private EmptySettingsSheetContent() {
+  private EmptySettingsSheetContent(scope: ReaderGallerySettings | null) {
     Column() {}
   }
 
@@ -1049,10 +1383,10 @@ export struct NextNReaderLabPage {
   private persistRuntimePolicy(policy: ReaderDisplayPolicy, intent: ReaderRuntimePolicyIntent): void {
     if (!this.request.productionSources) return
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    if (intent === 'layout') void NextNReaderRuntimePreferences.applyLayout(context, policy)
-    else if (intent === 'reading_mode') void NextNReaderRuntimePreferences.applyReadingMode(context, policy)
-    else if (intent === 'direction') void NextNReaderRuntimePreferences.applyDirection(context, policy)
-    else if (intent === 'spread_layout') void NextNReaderRuntimePreferences.applySpreadLayout(context, policy)
+    if (intent === 'layout') void NextNReaderRuntimePreferences.applyLayout(context, policy, this.gallerySettings)
+    else if (intent === 'reading_mode') void NextNReaderRuntimePreferences.applyReadingMode(context, policy, this.gallerySettings)
+    else if (intent === 'direction') void NextNReaderRuntimePreferences.applyDirection(context, policy, this.gallerySettings)
+    else if (intent === 'spread_layout') void NextNReaderRuntimePreferences.applySpreadLayout(context, policy, this.gallerySettings)
     else if (intent === 'first_page_alone') {
       const galleryId = Number(this.request.work)
       if (Number.isSafeInteger(galleryId) && galleryId > 0) {
@@ -1081,8 +1415,7 @@ export struct NextNReaderLabPage {
     void NextNReaderRuntimePreferences.applyCrop(
       this.getUIContext().getHostContext() as common.UIAbilityContext,
       policy,
-      enabled,
-    )
+      enabled, this.gallerySettings)
   }
 
   /** Production inherits the canonical mode-specific choice; debug trials keep their explicit request contract. */
@@ -1131,7 +1464,7 @@ export struct NextNReaderLabPage {
               pageTurnAnimation: this.labRequest?.pageTurnAnimationOverride ?? this.readerPresentation.pageTurnAnimation,
               preloadDepth: this.readerPresentation.preloadPages,
               variantPolicy: new ReaderVariantPolicy(new ReaderVariantPreference(
-                this.presentationReady && this.readerPresentation.superResolutionEnabled ? 'enhanced' : 'default',
+                this.enhancementEnabled() ? 'enhanced' : 'default',
                 this.superResolutionIdentity()), this.translationPreferenceRevision,
                 (sourceIndex: number): ReaderVariantPreference => this.variantPreference(sourceIndex),
                 (sourceIndex: number, preference: ReaderVariantPreference,
@@ -1140,11 +1473,22 @@ export struct NextNReaderLabPage {
                 }, (page: ReaderPage, automatic: boolean): ReaderVariantPreference =>
                   this.processingPreference(page, automatic), this.translationAutoEnabled),
               temporaryVariantControl: new ReaderTemporaryVariantControl(
-                this.presentationReady && this.readerPresentation.superResolutionEnabled,
+                this.enhancementEnabled(),
                 (enabled: boolean): void => {
                   this.showHostActionUnavailable(enabled ? 'reader_super_resolution_page_enabled' :
                     'reader_super_resolution_page_disabled')
-                }),
+                }, this.canToggleSession() ? this.enhancementEnabled() : null,
+                this.canToggleSession() ? (): void => { this.toggleSession() } : null),
+              pageGap: this.readerPresentation.mode === NhReaderMode.VERTICAL ?
+                continuousPageGapVp(this.readerPresentation.pageGapContinuous) :
+                isNhReaderHorizontalContinuousMode(this.readerPresentation.mode) ? 0 :
+                  pagedPageGapVp(this.readerPresentation.pageGapPaged),
+              webtoonTurnDistanceRatio: this.readerPresentation.webtoonTurnDistance / 100,
+              pageNumberFontSize: NextNReaderStatusFontSize,
+              pageStatusAlignmentHeight: NextNReaderStatusHeightVp,
+              webtoonWidthRatio: this.readerPresentation.webtoonWidth / 100,
+              chromeAppearance: this.bookmarkAppearance(),
+              showPersistentEnhancement: this.readerPresentation.showEnhancementIndicator,
               showPageNumber: this.readerPresentation.showPageNumber,
               // Entry animation is optional; an incompatible cropped target cancels the flight.
               // Never remove a production reading feature merely because the source was a thumbnail.
@@ -1157,10 +1501,11 @@ export struct NextNReaderLabPage {
                 ? new ReaderExternalOpen((source: ReaderUnitKey): void => {
                   void this.openCurrentGalleryExternally(source)
                 }) : null,
-              hostActions: new ReaderHostActions(this.translationActions(),
-                (id: string, source: ReaderUnitKey, navigation: number, sourceIndex: number): void => {
-                  this.handleTranslationAction(id, source, navigation, sourceIndex)
-                }),
+                hostActions: new NextNHostActions(this.session, this.hostActions(),
+                  (id: string, source: ReaderUnitKey, navigation: number, sourceIndex: number,
+                    target?: ReaderImageMenuTarget): void => {
+                    this.handleHostAction(id, source, navigation, sourceIndex, target)
+                  }),
               hostStatus: this.currentSourceIndex >= 0 &&
                 (this.translationBusyPage === this.currentSourceIndex || this.translationErrorPage === this.currentSourceIndex)
                 ? new ReaderHostStatus(this.translationBusyPage === this.currentSourceIndex
@@ -1183,7 +1528,7 @@ export struct NextNReaderLabPage {
               // live pager (or its decode feedback) merely because the root route mounted.
               contentOpacity: this.openingContentOpacity(),
               openingPreview: this.openingPreview(),
-              active: this.hostRouteActive() && this.labVisibility.foreground && !this.readerSettingsSheetShown,
+              active: this.hostRouteActive() && this.labVisibility.foreground && !this.readerSettingsSheetShown && !this.bookmarkSheetShown,
               temporaryVariantActive: this.hostRouteActive() && this.labVisibility.foreground &&
                 !this.closeRequested && !this.hostClosing,
               closing: this.closeRequested || this.hostClosing,
@@ -1197,6 +1542,10 @@ export struct NextNReaderLabPage {
               activitySink: new ReaderActivitySink(
                 (visible: boolean): void => this.syncChromeVisible(visible),
                 (busy: boolean): void => { this.setEnhancementInteractionBusy(busy) }) })
+                .bindSheet($$this.bookmarkSheetShown, this.BookmarkSheet(), appSheetOptions({
+                  detents: [SheetSize.LARGE], showClose: false,
+                  onDisappear: (): void => { this.bookmarkSheetShown = false },
+                }))
           } else {
           ReaderLabSurface({ session: this.session, initialUnit: this.unitKey, initialIndex: this.request.pageIndex,
             preloadDepth: this.readerPresentation.preloadPages,
@@ -1206,8 +1555,20 @@ export struct NextNReaderLabPage {
             active: this.hostRouteActive() && this.labVisibility.foreground })
           }
         }
+        if (this.request.productionSources && this.request.readingChrome && this.hostRouteActive() &&
+          this.labVisibility.foreground && this.session !== null && this.entryPhase === 'finished' &&
+          this.readerPresentation.fullscreen && this.safeArea.topAvoidHeight === 0 && !this.indicatorChromeVisible &&
+          !this.readerSettingsSheetShown && !this.bookmarkSheetShown && !this.closeRequested && !this.hostClosing &&
+          (this.readerPresentation.showReaderClock || this.readerPresentation.showReaderBattery)) {
+          ReaderCornerIndicators({ showClock: this.readerPresentation.showReaderClock,
+            showBattery: this.readerPresentation.showReaderBattery })
+        }
     }
     .width('100%').height('100%')
+    .onSizeChange((_, size): void => {
+      this.enhancementWidthPx = Math.round(this.getUIContext().vp2px(Number(size.width)))
+      this.enhancementHeightPx = Math.round(this.getUIContext().vp2px(Number(size.height)))
+    })
     // Ordinary system entry must already paint its canvas while policy/progress
     // initialize; the mounted surface and thumbnail flights retain their owners.
     .backgroundColor(this.request.readingChrome && this.entryTransition === null && this.session === null
@@ -1216,7 +1577,7 @@ export struct NextNReaderLabPage {
       bottom: this.request.readingChrome ? 0 : this.safeArea.bottomAvoidHeight })
     .bindSheet(
       $$this.readerSettingsSheetShown,
-      this.settingsSheetContent(),
+      this.settingsSheetContent(this.gallerySettings),
       appSheetOptions({
         detents: [this.filterSheetDetent(), SheetSize.LARGE],
         detentSelection: this.filterSheetDetent(),

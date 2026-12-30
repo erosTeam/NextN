@@ -1,3 +1,5 @@
+import { PageBookmarkRepository } from '../storage/PageBookmarkRepository'
+import { ReaderLayoutPresets } from '../settings/ReaderLayoutPresets'
 import { common } from '@kit.AbilityKit'
 import { util } from '@kit.ArkTS'
 import { BackupChecksum } from './BackupChecksum'
@@ -270,6 +272,11 @@ export class BackupService {
     }
     const fromEncrypted: boolean = envelope.sections.indexOf('secrets') >= 0
     let accountTransitionEpoch: number = -1
+    if (!await PageBookmarkRepository.beginRestore()) {
+      return { ok: false, restoredSections: [], failedSections: ['localData'], message: 'Restore in progress' }
+    }
+    let committed = false
+    await ReaderLayoutPresets.beginRestore()
     SyncScheduler.suspendAutomaticSync()
     try {
       const rollbackPreferences: SettingsMap = await BackupPreferencesAdapter.exportPreferences(context)
@@ -314,8 +321,9 @@ export class BackupService {
         await BackupPreferencesAdapter.reapply(context)
         await BackupSecretsAdapter.reapply(context)
         await NhLocalUserTagService.restore(context)
+        committed = true
       } catch (error) {
-        let message: string = (error as Error).message
+        let message: string = 'Restore failed'
         try {
           await BackupPreferencesAdapter.replace(context, rollbackPreferences, false)
           await BackupLocalDataAdapter.restoreSection(context, rollbackLocalData)
@@ -324,7 +332,7 @@ export class BackupService {
           await BackupSecretsAdapter.reapply(context)
           await NhLocalUserTagService.restore(context)
         } catch (rollbackError) {
-          message = `${message}; rollback failed: ${(rollbackError as Error).message}`
+          message = 'Restore and rollback failed'
         }
         return {
           ok: false,
@@ -350,6 +358,8 @@ export class BackupService {
       if (accountTransitionEpoch >= 0) {
         NhAccountSessionService.finishBackupRestoreTransition(accountTransitionEpoch)
       }
+      ReaderLayoutPresets.endRestore()
+      PageBookmarkRepository.endRestore(context, committed)
       SyncScheduler.resumeAutomaticSync()
     }
   }

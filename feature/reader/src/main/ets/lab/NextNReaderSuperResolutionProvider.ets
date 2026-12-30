@@ -35,15 +35,20 @@ export class NextNReaderSuperResolutionConfiguration {
   enabled: boolean
   model: NhReaderSuperResolutionModel
   maxSourceHeight: number
+  inputPercent: number
+  viewportKey: string
 
-  constructor(enabled: boolean, model: NhReaderSuperResolutionModel, maxSourceHeight: number) {
+  constructor(enabled: boolean, model: NhReaderSuperResolutionModel, maxSourceHeight: number,
+    inputPercent: number = 100, viewportKey: string = '') {
+    this.inputPercent = inputPercent
+    this.viewportKey = viewportKey
     this.enabled = enabled
     this.model = model
     this.maxSourceHeight = maxSourceHeight
   }
 
   identity(): string {
-    return `nextn-super-resolution:${this.model}:${this.maxSourceHeight}`
+    return `nextn-super-resolution:${this.model}:${this.maxSourceHeight}` + ':' + this.inputPercent + ':' + this.viewportKey
   }
 }
 
@@ -102,11 +107,14 @@ export class NextNReaderSuperResolutionProvider implements ReaderAssetProvider {
   private sourceSaveUris: Map<string, string> = new Map<string, string>()
   private ownerPrefix: string
   private cropStrength: () => string
+  private targetWidth: (page: ReaderPage) => number
 
   constructor(context: common.UIAbilityContext, provider: ReaderAssetProvider,
     configuration: () => NextNReaderSuperResolutionConfiguration,
     cropStrength: () => string = (): string => '',
-    preloadSource: ((page: ReaderPage, cancellation: ReaderCancellation) => Promise<ReaderAsset>) | null = null) {
+    preloadSource: ((page: ReaderPage, cancellation: ReaderCancellation) => Promise<ReaderAsset>) | null = null,
+    targetWidth: (page: ReaderPage) => number = () => 0) {
+    this.targetWidth = targetWidth
     this.preloadSource = preloadSource
     this.context = context
     this.provider = provider
@@ -187,6 +195,7 @@ export class NextNReaderSuperResolutionProvider implements ReaderAssetProvider {
         configuration.maxSourceHeight,
         cancellation instanceof ReaderProcessingCancellation && cancellation.priority === 'prefetch'
           ? ReaderSuperResolutionTaskPriority.PREFETCH : ReaderSuperResolutionTaskPriority.CURRENT,
+        configuration.inputPercent, this.targetWidth(page),
       )
       cancellation.check()
       if (this.configuration().identity() !== identity || !this.configuration().enabled || !result.applied) {

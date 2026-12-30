@@ -1,3 +1,7 @@
+import { ReaderContinuation, ReaderContinuationRuntime, connectReaderContinuationRuntime } from '../continuation/ReaderContinuation'
+import { ReaderContinuationSettingsState, AppPrompt, DownloadQueueService, connectReaderContinuationSettings } from 'shared'
+import { ReaderGallerySettings } from 'shared'
+import { ReaderPresetPanel } from 'settings'
 import { ReaderTrialLayoutCommit, ReaderRouteTransition } from '@reader-kit/ui'
 import { HomePage, HomeSubtabManagerPage, PopularPage } from 'home'
 import { NextNProductionReaderRequest, NextNReaderLabPage } from 'reader'
@@ -1057,6 +1061,66 @@ struct Index {
   @Local private immersiveMaterial: ImmersiveMaterialSettingsState = connectImmersiveMaterialSettings()
   @Local private galleryDetailTransition: GalleryDetailTransitionState = connectGalleryDetailTransition()
   @Local private readerThumbnailTransition: ReaderThumbnailTransitionState = connectReaderThumbnailTransition()
+  @Local private continuation: ReaderContinuationRuntime = connectReaderContinuationRuntime()
+  @Local private continuationSettings: ReaderContinuationSettingsState = connectReaderContinuationSettings()
+  private preparingContinuation: number = -1
+  private preparedRevision: number = -1
+  private preparedDetail: NhGalleryDetail | null = null
+
+  @Monitor('readerOverlay.visible', 'readerOverlay.closing', 'readerOverlay.activeReader', 'readerOverlay.observedPage',
+    'readerEntryVisibility.foreground', 'safeMode.unlocked', 'safeMode.buildEnabled',
+    'continuationSettings.enabled', 'continuation.revision', 'continuation.ready')
+  private updateContinuation(): void {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+    const ready = this.continuation.ready && this.readerEntryVisibility.foreground
+    ReaderContinuation.syncMission(context, ready)
+    const incoming = this.continuation.pending
+    if (!incoming || !ready || this.safeMode.restricted()) return
+    if (!this.continuationSettings.enabled) {
+      this.continuation.pending = null
+      this.preparedDetail = null
+      return
+    }
+    const revision = this.continuation.revision
+    const id = Number(incoming.gid)
+    if (this.preparedRevision === revision && this.preparedDetail !== null) {
+      if (this.readerOverlay.visible) {
+        if (!this.readerOverlay.closing && !this.readerDestinationClosing) this.closeReaderDestination(false)
+        return
+      }
+      this.continuation.pending = null
+      this.readerOverlay.stageDetailSeed(this.preparedDetail)
+      this.preparedDetail = null
+      this.openReaderOverlay(new ReaderRouteParams(id, incoming.index, 0, this.resolveProductionReaderBackend()), false)
+      return
+    }
+    if (this.preparingContinuation === revision) return
+    this.preparingContinuation = revision
+    void this.prepareContinuation(context, revision, id, incoming.index)
+  }
+
+  private async prepareContinuation(context: common.UIAbilityContext, revision: number, id: number,
+    page: number): Promise<void> {
+    try {
+      // Keep the current Reader until the requested page has a usable local or NH catalog.
+      const local = await DownloadQueueService.localReaderDetail(context, id)
+      if (!this.continuation.pending || revision !== this.continuation.revision || this.safeMode.restricted() ||
+        !this.continuationSettings.enabled || !this.continuation.ready) return
+      const detail = local ?? await NhApiClient.detail(id)
+      if (revision !== this.continuation.revision || !this.continuation.pending) return
+      if (detail.id !== id || page >= detail.pages.length) throw new Error('continuation_page_missing')
+      this.preparedRevision = revision
+      this.preparedDetail = detail
+      this.updateContinuation()
+    } catch (_) {
+      if (revision !== this.continuation.revision || !this.continuation.pending) return
+      this.continuation.pending = null
+      AppPrompt.showToast(this.getUIContext(), AppStrings.get('reader_continuation_unavailable'))
+    } finally {
+      if (this.preparingContinuation === revision) this.preparingContinuation = -1
+    }
+  }
+
   @Local private readerOverlay: ReaderOverlayNavigationState = connectReaderOverlayNavigation()
   @Local private readerOverlayMountEpoch: number = 0
   @Local private readerRouteTransition: ReaderRouteTransition = new ReaderRouteTransition()
@@ -1109,6 +1173,7 @@ struct Index {
   private readerDestinationCloseDispatched: boolean = false
 
   aboutToAppear(): void {
+    this.updateContinuation()
     this.readerTrialHostAlive = true
     this.handleReaderLabLaunch()
     this.installRootNavigationStateTracking()
@@ -2746,6 +2811,8 @@ struct Index {
         $r('sys.symbol.pause'), DownloadQueueAction.PAUSE_SELECTED, this.downloadQueueActions.selectedPausable > 0),
       this.downloadSelectionItem(AppStrings.get('download_resume_selected').replace('%s', `${this.downloadQueueActions.selectedResumable}`),
         $r('sys.symbol.play_fill'), DownloadQueueAction.RESUME_SELECTED, this.downloadQueueActions.selectedResumable > 0),
+      this.downloadSelectionItem(AppStrings.get('download_export_selected'), $r('sys.symbol.arrow_up_circle'),
+        DownloadQueueAction.EXPORT_SELECTED, this.downloadQueueActions.selectedCount > 0),
       this.downloadSelectionItem(AppStrings.get('download_delete_task'), $r('sys.symbol.trash'),
         DownloadQueueAction.DELETE_SELECTED, this.downloadQueueActions.selectedCount > 0),
     ]
@@ -3311,8 +3378,8 @@ struct Index {
         hostClosing: this.readerDestinationClosing,
         windowPresentation: this.readerSystemBars,
         hostSettingsAvailable: true,
-        settingsSheetContent: (): void => {
-          this.ReaderSettingsSheet(NextNReaderBackend.SHARED)
+        settingsSheetContent: (scope: ReaderGallerySettings | null): void => {
+          this.ReaderSettingsSheet(NextNReaderBackend.SHARED, scope)
         },
         onReaderPresentationChanged: (
           chromeVisible: boolean,
@@ -3444,11 +3511,12 @@ struct Index {
 
   /** The private Reader overlay injects the shared Settings semantic surface as a modal sheet. */
   @Builder
-  private ReaderSettingsSheet(backend: NextNReaderBackend) {
+  private ReaderSettingsSheet(backend: NextNReaderBackend, scope: ReaderGallerySettings | null = null) {
     SettingsPage({
       surface: SettingsSurface.READER,
       sheetPresentation: true,
       readerSettingsBackend: backend,
+      gallerySettings: scope,
     })
   }
 
@@ -3683,6 +3751,7 @@ struct Index {
       SettingsPage({
         surface: SettingsSurface.READER,
         scroller: this.readerSettingsScroller,
+        onOpenPresets: (): void => { this.openSettingsRootDestination('readerPresets') },
         onOpenReaderEnhancementModels: (): void => {
           this.pushReaderSuperResolutionModels()
         },
@@ -4028,6 +4097,8 @@ struct Index {
       this.contentFiltersDestination()
     } else if (name === ROUTE_LOCAL_USER_TAGS) {
       this.localUserTagsDestination()
+    } else if (name === 'readerPresets') {
+      ReaderPresetPanel()
     } else if (name === ROUTE_READER_SETTINGS) {
       this.readerSettingsDestination()
     } else if (name === ROUTE_READER_SUPER_RESOLUTION_MODELS) {

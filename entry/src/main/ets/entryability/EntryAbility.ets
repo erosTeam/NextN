@@ -1,3 +1,5 @@
+import { ReaderContinuation, connectReaderContinuationRuntime } from '../continuation/ReaderContinuation'
+import { ReaderContinuationSettings } from 'shared'
 import { AbilityConstant, Configuration, UIAbility, Want } from '@kit.AbilityKit'
 import { captureReaderLabWant, updateReaderLabForeground, bindReaderSourceWindow, unbindReaderSourceWindow,
   updateReaderSourceConfiguration } from '@reader-kit/ui'
@@ -105,7 +107,24 @@ export default class EntryAbility extends UIAbility {
       parameters['readerLabOriginalProbe'] === 'hold-unknown-metrics-once')
   }
 
+  onContinue(wantParam: Record<string, Object>): AbilityConstant.OnContinueResult {
+    if (!this.abilityForeground || !this.mainContentReady) return AbilityConstant.OnContinueResult.REJECT
+    return ReaderContinuation.onContinue(wantParam)
+  }
+
+  private receiveContinuation(want: Want, launch: AbilityConstant.LaunchParam): void {
+    if (launch.launchReason !== AbilityConstant.LaunchReason.CONTINUATION) return
+    ReaderContinuation.receive(want)
+    try {
+      this.context.restoreWindowStage(new LocalStorage())
+    } catch (_) {
+      DiagnosticLogger.warn('continuation', 'window_restore', 'unavailable')
+    }
+    connectReaderContinuationRuntime().ready = this.abilityForeground && this.mainContentReady
+  }
+
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    this.receiveContinuation(want, _launchParam)
     this.captureReaderOriginalProbe(want)
     captureNextNReaderBackendWant(want, this.context.applicationInfo.debug)
     captureReaderLabWant(want, this.context.applicationInfo.debug)
@@ -186,6 +205,7 @@ export default class EntryAbility extends UIAbility {
       ThemeSettings.restore(this.context, false),
       // Restore the build-only restricted shell before any retained Browse
       // source or external route can mount.
+      ReaderContinuationSettings.restore(this.context),
       SafeModeSettings.restore(this.context),
       // Accent selection changes only app tokens, so it is safe to publish
       // before the first component mounts.
@@ -283,6 +303,7 @@ export default class EntryAbility extends UIAbility {
         // exception before loadContent.
         ThemeSettings.restore(this.context).catch((): void => {})
         this.mainContentReady = true
+        connectReaderContinuationRuntime().ready = this.abilityForeground
         this.probeRestoredAccountSession()
         this.dispatchColdGalleryDirectLaunchIfPending()
         this.probeClipboardLinkIfReady()
@@ -338,6 +359,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    ReaderContinuation.dispose()
     unbindReaderSourceWindow()
     DiagnosticLogger.info('lifecycle', 'session_end', 'application destroyed')
     DiagnosticLogger.closePersistentSink()
@@ -371,6 +393,7 @@ export default class EntryAbility extends UIAbility {
   onForeground(): void {
     updateReaderLabForeground(true, this.context.applicationInfo.debug)
     this.abilityForeground = true
+    connectReaderContinuationRuntime().ready = this.mainContentReady
     ImagePipelineService.reloadOnForeground()
     SyncScheduler.rememberContext(this.context)
     SyncScheduler.requestAfterForeground(this.context, 'foreground')
@@ -382,6 +405,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    this.receiveContinuation(want, _launchParam)
     this.captureReaderOriginalProbe(want)
     captureNextNReaderBackendWant(want, this.context.applicationInfo.debug)
     captureReaderLabWant(want, this.context.applicationInfo.debug)
@@ -407,6 +431,8 @@ export default class EntryAbility extends UIAbility {
   }
 
   onBackground(): void {
+    connectReaderContinuationRuntime().ready = false
+    ReaderContinuation.syncMission(this.context, false)
     updateReaderLabForeground(false, this.context.applicationInfo.debug)
     this.abilityForeground = false
     ImagePipelineService.clearOnBackground()

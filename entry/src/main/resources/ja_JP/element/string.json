@@ -5148,25 +5148,461 @@
       "name": "fab_layout_style_centered",
       "value": "中央縦列"
     },
-    {"name": "reader_display_brightness_enabled", "value": "明るさを個別に調整"},
-    {"name": "reader_display_brightness", "value": "明るさ"},
-    {"name": "reader_display_filter_enabled", "value": "カラーフィルター"},
-    {"name": "reader_display_red", "value": "赤"},
-    {"name": "reader_display_green", "value": "緑"},
-    {"name": "reader_display_blue", "value": "青"},
-    {"name": "reader_display_alpha", "value": "不透明度"},
-    {"name": "reader_display_blend", "value": "合成モード"},
-    {"name": "reader_display_blend_default", "value": "標準"},
-    {"name": "reader_display_blend_multiply", "value": "乗算"},
-    {"name": "reader_display_blend_screen", "value": "スクリーン"},
-    {"name": "reader_display_blend_overlay", "value": "オーバーレイ"},
-    {"name": "reader_display_blend_lighten", "value": "比較（明）"},
-    {"name": "reader_display_blend_darken", "value": "比較（暗）"},
-    {"name": "reader_display_grayscale", "value": "グレースケール"},
-    {"name": "reader_display_inverted", "value": "色反転"},
-    {"name": "reader_display_hdr", "value": "自動HDR輝度"},
-    {"name": "reader_settings_tab_mode", "value": "閲覧モード"},
-    {"name": "reader_settings_tab_general", "value": "一般"},
-    {"name": "reader_settings_tab_filters", "value": "フィルター"}
+    {
+      "name": "reader_display_brightness_enabled",
+      "value": "明るさを個別に調整"
+    },
+    {
+      "name": "reader_display_brightness",
+      "value": "明るさ"
+    },
+    {
+      "name": "reader_display_filter_enabled",
+      "value": "カラーフィルター"
+    },
+    {
+      "name": "reader_display_red",
+      "value": "赤"
+    },
+    {
+      "name": "reader_display_green",
+      "value": "緑"
+    },
+    {
+      "name": "reader_display_blue",
+      "value": "青"
+    },
+    {
+      "name": "reader_display_alpha",
+      "value": "不透明度"
+    },
+    {
+      "name": "reader_display_blend",
+      "value": "合成モード"
+    },
+    {
+      "name": "reader_display_blend_default",
+      "value": "標準"
+    },
+    {
+      "name": "reader_display_blend_multiply",
+      "value": "乗算"
+    },
+    {
+      "name": "reader_display_blend_screen",
+      "value": "スクリーン"
+    },
+    {
+      "name": "reader_display_blend_overlay",
+      "value": "オーバーレイ"
+    },
+    {
+      "name": "reader_display_blend_lighten",
+      "value": "比較（明）"
+    },
+    {
+      "name": "reader_display_blend_darken",
+      "value": "比較（暗）"
+    },
+    {
+      "name": "reader_display_grayscale",
+      "value": "グレースケール"
+    },
+    {
+      "name": "reader_display_inverted",
+      "value": "色反転"
+    },
+    {
+      "name": "reader_display_hdr",
+      "value": "自動HDR輝度"
+    },
+    {
+      "name": "reader_settings_tab_mode",
+      "value": "レイアウト"
+    },
+    {
+      "name": "reader_settings_tab_general",
+      "value": "一般"
+    },
+    {
+      "name": "reader_settings_tab_filters",
+      "value": "フィルター"
+    },
+    {
+      "name": "download_batch_export_progress",
+      "value": "エクスポート中 {0} / {1} 件"
+    },
+    {
+      "name": "download_export_selected",
+      "value": "選択項目をエクスポート"
+    },
+    {
+      "name": "download_batch_export_result",
+      "value": "{0} 件をエクスポート、失敗 {1} 件、スキップ {2} 件"
+    },
+    {
+      "name": "download_batch_export_saved",
+      "value": "エクスポート済みのファイルはダウンロードのエクスポートフォルダーにあります"
+    },
+    {
+      "name": "page_bookmarks",
+      "value": "ページしおり"
+    },
+    {
+      "name": "page_bookmark_action",
+      "value": "ページのしおり"
+    },
+    {
+      "name": "page_bookmark_add",
+      "value": "このページにしおりを挟む"
+    },
+    {
+      "name": "page_bookmark_remove",
+      "value": "このページのしおりを外す"
+    },
+    {
+      "name": "page_bookmark_jump",
+      "value": "このページへ移動"
+    },
+    {
+      "name": "page_bookmark_empty",
+      "value": "ページしおりはありません"
+    },
+    {
+      "name": "page_bookmark_selected",
+      "value": "{0} 件選択中"
+    },
+    {
+      "name": "page_bookmark_done",
+      "value": "完了"
+    },
+    {
+      "name": "page_bookmark_failed",
+      "value": "ページしおりを更新できませんでした"
+    },
+    {
+      "name": "page_bookmark_left",
+      "value": "左ページ"
+    },
+    {
+      "name": "page_bookmark_right",
+      "value": "右ページ"
+    },
+    {
+      "name": "backup_failure_title",
+      "value": "復元に失敗しました"
+    },
+    {
+      "name": "backup_failure_plaintext",
+      "value": "暗号化されていないバックアップに認証情報が含まれています。データは変更されていません。"
+    },
+    {
+      "name": "backup_failure_sync",
+      "value": "同期を一時停止できませんでした。データは変更されていません。"
+    },
+    {
+      "name": "backup_failure_snapshot",
+      "value": "復元前のデータを保存できませんでした。"
+    },
+    {
+      "name": "backup_failure_webdav",
+      "value": "WebDAV の認証情報を保存できませんでした。"
+    },
+    {
+      "name": "backup_failure_reapply",
+      "value": "復元した設定を適用できませんでした。"
+    },
+    {
+      "name": "backup_failure_write",
+      "value": "バックアップのデータを書き込めませんでした。"
+    },
+    {
+      "name": "backup_failure_rollback",
+      "value": "一部のデータを元に戻せませんでした。同期する前に端末のデータを確認してください。"
+    },
+    {
+      "name": "backup_failure_reverted",
+      "value": "復元前のデータに戻しました。"
+    },
+    {
+      "name": "settings_reader_group_indicators",
+      "value": "閲覧インジケーター"
+    },
+    {
+      "name": "settings_reader_show_enhancement_indicator",
+      "value": "画像強調バッジを表示"
+    },
+    {
+      "name": "settings_reader_show_clock",
+      "value": "時刻を表示"
+    },
+    {
+      "name": "settings_reader_show_battery",
+      "value": "バッテリー残量を表示"
+    },
+    {
+      "name": "settings_reader_indicator_immersive_detail",
+      "value": "システムのステータスバーとリーダーのツールバーが非表示のときに表示します"
+    },
+    {
+      "name": "reader_display_paper_texture",
+      "value": "紙の質感"
+    },
+    {
+      "name": "reader_display_paper_fine",
+      "value": "細かな紙目"
+    },
+    {
+      "name": "reader_display_paper_fiber",
+      "value": "繊維紙"
+    },
+    {
+      "name": "reader_display_paper_newsprint",
+      "value": "新聞紙"
+    },
+    {
+      "name": "reader_display_paper_cotton",
+      "value": "白いコットン紙"
+    },
+    {
+      "name": "reader_display_paper_bamboo",
+      "value": "竹パルプ紙"
+    },
+    {
+      "name": "reader_display_paper_aged",
+      "value": "古書風の紙"
+    },
+    {
+      "name": "reader_display_paper_strength",
+      "value": "強さ"
+    },
+    {
+      "name": "reader_presets",
+      "value": "読書プリセット"
+    },
+    {
+      "name": "reader_preset_apply",
+      "value": "プリセットを適用"
+    },
+    {
+      "name": "reader_preset_save",
+      "value": "現在のレイアウトを新規保存…"
+    },
+    {
+      "name": "reader_preset_none",
+      "value": "未作成"
+    },
+    {
+      "name": "reader_preset_new",
+      "value": "読書プリセットを作成"
+    },
+    {
+      "name": "reader_preset_name",
+      "value": "プリセット名"
+    },
+    {
+      "name": "reader_preset_rename",
+      "value": "プリセット名を変更"
+    },
+    {
+      "name": "reader_preset_delete",
+      "value": "プリセットを削除しますか？"
+    },
+    {
+      "name": "reader_preset_delete_hint",
+      "value": "適用済みの作品のレイアウトは変わりません"
+    },
+    {
+      "name": "reader_preset_empty",
+      "value": "リーダーの「設定 › レイアウト」で現在のレイアウトを保存できます"
+    },
+    {
+      "name": "reader_preset_limit",
+      "value": "{0} 文字以内で入力してください"
+    },
+    {
+      "name": "reader_preset_saved",
+      "value": "プリセットを保存しました"
+    },
+    {
+      "name": "reader_preset_applied",
+      "value": "プリセットを適用しました"
+    },
+    {
+      "name": "reader_preset_failed",
+      "value": "プリセットを更新できませんでした"
+    },
+    {
+      "name": "reader_preset_width",
+      "value": "幅 {0}%"
+    },
+    {
+      "name": "reader_preset_gap",
+      "value": "間隔 {0}"
+    },
+    {
+      "name": "reader_preset_trim",
+      "value": "余白カット"
+    },
+    {
+      "name": "settings_reader_super_resolution_quicksrnet_speed",
+      "value": "高速 RGB 2 倍超解像"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_2x",
+      "value": "2倍拡大"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_fast",
+      "value": "特徴：低解像度のスキャン向けの中程度のノイズ除去。メリット：処理が速く、文字の縁が明瞭。デメリット：拡大後も網点が粗く見えることがあります。"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_cunet2",
+      "value": "特徴：セリフや線画向けの強めのノイズ除去。メリット：文字の縁や線がくっきりする。デメリット：密な網点がぼやけることがあります。"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_cugan_se",
+      "value": "特徴：スキャン線画向けのSEノイズ除去なし版。メリット：輪郭が見やすい。デメリット：細かい網点が薄くなることがあります。"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_cugan_pro",
+      "value": "特徴：ハッチングのある漫画向けのProノイズ除去なし版。メリット：比較したページではNoseより背景の斜線が残る。デメリット：細かい網点は消えることがあります。"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_cugan_nose",
+      "value": "特徴：平滑化が強めのNoseノイズ除去なし版。メリット：背景のざらつきを抑える。デメリット：細い背景線が消え、密な網点が均一な灰色になることがあります。"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_mangajanai8",
+      "value": "特徴：小画面での白黒漫画向け。自動モードとNPUが必要。メリット：12ブロック版より高速。デメリット：細かい網点がぼやけ、小さい文字が崩れたりカラーが失われたりすることがあります。 原作 the-database · CC BY-NC-SA 4.0"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_mangajanai12",
+      "value": "特徴：白黒漫画向け。自動モードとNPUが必要。メリット：印刷の網点を再現。デメリット：カラーが失われたり、筆跡や紙目が網点に変わったりすることがあります。 原作 the-database · CC BY-NC-SA 4.0"
+    },
+    {
+      "name": "settings_reader_super_resolution_quicksrnet_details",
+      "value": "特徴：セリフやイラストの線画向け。メリット：拡大が速く、文字の輪郭が明瞭。デメリット：文字の縁がざらつき、細かい網点が消えることがあります。"
+    },
+    {
+      "name": "settings_reader_super_resolution_input_percent",
+      "value": "モデル入力の縮小率"
+    },
+    {
+      "name": "settings_reader_super_resolution_input_percent_hint",
+      "value": "100% は原寸です。自動では、表示中の1ページの幅を超える画像だけを入力前に縮小します。縮小すると処理は速くなりますが、細線や網点がぼやける場合があります。"
+    },
+    {
+      "name": "settings_reader_super_resolution_input_auto",
+      "value": "自動（画面に合わせる）"
+    },
+    {
+      "name": "reader_series_override_reset",
+      "value": "全体設定に従う"
+    },
+    {
+      "name": "reader_settings_tab_favorites",
+      "value": "よく使う項目"
+    },
+    {
+      "name": "reader_settings_favorites_empty",
+      "value": "設定項目を長押しして追加できます"
+    },
+    {
+      "name": "reader_setting_favorite_added",
+      "value": "よく使う項目に追加しました"
+    },
+    {
+      "name": "reader_setting_favorite_removed",
+      "value": "よく使う項目から外しました"
+    },
+    {
+      "name": "reader_setting_favorite_save_failed",
+      "value": "よく使う項目を保存できませんでした"
+    },
+    {
+      "name": "reader_series_override_different",
+      "value": "この作品の個別設定を解除し、全体の既定値を使用します"
+    },
+    {
+      "name": "reader_series_override_inherited",
+      "value": "この作品は全体の既定値を使用しています"
+    },
+    {
+      "name": "settings_reader_tap_zone_menu_only",
+      "value": "メニューのみ"
+    },
+    {
+      "name": "settings_reader_page_gap",
+      "value": "ページめくりの間隔"
+    },
+    {
+      "name": "settings_reader_page_gap_hint",
+      "value": "ページめくり時と見開き分割表示時のページ間の余白"
+    },
+    {
+      "name": "settings_reader_continuous_page_gap",
+      "value": "縦スクロールの間隔"
+    },
+    {
+      "name": "settings_reader_continuous_page_gap_hint",
+      "value": "縦スクロール時の隣り合うページ間の余白"
+    },
+    {
+      "name": "settings_reader_page_gap_none",
+      "value": "なし"
+    },
+    {
+      "name": "settings_reader_page_gap_compact",
+      "value": "狭い"
+    },
+    {
+      "name": "settings_reader_page_gap_normal",
+      "value": "標準"
+    },
+    {
+      "name": "settings_reader_page_gap_wide",
+      "value": "広い"
+    },
+    {
+      "name": "settings_reader_webtoon_width",
+      "value": "縦スクロールの画像幅"
+    },
+    {
+      "name": "settings_reader_webtoon_turn_distance",
+      "value": "縦スクロールの送り幅"
+    },
+    {
+      "name": "reader_super_resolution_session_enabled",
+      "value": "今回の閲覧で超解像を有効にしました"
+    },
+    {
+      "name": "reader_super_resolution_session_disabled",
+      "value": "今回の閲覧で超解像を無効にしました"
+    },
+    {
+      "name": "download_group_expand",
+      "value": "グループを展開"
+    },
+    {
+      "name": "download_group_collapse",
+      "value": "グループを折りたたむ"
+    },
+    {
+      "name": "reader_continuation",
+      "value": "別のデバイスで続きを読む"
+    },
+    {
+      "name": "reader_continuation_hint",
+      "value": "HarmonyOSのアプリ継続で、近くのデバイスに現在のギャラリーとページを開きます。"
+    },
+    {
+      "name": "reader_continuation_unavailable",
+      "value": "このデバイスではギャラリーを開けませんでした。"
+    },
+    {
+      "name": "common_close",
+      "value": "閉じる"
+    }
   ]
 }

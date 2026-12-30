@@ -1,3 +1,5 @@
+import { ReaderIndicatorValues } from '../settings/ReaderIndicatorSettings'
+import { ReaderPageGap } from '../model/NhReaderSettings'
 import { AppStorageV2 } from '@kit.ArkUI'
 import {
   NhReaderBackgroundMode,
@@ -18,7 +20,15 @@ import { ReaderPageCropStrength } from '../model/ReaderPageCropBounds'
  * Reader and its settings sheet react to the same local choice immediately.
  */
 @ObservedV2
-export class ReaderPresentationState {
+export class ReaderPresentationState implements ReaderIndicatorValues {
+  @Trace pageGapPaged: ReaderPageGap = 'none'
+  @Trace pageGapContinuous: ReaderPageGap = 'none'
+  @Trace webtoonWidth: number = 100
+  @Trace webtoonTurnDistance: number = 75
+  @Trace superResolutionInputPercent: number = -1
+  @Trace showReaderClock: boolean = false
+  @Trace showReaderBattery: boolean = false
+  @Trace showEnhancementIndicator: boolean = true
   @Trace mode: NhReaderMode = NhReaderMode.PAGED
   @Trace keepScreenOn: boolean = true
   @Trace preloadPages: number = 2
@@ -53,6 +63,14 @@ export class ReaderPresentationState {
   }
 
   replace(presentation: NhReaderPresentation): void {
+    this.pageGapPaged = presentation.pageGapPaged
+    this.pageGapContinuous = presentation.pageGapContinuous
+    this.webtoonWidth = presentation.webtoonWidth
+    this.webtoonTurnDistance = presentation.webtoonTurnDistance
+    this.superResolutionInputPercent = presentation.superResolutionInputPercent
+    this.showReaderClock = presentation.showReaderClock
+    this.showReaderBattery = presentation.showReaderBattery
+    this.showEnhancementIndicator = presentation.showEnhancementIndicator
     this.mode = presentation.mode
     this.keepScreenOn = presentation.keepScreenOn
     this.preloadPages = presentation.preloadPages
@@ -81,6 +99,14 @@ export class ReaderPresentationState {
 
   snapshot(): NhReaderPresentation {
     const result: NhReaderPresentation = new NhReaderPresentation()
+    result.pageGapPaged = this.pageGapPaged
+    result.pageGapContinuous = this.pageGapContinuous
+    result.webtoonWidth = this.webtoonWidth
+    result.webtoonTurnDistance = this.webtoonTurnDistance
+    result.superResolutionInputPercent = this.superResolutionInputPercent
+    result.showReaderClock = this.showReaderClock
+    result.showReaderBattery = this.showReaderBattery
+    result.showEnhancementIndicator = this.showEnhancementIndicator
     result.mode = this.mode
     result.keepScreenOn = this.keepScreenOn
     result.preloadPages = this.preloadPages

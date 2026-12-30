@@ -5148,25 +5148,461 @@
       "name": "fab_layout_style_centered",
       "value": "居中纵向"
     },
-    {"name": "reader_display_brightness_enabled", "value": "独立亮度"},
-    {"name": "reader_display_brightness", "value": "亮度"},
-    {"name": "reader_display_filter_enabled", "value": "颜色滤镜"},
-    {"name": "reader_display_red", "value": "红色"},
-    {"name": "reader_display_green", "value": "绿色"},
-    {"name": "reader_display_blue", "value": "蓝色"},
-    {"name": "reader_display_alpha", "value": "不透明度"},
-    {"name": "reader_display_blend", "value": "混合模式"},
-    {"name": "reader_display_blend_default", "value": "默认"},
-    {"name": "reader_display_blend_multiply", "value": "正片叠底"},
-    {"name": "reader_display_blend_screen", "value": "滤色"},
-    {"name": "reader_display_blend_overlay", "value": "叠加"},
-    {"name": "reader_display_blend_lighten", "value": "变亮"},
-    {"name": "reader_display_blend_darken", "value": "变暗"},
-    {"name": "reader_display_grayscale", "value": "灰度"},
-    {"name": "reader_display_inverted", "value": "反色"},
-    {"name": "reader_display_hdr", "value": "自动HDR提亮"},
-    {"name": "reader_settings_tab_mode", "value": "阅读模式"},
-    {"name": "reader_settings_tab_general", "value": "常规"},
-    {"name": "reader_settings_tab_filters", "value": "滤镜"}
+    {
+      "name": "reader_display_brightness_enabled",
+      "value": "独立亮度"
+    },
+    {
+      "name": "reader_display_brightness",
+      "value": "亮度"
+    },
+    {
+      "name": "reader_display_filter_enabled",
+      "value": "颜色滤镜"
+    },
+    {
+      "name": "reader_display_red",
+      "value": "红色"
+    },
+    {
+      "name": "reader_display_green",
+      "value": "绿色"
+    },
+    {
+      "name": "reader_display_blue",
+      "value": "蓝色"
+    },
+    {
+      "name": "reader_display_alpha",
+      "value": "不透明度"
+    },
+    {
+      "name": "reader_display_blend",
+      "value": "混合模式"
+    },
+    {
+      "name": "reader_display_blend_default",
+      "value": "默认"
+    },
+    {
+      "name": "reader_display_blend_multiply",
+      "value": "正片叠底"
+    },
+    {
+      "name": "reader_display_blend_screen",
+      "value": "滤色"
+    },
+    {
+      "name": "reader_display_blend_overlay",
+      "value": "叠加"
+    },
+    {
+      "name": "reader_display_blend_lighten",
+      "value": "变亮"
+    },
+    {
+      "name": "reader_display_blend_darken",
+      "value": "变暗"
+    },
+    {
+      "name": "reader_display_grayscale",
+      "value": "灰度"
+    },
+    {
+      "name": "reader_display_inverted",
+      "value": "反色"
+    },
+    {
+      "name": "reader_display_hdr",
+      "value": "自动HDR提亮"
+    },
+    {
+      "name": "reader_settings_tab_mode",
+      "value": "布局"
+    },
+    {
+      "name": "reader_settings_tab_general",
+      "value": "常规"
+    },
+    {
+      "name": "reader_settings_tab_filters",
+      "value": "滤镜"
+    },
+    {
+      "name": "download_batch_export_progress",
+      "value": "正在导出第 {0} / {1} 项"
+    },
+    {
+      "name": "download_export_selected",
+      "value": "导出所选"
+    },
+    {
+      "name": "download_batch_export_result",
+      "value": "已导出 {0} 项，失败 {1} 项，跳过 {2} 项"
+    },
+    {
+      "name": "download_batch_export_saved",
+      "value": "已导出的文件保存在下载导出目录"
+    },
+    {
+      "name": "page_bookmarks",
+      "value": "页书签"
+    },
+    {
+      "name": "page_bookmark_action",
+      "value": "页书签"
+    },
+    {
+      "name": "page_bookmark_add",
+      "value": "收藏此页"
+    },
+    {
+      "name": "page_bookmark_remove",
+      "value": "取消收藏此页"
+    },
+    {
+      "name": "page_bookmark_jump",
+      "value": "跳转至该页"
+    },
+    {
+      "name": "page_bookmark_empty",
+      "value": "暂无页书签"
+    },
+    {
+      "name": "page_bookmark_selected",
+      "value": "已选 {0}"
+    },
+    {
+      "name": "page_bookmark_done",
+      "value": "完成"
+    },
+    {
+      "name": "page_bookmark_failed",
+      "value": "页书签操作失败"
+    },
+    {
+      "name": "page_bookmark_left",
+      "value": "左页"
+    },
+    {
+      "name": "page_bookmark_right",
+      "value": "右页"
+    },
+    {
+      "name": "backup_failure_title",
+      "value": "恢复失败"
+    },
+    {
+      "name": "backup_failure_plaintext",
+      "value": "明文备份包含凭据，已拒绝导入。未更改本机数据。"
+    },
+    {
+      "name": "backup_failure_sync",
+      "value": "无法暂停同步，未更改本机数据。"
+    },
+    {
+      "name": "backup_failure_snapshot",
+      "value": "无法在恢复前保存本机数据。"
+    },
+    {
+      "name": "backup_failure_webdav",
+      "value": "无法保存 WebDAV 凭据。"
+    },
+    {
+      "name": "backup_failure_reapply",
+      "value": "无法应用恢复后的设置。"
+    },
+    {
+      "name": "backup_failure_write",
+      "value": "无法写入备份数据。"
+    },
+    {
+      "name": "backup_failure_rollback",
+      "value": "未能完整回滚，请在同步前检查本机数据。"
+    },
+    {
+      "name": "backup_failure_reverted",
+      "value": "已还原恢复前的数据。"
+    },
+    {
+      "name": "settings_reader_group_indicators",
+      "value": "阅读标识"
+    },
+    {
+      "name": "settings_reader_show_enhancement_indicator",
+      "value": "显示图像增强标识"
+    },
+    {
+      "name": "settings_reader_show_clock",
+      "value": "显示时间"
+    },
+    {
+      "name": "settings_reader_show_battery",
+      "value": "显示电量"
+    },
+    {
+      "name": "settings_reader_indicator_immersive_detail",
+      "value": "系统状态栏和阅读工具栏都收起时显示"
+    },
+    {
+      "name": "reader_display_paper_texture",
+      "value": "纸纹"
+    },
+    {
+      "name": "reader_display_paper_fine",
+      "value": "细纸纹"
+    },
+    {
+      "name": "reader_display_paper_fiber",
+      "value": "纤维纸"
+    },
+    {
+      "name": "reader_display_paper_newsprint",
+      "value": "新闻纸"
+    },
+    {
+      "name": "reader_display_paper_cotton",
+      "value": "冷白棉纸"
+    },
+    {
+      "name": "reader_display_paper_bamboo",
+      "value": "竹浆纸"
+    },
+    {
+      "name": "reader_display_paper_aged",
+      "value": "旧书纸"
+    },
+    {
+      "name": "reader_display_paper_strength",
+      "value": "强度"
+    },
+    {
+      "name": "reader_presets",
+      "value": "阅读预设"
+    },
+    {
+      "name": "reader_preset_apply",
+      "value": "套用预设"
+    },
+    {
+      "name": "reader_preset_save",
+      "value": "将当前布局存为新预设…"
+    },
+    {
+      "name": "reader_preset_none",
+      "value": "未创建"
+    },
+    {
+      "name": "reader_preset_new",
+      "value": "新建阅读预设"
+    },
+    {
+      "name": "reader_preset_name",
+      "value": "预设名称"
+    },
+    {
+      "name": "reader_preset_rename",
+      "value": "重命名预设"
+    },
+    {
+      "name": "reader_preset_delete",
+      "value": "删除预设？"
+    },
+    {
+      "name": "reader_preset_delete_hint",
+      "value": "已套用此预设的作品会保留原布局"
+    },
+    {
+      "name": "reader_preset_empty",
+      "value": "在阅读器中打开「设置 › 布局」，将当前布局存为新预设"
+    },
+    {
+      "name": "reader_preset_limit",
+      "value": "名称最多 {0} 个字符"
+    },
+    {
+      "name": "reader_preset_saved",
+      "value": "预设已保存"
+    },
+    {
+      "name": "reader_preset_applied",
+      "value": "已套用预设"
+    },
+    {
+      "name": "reader_preset_failed",
+      "value": "预设读写失败"
+    },
+    {
+      "name": "reader_preset_width",
+      "value": "宽度 {0}%"
+    },
+    {
+      "name": "reader_preset_gap",
+      "value": "页缝{0}"
+    },
+    {
+      "name": "reader_preset_trim",
+      "value": "裁边"
+    },
+    {
+      "name": "settings_reader_super_resolution_quicksrnet_speed",
+      "value": "快速 RGB 2× 超分"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_2x",
+      "value": "2× 放大"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_fast",
+      "value": "特点：中度降噪，适合低清扫描；优点：字边更清楚，处理快；缺点：细网点放大后仍可能偏粗"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_cunet2",
+      "value": "特点：较强降噪，适合对白和线稿；优点：字边干净、线条清楚；缺点：密集网点可能变软"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_cugan_se",
+      "value": "特点：SE 无降噪版，适合扫描线稿；优点：能理清线条轮廓；缺点：细密网点可能变淡"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_cugan_pro",
+      "value": "特点：Pro 无降噪版，适合带排线的漫画；优点：实测比 Nose 多保留了背景斜线；缺点：细网点仍可能丢失"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_cugan_nose",
+      "value": "特点：Nose 无降噪版，清理力度较强；优点：能抚平杂乱底纹；缺点：背景细线可能消失，密集网点容易变成平灰"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_mangajanai8",
+      "value": "特点：小屏黑白日漫，需自动模式和 NPU；优点：比 12 块版快；缺点：细网点偏软，小字可能变形，彩页可能失色。 原作 the-database · CC BY-NC-SA 4.0"
+    },
+    {
+      "name": "settings_reader_super_resolution_comparison_mangajanai12",
+      "value": "特点：黑白日漫，需自动模式和 NPU；优点：能重建印刷网点；缺点：彩页可能失色，笔刷和纸纹可能变成网点。 原作 the-database · CC BY-NC-SA 4.0"
+    },
+    {
+      "name": "settings_reader_super_resolution_quicksrnet_details",
+      "value": "特点：适合对白和插画线稿；优点：放大快，笔画轮廓清楚；缺点：字边可能有颗粒，细网点容易丢失"
+    },
+    {
+      "name": "settings_reader_super_resolution_input_percent",
+      "value": "模型输入预缩放"
+    },
+    {
+      "name": "settings_reader_super_resolution_input_percent_hint",
+      "value": "100% 使用原图。自动按当前单页的显示宽度限制输入，较小的原图保留原尺寸。缩小输入更快，细线和网点可能变模糊。"
+    },
+    {
+      "name": "settings_reader_super_resolution_input_auto",
+      "value": "自动（按屏幕）"
+    },
+    {
+      "name": "reader_series_override_reset",
+      "value": "跟随全局设置"
+    },
+    {
+      "name": "reader_settings_tab_favorites",
+      "value": "快捷"
+    },
+    {
+      "name": "reader_settings_favorites_empty",
+      "value": "长按设置项即可加入「快捷」"
+    },
+    {
+      "name": "reader_setting_favorite_added",
+      "value": "已加入「快捷」"
+    },
+    {
+      "name": "reader_setting_favorite_removed",
+      "value": "已从「快捷」移除"
+    },
+    {
+      "name": "reader_setting_favorite_save_failed",
+      "value": "无法保存快捷设置"
+    },
+    {
+      "name": "reader_series_override_different",
+      "value": "清除这部作品的单独设置，改用全局默认值"
+    },
+    {
+      "name": "reader_series_override_inherited",
+      "value": "这部作品正在使用全局默认设置"
+    },
+    {
+      "name": "settings_reader_tap_zone_menu_only",
+      "value": "仅菜单"
+    },
+    {
+      "name": "settings_reader_page_gap",
+      "value": "翻页页间距"
+    },
+    {
+      "name": "settings_reader_page_gap_hint",
+      "value": "翻页切换及双页分栏时的页面间距"
+    },
+    {
+      "name": "settings_reader_continuous_page_gap",
+      "value": "条漫页间距"
+    },
+    {
+      "name": "settings_reader_continuous_page_gap_hint",
+      "value": "纵向连续阅读时相邻页面之间的间距"
+    },
+    {
+      "name": "settings_reader_page_gap_none",
+      "value": "无缝"
+    },
+    {
+      "name": "settings_reader_page_gap_compact",
+      "value": "紧凑"
+    },
+    {
+      "name": "settings_reader_page_gap_normal",
+      "value": "标准"
+    },
+    {
+      "name": "settings_reader_page_gap_wide",
+      "value": "宽间距"
+    },
+    {
+      "name": "settings_reader_webtoon_width",
+      "value": "条漫宽度"
+    },
+    {
+      "name": "settings_reader_webtoon_turn_distance",
+      "value": "条漫翻页距离"
+    },
+    {
+      "name": "reader_super_resolution_session_enabled",
+      "value": "本次阅读已开启超分"
+    },
+    {
+      "name": "reader_super_resolution_session_disabled",
+      "value": "本次阅读已关闭超分"
+    },
+    {
+      "name": "download_group_expand",
+      "value": "展开分组"
+    },
+    {
+      "name": "download_group_collapse",
+      "value": "收起分组"
+    },
+    {
+      "name": "reader_continuation",
+      "value": "跨设备接续阅读"
+    },
+    {
+      "name": "reader_continuation_hint",
+      "value": "通过鸿蒙应用接续，在附近设备打开当前画廊和页码。"
+    },
+    {
+      "name": "reader_continuation_unavailable",
+      "value": "这台设备暂时无法打开该画廊。"
+    },
+    {
+      "name": "common_close",
+      "value": "关闭"
+    }
   ]
 }

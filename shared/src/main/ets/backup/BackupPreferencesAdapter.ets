@@ -1,3 +1,4 @@
+import { ReaderLayoutPresets, READER_PRESETS_KEY, commitReaderValues } from '../settings/ReaderLayoutPresets'
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
 import { BackupSecretDenylist } from './BackupSecretDenylist'
@@ -123,6 +124,9 @@ export class BackupPreferencesAdapter {
       const storeName: string = stores[i]
       const store: preferences.Preferences = await preferences.getPreferences(context, storeName)
       const all = store.getAllSync() as Record<string, preferences.ValueType>
+      if (!secret && storeName === 'nextn_settings' && all[READER_PRESETS_KEY] === undefined) {
+        all[READER_PRESETS_KEY] = 0
+      }
       const keys: string[] = Object.keys(all)
       for (let j: number = 0; j < keys.length; j++) {
         const rawKey: string = keys[j]
@@ -227,6 +231,18 @@ export class BackupPreferencesAdapter {
       const storeName: string = storeNames[i]
       const store: preferences.Preferences = await preferences.getPreferences(context, storeName)
       const values: SettingsMap = grouped[storeName]
+      if (!allowSecret && storeName === 'nextn_settings') {
+        const presetValues: Record<string, preferences.ValueType> = {}
+        for (const key of Object.keys(values)) {
+          if (ReaderLayoutPresets.isPresetKey(key)) presetValues[key] = values[key]
+        }
+        if (Object.keys(presetValues).length > 0) {
+          ReaderLayoutPresets.decode(presetValues)
+          const remove = Object.keys(store.getAllSync()).filter((key: string): boolean =>
+            ReaderLayoutPresets.isPresetKey(key) && presetValues[key] === undefined)
+          commitReaderValues(store, presetValues, remove)
+        }
+      }
       const valueKeys: string[] = Object.keys(values)
       let retainedPrimaryOwnerId: string = BackupPreferencesAdapter.normalizedAccountId(
         preservedPrimaryOwnerId,

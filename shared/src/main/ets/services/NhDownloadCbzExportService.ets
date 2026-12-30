@@ -254,6 +254,11 @@ export class NhDownloadCbzExportService {
     }
   }
 
+  static verifiedPaths(context: common.UIAbilityContext, task: NhDownloadTask): string[] {
+    return NhDownloadCbzExportService.verifiedEntries(context, task)
+      .map((entry: CbzSourceEntry): string => entry.sourcePath)
+  }
+
   private static verifiedEntries(context: common.UIAbilityContext, task: NhDownloadTask): CbzSourceEntry[] {
     if (task.pageCount <= 0 || task.pageCount > MAX_ZIP_ENTRY_COUNT ||
       task.pageExtensions.length !== task.pageCount) {

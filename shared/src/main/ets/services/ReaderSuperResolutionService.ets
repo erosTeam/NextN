@@ -103,6 +103,7 @@ export class ReaderSuperResolutionService {
     model: NhReaderSuperResolutionModel,
     maxSourceHeight: number,
     priority: number = ReaderSuperResolutionTaskPriority.CURRENT,
+    inputPercent: number = 100, targetWidth: number = 0,
   ): Promise<ReaderSuperResolutionResult> {
     ReaderSuperResolutionService.clearOwnerOutcome(ownerKey)
     if (!enabled) {
@@ -153,7 +154,7 @@ export class ReaderSuperResolutionService {
       ReaderSuperResolutionService.derivativeCacheIdentity(
         model,
         normalizedMaxSourceHeight,
-        sourceKey,
+        sourceKey + (inputPercent === 100 ? '' : ':input:' + inputPercent + ':' + (inputPercent < 0 ? targetWidth : 0)),
       ),
     )
     if (ReaderSuperResolutionService.fileSize(outputPath) > 0) {
@@ -168,7 +169,7 @@ export class ReaderSuperResolutionService {
       if (existing.owners.size === 0) {
         try { await existing.promise } catch (_error) {}
         return ReaderSuperResolutionService.process(context, sourcePath, ownerKey, enabled,
-          model, maxSourceHeight, priority)
+          model, maxSourceHeight, priority, inputPercent, targetWidth)
       }
       existing.owners.add(ownerKey)
       if (priority < existing.priority) existing.priority = priority
@@ -182,10 +183,10 @@ export class ReaderSuperResolutionService {
     const operation = (): Promise<ReaderSuperResolutionResult> =>
       model === NhReaderSuperResolutionModel.SYSTEM_CORE_VISION
       ? ReaderSuperResolutionService.processNowSystem(
-        context, sourcePath, sourceKey, outputPath, normalizedMaxSourceHeight, inFlight)
+        context, sourcePath, sourceKey, outputPath, normalizedMaxSourceHeight, inFlight, inputPercent, targetWidth)
       : ReaderSuperResolutionService.processNow(
         context, sourcePath, sourceKey, outputPath, modelPaths as ReaderSuperResolutionModelPaths,
-        nativeConfig as ReaderNativeSuperResolutionConfig, normalizedMaxSourceHeight, inFlight)
+        nativeConfig as ReaderNativeSuperResolutionConfig, normalizedMaxSourceHeight, inFlight, inputPercent, targetWidth)
     const task = new Promise<ReaderSuperResolutionResult>((resolve, reject): void => {
       inFlight.resolve = resolve; inFlight.reject = reject
     })
@@ -324,6 +325,7 @@ export class ReaderSuperResolutionService {
     outputPath: string,
     maxSourceHeight: number,
     inFlight: InFlightEnhancement,
+    inputPercent: number, targetWidth: number,
   ): Promise<ReaderSuperResolutionResult> {
     const temporaryPath: string = `${outputPath}.part`
     let outputPixelMap: image.PixelMap | undefined = undefined
@@ -340,7 +342,7 @@ export class ReaderSuperResolutionService {
         return ReaderSuperResolutionService.original(sourcePath, 'source_changed')
       }
       processingStage = 'system_process'
-      outputPixelMap = await ReaderSystemSuperResolutionService.process(sourcePath, maxSourceHeight)
+      outputPixelMap = await ReaderSystemSuperResolutionService.process(sourcePath, maxSourceHeight, inputPercent, targetWidth)
       if (outputPixelMap === undefined) {
         return ReaderSuperResolutionService.original(sourcePath, 'processing_failed')
       }
@@ -450,6 +452,7 @@ export class ReaderSuperResolutionService {
     nativeConfig: ReaderNativeSuperResolutionConfig,
     maxSourceHeight: number,
     inFlight: InFlightEnhancement,
+    inputPercent: number, targetWidth: number,
   ): Promise<ReaderSuperResolutionResult> {
     const temporaryPath: string = `${outputPath}.part`
     let outputPixelMap: image.PixelMap | undefined = undefined
@@ -458,7 +461,19 @@ export class ReaderSuperResolutionService {
     let promoted: boolean = false
     let processingStage: string = 'native_decode'
     try {
-      const decoded = await ReaderNativeSuperResolution.decodeImageRgba(sourcePath, maxSourceHeight)
+      let edge = maxSourceHeight
+      // Scale against the original dimensions, never against an already downsampled bitmap.
+      if (inputPercent !== 100 && (inputPercent > 0 || targetWidth > 0)) {
+        const source = image.createImageSource(sourcePath)
+        try {
+          const size = (await source.getImageInfo(0)).size
+          const ratio = inputPercent < 0 ? Math.min(1, targetWidth / size.width) : inputPercent / 100
+          edge = Math.max(1, Math.min(edge, Math.round(Math.max(size.width, size.height) * ratio)))
+        } finally {
+          await source.release()
+        }
+      }
+      const decoded = await ReaderNativeSuperResolution.decodeImageRgba(sourcePath, edge)
       // A forced Reader retry can atomically replace this path while native
       // decode is pending; never promote decoded bytes under the earlier key.
       const decodedSourceKey: string = ReaderSuperResolutionService.sha256(sourcePath)
@@ -483,7 +498,10 @@ export class ReaderSuperResolutionService {
         return ReaderSuperResolutionService.original(sourcePath, 'output_too_large')
       }
       processingStage = 'native_upscale'
-      const native: ReaderNativeSuperResolutionResult = await ReaderNativeSuperResolution.upscaleRgba(
+      const native: ReaderNativeSuperResolutionResult = modelPaths.paramPath.length === 0 ?
+        await ReaderNativeSuperResolution.upscaleMindSporeRgba(decoded.pixels, width, height, decoded.stride,
+          modelPaths.modelPath, nativeConfig.modelKind, inFlight.requestId, nativeConfig.effectStrengthPercent) :
+        await ReaderNativeSuperResolution.upscaleRgba(
         decoded.pixels,
         width,
         height,

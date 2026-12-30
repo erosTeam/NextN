@@ -7,6 +7,7 @@ export class DownloadQueueAction {
   static readonly SELECT_ALL: string = 'select_all'
   static readonly PAUSE_SELECTED: string = 'pause_selected'
   static readonly RESUME_SELECTED: string = 'resume_selected'
+  static readonly EXPORT_SELECTED: string = 'export_selected'
   static readonly DELETE_SELECTED: string = 'delete_selected'
   static readonly TOGGLE_SEARCH: string = 'toggle_search'
   static readonly OPEN_SORT_MENU: string = 'open_sort_menu'

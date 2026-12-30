@@ -1,3 +1,4 @@
+import { ReaderGallerySettings } from 'shared'
 import { common } from '@kit.AbilityKit'
 import { ReaderDisplayPolicy } from '@reader-kit/core'
 import {
@@ -16,38 +17,38 @@ import { NextNReaderInitialPolicy } from './NextNReaderInitialPolicy'
  * continuous mode does not erase the saved horizontal double-page choice.
  */
 export class NextNReaderRuntimePreferences {
-  static async applyLayout(context: common.UIAbilityContext, policy: ReaderDisplayPolicy): Promise<void> {
+  static async applyLayout(context: common.UIAbilityContext, policy: ReaderDisplayPolicy, scope: ReaderGallerySettings | null = null): Promise<void> {
     await ReaderPresentationService.restore(context)
-    const current = ReaderPresentationService.snapshot()
+    const current = (scope?.mode.snapshot() ?? ReaderPresentationService.snapshot())
     const mode = NextNReaderInitialPolicy.modeForPolicy(policy)
-    if (current.mode !== mode) await ReaderPresentationService.setMode(context, mode)
+    if (current.mode !== mode) await ReaderPresentationService.setMode(context, mode, scope)
     if (policy.layout === 'single' && policy.pagingAxis === 'horizontal' && current.doublePageEnabled) {
-      await ReaderPresentationService.setDoublePageEnabled(context, false)
+      await ReaderPresentationService.setDoublePageEnabled(context, false, scope)
     } else if (policy.layout === 'spread' && !current.doublePageEnabled) {
-      await ReaderPresentationService.setDoublePageEnabled(context, true)
+      await ReaderPresentationService.setDoublePageEnabled(context, true, scope)
     }
   }
 
-  static async applyDirection(context: common.UIAbilityContext, policy: ReaderDisplayPolicy): Promise<void> {
+  static async applyDirection(context: common.UIAbilityContext, policy: ReaderDisplayPolicy, scope: ReaderGallerySettings | null = null): Promise<void> {
     // Direction is dormant in the two vertical renderers.
     if (policy.layout === 'continuous' ? policy.continuousAxis === 'vertical' : policy.pagingAxis === 'vertical') return
-    await NextNReaderRuntimePreferences.applyReadingMode(context, policy)
+    await NextNReaderRuntimePreferences.applyReadingMode(context, policy, scope)
   }
 
   /** The bottom mode menu changes mode without discarding the independent double-page choice. */
-  static async applyReadingMode(context: common.UIAbilityContext, policy: ReaderDisplayPolicy): Promise<void> {
+  static async applyReadingMode(context: common.UIAbilityContext, policy: ReaderDisplayPolicy, scope: ReaderGallerySettings | null = null): Promise<void> {
     await ReaderPresentationService.restore(context)
     const mode = NextNReaderInitialPolicy.modeForPolicy(policy)
-    if (ReaderPresentationService.snapshot().mode !== mode) {
-      await ReaderPresentationService.setMode(context, mode)
+    if ((scope?.mode.snapshot() ?? ReaderPresentationService.snapshot()).mode !== mode) {
+      await ReaderPresentationService.setMode(context, mode, scope)
     }
   }
 
-  static async applySpreadLayout(context: common.UIAbilityContext, policy: ReaderDisplayPolicy): Promise<void> {
+  static async applySpreadLayout(context: common.UIAbilityContext, policy: ReaderDisplayPolicy, scope: ReaderGallerySettings | null = null): Promise<void> {
     const layout = policy.spreadLayout === 'split' ? NhReaderSpreadLayout.SPLIT : NhReaderSpreadLayout.JOINED
     await ReaderPresentationService.restore(context)
-    if (ReaderPresentationService.snapshot().spreadLayoutMode !== layout) {
-      await ReaderPresentationService.setSpreadLayout(context, layout)
+    if ((scope?.mode.snapshot() ?? ReaderPresentationService.snapshot()).spreadLayoutMode !== layout) {
+      await ReaderPresentationService.setSpreadLayout(context, layout, scope)
     }
   }
 
@@ -65,16 +66,15 @@ export class NextNReaderRuntimePreferences {
   static async applyCrop(
     context: common.UIAbilityContext,
     policy: ReaderDisplayPolicy,
-    enabled: boolean,
-  ): Promise<void> {
+    enabled: boolean, scope: ReaderGallerySettings | null = null): Promise<void> {
     await ReaderPresentationService.restore(context)
-    const current = ReaderPresentationService.snapshot()
+    const current = (scope?.mode.snapshot() ?? ReaderPresentationService.snapshot())
     if (policy.layout === 'continuous') {
       if (current.cropBordersContinuous !== enabled) {
-        await ReaderPresentationService.setCropBordersContinuous(context, enabled)
+        await ReaderPresentationService.setCropBordersContinuous(context, enabled, scope)
       }
     } else if (current.cropBordersPaged !== enabled) {
-      await ReaderPresentationService.setCropBordersPaged(context, enabled)
+      await ReaderPresentationService.setCropBordersPaged(context, enabled, scope)
     }
   }
 }

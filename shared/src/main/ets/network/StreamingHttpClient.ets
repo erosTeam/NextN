@@ -29,6 +29,7 @@ export class StreamingHttpClient {
     sink: (data: ArrayBuffer) => boolean,
     shouldContinue: () => boolean = (): boolean => true,
     stallTimeoutMs: number = readTimeoutMs,
+    cancellations?: Set<() => void>,
   ): Promise<StreamingHttpResponse> {
     if (!url.startsWith('https://') || connectTimeoutMs <= 0 || readTimeoutMs <= 0 ||
       maxBytes <= 0 || maxBytes > MAX_STREAM_BYTES || stallTimeoutMs <= 0) {
@@ -40,6 +41,12 @@ export class StreamingHttpClient {
       let deadline: number = Date.now() + connectTimeoutMs + stallTimeoutMs
       let settled: boolean = false
       let watchdog: number = -1
+      const cancel = (): void => {
+        if (!settled) {
+          result.cancelled = true
+          finish()
+        }
+      }
       // Native destruction is cleanup, not our completion signal. A silent
       // native promise must not pin the cache's in-flight entry or a queue slot.
       const finish = (error?: Error): void => {
@@ -47,6 +54,7 @@ export class StreamingHttpClient {
           return
         }
         settled = true
+        cancellations?.delete(cancel)
         clearInterval(watchdog)
         try {
           request.destroy()
@@ -75,6 +83,7 @@ export class StreamingHttpClient {
         }
         return active
       }
+      cancellations?.add(cancel)
       watchdog = setInterval((): void => {
         if (canContinue() && Date.now() >= deadline) {
           finish(new Error('Streaming request timed out'))

@@ -10,6 +10,10 @@ import { ThemeColorSettings } from '../settings/ThemeColorSettings'
  * platform light/dark text and surface behaviour.
  */
 export class ThemeTokens {
+  static readonly SEGMENT_CONTROL_HEIGHT: number = 40
+  static readonly RADIUS_COVER: number = 12
+  static readonly BOOKMARK_PAGE_BADGE_BG: ResourceColor = '#80000000'
+  static readonly BG_PRIMARY: ResourceColor = $r('sys.color.background_primary')
   // Semantic colours
   // ThemeColorSettings owns this global brand token through explicit presets
   // or a user-selected Custom value.
