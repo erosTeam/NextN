@@ -1,3 +1,5 @@
+import { ColorMetrics } from '@kit.ArkUI'
+import { GalleryCoverBackdropImage } from '../components/GalleryCoverBackdropImage'
 import { GalleryDetailActionRail } from '../components/GalleryCenteredActionRail'
 import { common, Want } from '@kit.AbilityKit'
 import { pasteboard } from '@kit.BasicServicesKit'
@@ -5,12 +7,15 @@ import { hilog } from '@kit.PerformanceAnalysisKit'
 import { vibrator } from '@kit.SensorServiceKit'
 import { HdsTabsController } from '@kit.UIDesignKit'
 import {
+  ThemeDisplayState,
+  connectThemeDisplay,
   ContentFilterService,
   ContentFilterState,
   DiagnosticLogger,
   BrowsePresentationState,
   GalleryTitleState,
   GalleryDetailTransitionState,
+  GalleryHeadingFlight,
   ReaderThumbnailTransitionCoordinator,
   ReaderThumbnailTransitionState,
   GalleryTitleTranslationService,
@@ -101,6 +106,9 @@ import {
   GalleryRelatedCarousel,
 } from '../components/GalleryDetailContentSections'
 
+const DETAIL_BACKDROP_HEIGHT: string = '60%'
+const DETAIL_BACKDROP_OPACITY: number = 0.5
+const DETAIL_DARK_BACKDROP_OPACITY: number = 0.55
 const DETAIL_TITLE_REVEAL_OFFSET: number = 160
 // The cached destination width is an ArkUI layout measurement in vp.  A
 // detail pane only becomes a workspace after HDS has actually resolved the
@@ -329,6 +337,10 @@ export struct GalleryDetailPage {
   @Local galleryDetailTransition: GalleryDetailTransitionState = connectGalleryDetailTransition()
   @Local commentTranslationSettings: CommentTranslationSettingsState = connectCommentTranslationSettings()
   @Local llmSources: LlmSourceProfilesState = connectLlmSourceProfiles()
+  @Local private themeDisplay: ThemeDisplayState = connectThemeDisplay()
+  @Local private detailBackdropHeight: number = 0
+  @Local private detailBackdropScroll: number = 0
+  @Local private detailBackdropPull: number = 0
   @Local readButtonStyle: ReadButtonStyleState = connectReadButtonStyle()
   @Local detailWorkspaceWidth: number = 0
   @Local detailWorkspaceGlobalX: number = 0
@@ -382,6 +394,9 @@ export struct GalleryDetailPage {
   private detailRefreshController: NextNPullRefreshController = new NextNPullRefreshController()
   // This owner intentionally never aliases the metadata List scroller: the
   // reference wide workspace keeps full-thumbnail browsing independent.
+  // The compact rail has variable-width pages. Transfer a real page index,
+  // never a pixel offset from one scroll owner into the other.
+  private previewAnchorIndex: number = 0
   private widePreviewScroller: Scroller = new Scroller()
   private widePreviewChrome: GalleryThumbnailsChromeState = new GalleryThumbnailsChromeState()
   private compactPreviewDataSource: GalleryVirtualPageThumbnailDataSource =
@@ -836,6 +851,31 @@ export struct GalleryDetailPage {
     if (initialPageIndex >= this.detail.pages.length) {
       return
     }
+    if (initialPageIndex < 0) {
+      // The image describes only the animation. Reader still resolves its marker with -1.
+      const index = this.liveResumePageIndex()
+      ReaderThumbnailTransitionCoordinator.openDirect(
+        this.getUIContext(), this.readSourceSnapshotId(), this.readSourceLabelId(),
+        ReaderThumbnailTransitionCoordinator.DIRECT_KIND_BUTTON,
+        ThemeTokens.BRAND, ThemeTokens.ACTION_HEIGHT / 2, this.readFabUsesHdsMaterial() ? ThemeTokens.SPACE_LG : 0,
+        this.detail.id.toString(), index, this.detail.pages[index],
+        (useSystem: boolean): void => this.dispatchReader(-1, useSystem),
+      )
+      return
+    }
+    this.dispatchReader(initialPageIndex, animated)
+  }
+
+  private readSourceSnapshotId(): string {
+    return this.readerTransitionScope + '-read'
+  }
+
+  private readSourceLabelId(): string {
+    return this.readerTransitionScope + '-read-label'
+  }
+
+  private dispatchReader(initialPageIndex: number, animated: boolean): void {
+    if (!this.onOpenReader) return
     this.readerOverlay.stageDetailSeed(this.detail)
     try {
       this.onOpenReader(this.detail.id, initialPageIndex, animated)
@@ -867,6 +907,15 @@ export struct GalleryDetailPage {
         this.openReader(pageIndex, animated)
       },
     )
+  }
+
+  private primaryHeading: TextController = new TextController()
+  private secondaryHeading: TextController = new TextController()
+
+  private detailHeadingId(secondary: boolean): string {
+    const text = secondary ? this.galleryHeroSecondaryTitle() : this.galleryHeroPrimaryTitle()
+    const id = this.detailTransitionCoverId()
+    return id && this.galleryDetailTransition.heading.text === text ? id + (secondary ? '-secondary' : '-primary') : ''
   }
 
   private detailTransitionCoverId(): string {
@@ -2493,7 +2542,14 @@ export struct GalleryDetailPage {
             .hitTestBehavior(HitTestMode.None)
           }
           Column({ space: ThemeTokens.SPACE_XS }) {
-            Text(this.galleryHeroPrimaryTitle())
+            Text(this.galleryHeroPrimaryTitle(), { controller: this.primaryHeading })
+              .id(this.detailHeadingId(false))
+              .onAppear((): void => {
+                GalleryHeadingFlight.layouts.set(this.primaryHeading, (): string => this.detailHeadingId(false))
+              })
+              .onDisAppear((): void => { GalleryHeadingFlight.layouts.delete(this.primaryHeading) })
+              .visibility(this.galleryDetailTransition.heading.active &&
+                this.galleryDetailTransition.heading.target === this.detailHeadingId(false) ? Visibility.Hidden : Visibility.Visible)
               .fontSize(ThemeTokens.FONT_SIZE_TITLE)
               .fontWeight(FontWeight.Medium)
               .fontColor(ThemeTokens.TEXT_PRIMARY)
@@ -2505,7 +2561,14 @@ export struct GalleryDetailPage {
                 this.openFullTitleSheet()
               })
             if (this.galleryHeroSecondaryTitle().length > 0) {
-              Text(this.galleryHeroSecondaryTitle())
+              Text(this.galleryHeroSecondaryTitle(), { controller: this.secondaryHeading })
+                .id(this.detailHeadingId(true))
+                .onAppear((): void => {
+                  GalleryHeadingFlight.layouts.set(this.secondaryHeading, (): string => this.detailHeadingId(true))
+                })
+                .onDisAppear((): void => { GalleryHeadingFlight.layouts.delete(this.secondaryHeading) })
+                .visibility(this.galleryDetailTransition.heading.active &&
+                  this.galleryDetailTransition.heading.target === this.detailHeadingId(true) ? Visibility.Hidden : Visibility.Visible)
                 .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
                 .fontColor(ThemeTokens.TEXT_SECONDARY)
                 .lineHeight(ThemeTokens.LINE_HEIGHT_BODY)
@@ -3338,7 +3401,7 @@ export struct GalleryDetailPage {
         .onClick((): void => {
           this.openThumbnails()
         })
-        List({ space: ThemeTokens.SPACE_SM }) {
+        List({ space: ThemeTokens.SPACE_SM, initialIndex: this.previewAnchorIndex }) {
           LazyForEach(this.compactPreviewDataSource, (page: NhGalleryPage, pageIndex: number): void => {
             ListItem() {
               GalleryCompactPreviewTile({
@@ -3371,6 +3434,9 @@ export struct GalleryDetailPage {
           }, (page: NhGalleryPage, pageIndex: number): string => this.compactPreviewPageKey(page, pageIndex))
         }
         .width('100%')
+        .onScrollIndex((first: number, _last: number, center: number): void => {
+          this.previewAnchorIndex = first === 0 ? 0 : Math.max(0, center)
+        })
         .height(GALLERY_COMPACT_PREVIEW_IMAGE_HEIGHT + ThemeTokens.FONT_SIZE_TINY + ThemeTokens.SPACE_XS)
         .listDirection(Axis.Horizontal)
         .cachedCount(2)
@@ -3427,11 +3493,16 @@ export struct GalleryDetailPage {
   @Builder
   private ReadFab() {
     if (this.canOpenReader()) {
-      if (!this.readFabUsesHdsMaterial()) {
-        this.ReadFabFilled()
-      } else {
-        this.ReadFabHds()
+      Stack() {
+        if (!this.readFabUsesHdsMaterial()) {
+          this.ReadFabFilled()
+        } else {
+          this.ReadFabHds()
+        }
       }
+      .id(this.readSourceSnapshotId())
+      .visibility(this.readerThumbnailTransition.sourceHidden(this.readSourceSnapshotId()) ?
+        Visibility.Hidden : Visibility.Visible)
     }
   }
 
@@ -3450,6 +3521,7 @@ export struct GalleryDetailPage {
       .height(ThemeTokens.ACTION_HEIGHT)
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
+      .id(this.readSourceLabelId())
     }
     .height(ThemeTokens.ACTION_HEIGHT)
     .padding({ left: ThemeTokens.SPACE_LG, right: ThemeTokens.SPACE_LG })
@@ -3488,6 +3560,8 @@ export struct GalleryDetailPage {
       .height(ThemeTokens.ACTION_HEIGHT)
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
+      .id(this.readSourceLabelId())
+      .opacity(this.readerThumbnailTransition.sourceButtonInkHidden(this.readSourceLabelId()) ? 0 : 1)
       .translate({ y: -ThemeTokens.SPACE_XS })
     }
   }
@@ -3555,6 +3629,9 @@ export struct GalleryDetailPage {
         readButtonContent: (): void => { this.ReadFab() },
         favoriteButtonContent: (): void => { this.FavoriteFab() },
         readLabel: this.readActionLabel(true),
+        readSourceId: this.readSourceSnapshotId(),
+        readLabelId: this.readSourceLabelId(),
+        readHidden: this.readerThumbnailTransition.sourceHidden(this.readSourceSnapshotId()),
         onRead: (): void => { this.openReader(-1) },
       })
     }
@@ -3575,7 +3652,9 @@ export struct GalleryDetailPage {
       onRefresh: async (): Promise<void> => {
         await this.refreshCurrentDetail()
       },
-      onDidScroll: (_offset: number, _state: ScrollState): void => {
+      onTopPullOffsetChange: (offset: number): void => { this.detailBackdropPull = offset },
+      onDidScroll: (offset: number, _state: ScrollState): void => {
+        this.updateDetailBackdropScroll(offset)
         this.updateNavigationChromeForScroll()
       },
       onScrollTouch: (event: TouchEvent): void => {
@@ -3644,8 +3723,84 @@ export struct GalleryDetailPage {
    * state that drives the route-local HDS title action.
    */
   @Builder
+  private DetailCoverBackdrop() {
+    // Reuse the thumbnail CDN source. The metadata pane owns the backdrop's scroll and its
+    // route content opacity.
+    if (this.detail.thumbnailUrl.length > 0 || this.detail.coverUrl.length > 0) {
+      Stack({ alignContent: Alignment.TopStart }) {
+        Stack() {
+          GalleryCoverBackdropImage({ url: this.detail.thumbnailUrl || this.detail.coverUrl })
+            .opacity(this.themeDisplay.effectiveDark ? DETAIL_DARK_BACKDROP_OPACITY : DETAIL_BACKDROP_OPACITY)
+          Column() {}
+            .width('100%')
+            .height('100%')
+            .linearGradient({
+              direction: GradientDirection.Bottom,
+              colors: [
+                [this.detailBackdropFadeStart(this.themeDisplay.effectiveDark), 0],
+                [ThemeTokens.SURFACE, 1],
+              ],
+            })
+        }
+        .width('100%')
+        .height(DETAIL_BACKDROP_HEIGHT)
+        .clip(true)
+        .onSizeChange((_oldSize: SizeOptions, size: SizeOptions) => {
+          this.detailBackdropHeight = Number(size.height)
+          this.updateDetailBackdropScroll(currentScrollOffsetY(this.scroller))
+        })
+        .translate({ y: -this.detailBackdropScroll })
+        .scale({
+          x: this.detailBackdropScale(),
+          y: this.detailBackdropScale(),
+          centerX: '50%',
+          centerY: 0,
+        })
+        .visibility(
+          this.detailBackdropHeight > 0 && this.detailBackdropScroll >= this.detailBackdropHeight
+            ? Visibility.Hidden
+            : Visibility.Visible,
+        )
+      }
+      .width('100%')
+      .height('100%')
+      .clip(true)
+      .hitTestBehavior(HitTestMode.None)
+      .accessibilityLevel('no-hide-descendants')
+    }
+  }
+
+  private detailBackdropFadeStart(_effectiveDark: boolean): string {
+    // Keep the theme RGB at both stops so a light surface fades without a grey band.
+    try {
+      const background: ColorMetrics = ColorMetrics.resourceColor(ThemeTokens.SURFACE)
+      const rgb: number = (background.red << 16) | (background.green << 8) | background.blue
+      return '#00' + rgb.toString(16).padStart(6, '0')
+    } catch {
+      return '#00000000'
+    }
+  }
+
+  private detailBackdropScale(): number {
+    return this.detailBackdropHeight > 0 ? 1 + this.detailBackdropPull / this.detailBackdropHeight : 1
+  }
+
+  private updateDetailBackdropScroll(offset: number): void {
+    const scroll: number = Math.min(Math.max(offset, 0), this.detailBackdropHeight)
+    if (this.detailBackdropScroll !== scroll) {
+      this.detailBackdropScroll = scroll
+    }
+  }
+
+  @Builder
   private DetailMetadataRefreshSurface() {
-    this.DetailMetadataList()
+    Stack({ alignContent: Alignment.TopStart }) {
+      this.DetailCoverBackdrop()
+      this.DetailMetadataList()
+    }
+    .width('100%')
+    .height('100%')
+    .clip(true)
   }
 
   /** The wide right pane is the same full-thumbnail owner as the HDS route. */
@@ -3655,6 +3810,8 @@ export struct GalleryDetailPage {
       galleryId: this.detail.id,
       pages: this.detail.pages,
       chrome: this.widePreviewChrome,
+      initialPageIndex: this.previewAnchorIndex,
+      onReadingPoint: (index: number): void => { this.previewAnchorIndex = Math.max(0, index) },
       scroller: this.widePreviewScroller,
       transitionScope: this.readerTransitionScope,
       bottomPadding: this.readFabContentReserve(),

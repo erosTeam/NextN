@@ -1379,7 +1379,7 @@ export struct SearchPage {
       if (ok) {
         this.closeJumpDialog()
         setTimeout((): void => {
-          this.scroller.scrollToIndex(0)
+          this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false })
         }, 50)
       } else {
         this.jumpPageError = AppStrings.get('common_load_failed')
@@ -2256,9 +2256,7 @@ export struct SearchPage {
               onRetry: (): void => {
                 this.refresh()
               },
-              onLoadMore: (): void => {
-                this.loadMore()
-              },
+              onLoadMore: (): Promise<void> => this.loadMore(),
               onRetryLoadMore: (): void => {
                 this.retryLoadMore()
               },

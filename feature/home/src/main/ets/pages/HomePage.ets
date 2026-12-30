@@ -176,7 +176,7 @@ export struct LatestSourcePage {
         this.refreshController.requestRefresh()
         return
       }
-      this.scroller.scrollToIndex(0)
+      this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false })
       this.refresh()
     })
   }
@@ -509,7 +509,7 @@ export struct LatestSourcePage {
       if (ok) {
         this.closeJumpDialog()
         setTimeout((): void => {
-          this.scroller.scrollToIndex(0)
+          this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false })
         }, 50)
       } else {
         this.jumpPageError = AppStrings.get('common_load_failed')
@@ -715,6 +715,7 @@ export struct LatestSourcePage {
 
   build() {
     GalleryCollectionBody({
+      active: this.isActive(),
       galleries: this.galleries,
       selectedGalleryId: this.homeGallerySelection.selectedGalleryId,
       presentationOverride: this.homeSubtabs.find(this.sourceKey)?.presentationOverride() ?? null,
@@ -745,9 +746,7 @@ export struct LatestSourcePage {
       onRetry: (): void => {
         this.refresh()
       },
-      onLoadMore: (): void => {
-        this.loadMore()
-      },
+      onLoadMore: (): Promise<void> => this.loadMore(),
       onRetryLoadMore: (): void => {
         this.retryLoadMore()
       },

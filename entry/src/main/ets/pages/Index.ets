@@ -84,7 +84,7 @@ import {
   SnackBarOperationType,
   SnackBarStyleOptions,
 } from '@kit.UIDesignKit'
-import { ComponentContent, curves, FrameCallback, window } from '@kit.ArkUI'
+import { ComponentContent, curves, FrameCallback, UIUtils, window } from '@kit.ArkUI'
 import { image } from '@kit.ImageKit'
 import {
   nextNHdsTitle,
@@ -148,6 +148,9 @@ import {
   NhGallerySummary,
   GalleryDetailTransitionPhase,
   GalleryDetailTransitionState,
+  GalleryHeadingFlight,
+  GalleryHeadingRun,
+  appMotion,
   GalleryDetailTransitionCoordinator,
   ReaderThumbnailTransitionState,
   ReaderThumbnailTransitionCoordinator,
@@ -439,7 +442,13 @@ class GalleryDetailPreparedPopFrameCallback extends FrameCallback {
 
 @ComponentV2
 struct IndexReaderThumbnailTransitionProxy {
-  @Require @Param state: ReaderThumbnailTransitionState
+  @Require @Param state: ReaderThumbnailTransitionState;
+
+  private buttonMaterialSource(): boolean {
+    return ReaderThumbnailTransitionCoordinator.usesButtonMaterialSource(
+      this.state.directSurfaceKind, this.state.directGeometryInset,
+      this.state.directLabelWidth, this.state.directLabelHeight)
+  }
 
   build() {
     if (this.state.rootProxyVisible()) {
@@ -447,18 +456,30 @@ struct IndexReaderThumbnailTransitionProxy {
         if (this.state.closingProxyVisible()) {
           if (this.state.readerSnapshot !== undefined) {
             Image(this.state.readerSnapshot)
-              .width(this.state.proxyContentWidth())
-              .height(this.state.proxyContentHeight())
-              .objectFit(ImageFit.Fill)
+              .width(this.state.closeOnLiveButton() ? '100%' : this.state.proxyContentWidth())
+              .height(this.state.closeOnLiveButton() ? '100%' : this.state.proxyContentHeight())
+              .objectFit(this.state.closeOnLiveButton() ? ImageFit.Cover : ImageFit.Fill)
               .syncLoad(true)
-          } else if (this.state.closeTargetSnapshot !== undefined) {
+              .opacity(this.buttonMaterialSource() && this.state.closeTargetSnapshot !== undefined
+                ? 1 - this.state.closeTargetSnapshotOpacity : 1)
+          } else if (this.state.closeTargetSnapshot !== undefined && !this.buttonMaterialSource()) {
             Image(this.state.closeTargetSnapshot)
               .width(this.state.proxyContentWidth())
               .height(this.state.proxyContentHeight())
               .objectFit(ImageFit.Fill)
               .syncLoad(true)
           }
-          if (this.state.readerSnapshot !== undefined && this.state.closeTargetSnapshot !== undefined) {
+          if (this.buttonMaterialSource() && this.state.closeTargetSnapshot !== undefined &&
+            !this.state.closeOnLiveButton()) {
+            // The measured target may have a different resume label or height after reading.
+            Image(this.state.closeTargetSnapshot)
+              .width(this.state.sourceWidth)
+              .height(this.state.sourceHeight)
+              .objectFit(ImageFit.Contain)
+              .syncLoad(true)
+              .opacity(this.state.readerSnapshot === undefined ? 1 : this.state.closeTargetSnapshotOpacity)
+          } else if (!this.buttonMaterialSource() && this.state.readerSnapshot !== undefined &&
+            this.state.closeTargetSnapshot !== undefined) {
             Image(this.state.closeTargetSnapshot)
               .width('100%')
               .height('100%')
@@ -466,32 +487,103 @@ struct IndexReaderThumbnailTransitionProxy {
               .syncLoad(true)
               .opacity(this.state.closeTargetSnapshotOpacity)
           }
-        } else {
+        } else if (this.buttonMaterialSource() && this.state.sourceSnapshot !== undefined) {
+          // Only the material follows the changing aspect ratio. Keep the actual source
+          // label at native size throughout the flight, including an interrupted reverse.
           if (this.state.openingReverse() && this.state.openingReverseSnapshot !== undefined) {
             Image(this.state.openingReverseSnapshot)
               .width('100%')
               .height('100%')
-              .objectFit(ImageFit.Fill)
+              .objectFit(ImageFit.Cover)
               .syncLoad(true)
-          } else if (this.state.sourceSnapshot !== undefined) {
-            Image(this.state.sourceSnapshot)
-              .width('100%')
-              .height('100%')
-              .objectFit(ImageFit.Fill)
-              .syncLoad(true)
-          } else if (this.state.image.thumbnailUrl.length > 0) {
-            Image(this.state.image.thumbnailUrl)
-              .width('100%')
-              .height('100%')
-              .objectFit(ImageFit.Fill)
+              .opacity(this.state.overlayOpacity)
           }
+          if (this.state.directMaterial !== undefined) {
+            Image(this.state.directMaterial)
+              .width('100%')
+              .height('100%')
+              .objectFit(ImageFit.Fill)
+              .syncLoad(true)
+              .opacity(1 - this.state.overlayOpacity)
+          }
+          Image(this.state.sourceSnapshot)
+            .width(this.state.directLabelWidth)
+            .height(this.state.directLabelHeight)
+            .objectFit(ImageFit.Contain)
+            .syncLoad(true)
+            .opacity(1 - this.state.overlayOpacity)
+        } else if (this.state.isDirectSurface()) {
+          if (this.state.openingReverse() && this.state.openingReverseSnapshot !== undefined) {
+            Image(this.state.openingReverseSnapshot)
+              .width('100%')
+              .height('100%')
+              .objectFit(ImageFit.Cover)
+              .syncLoad(true)
+          } else if (
+            this.state.directSurfaceKind === ReaderThumbnailTransitionCoordinator.DIRECT_KIND_CARD &&
+            this.state.sourceSnapshot !== undefined
+          ) {
+            if (!this.state.liveCardPage || this.state.openingProxyOpacity > 0) {
+              Image(this.state.sourceSnapshot)
+                .width('100%')
+                .height('100%')
+                .objectFit(ImageFit.Cover)
+                .syncLoad(true)
+            }
+          } else if (this.state.sourceSnapshot !== undefined) {
+            // Mirror Koma's read-button surface: the measured capsule becomes a tinted plate whose
+            // captured label scales with the expanding window, then hands off to the real page.
+            Stack({ alignContent: Alignment.Center }) {
+              Column() {}
+                .width('100%')
+                .height('100%')
+                .backgroundColor(this.state.directTint)
+              Image(this.state.sourceSnapshot)
+                .width(this.state.directLabelWidth)
+                .height(this.state.directLabelHeight)
+                .objectFit(ImageFit.Contain)
+                .syncLoad(true)
+                .scale({
+                  x: this.state.directLabelScaleX(),
+                  y: this.state.directLabelScaleY(),
+                })
+            }
+            .width('100%')
+            .height('100%')
+          }
+        } else if (this.state.openingReverse() && this.state.openingReverseSnapshot !== undefined) {
+          // Once the decoded Reader image has begun taking ownership, reverse from those exact
+          // pixels instead of visibly dropping back to the click-time thumbnail at full size.
+          Image(this.state.openingReverseSnapshot)
+            .width('100%')
+            .height('100%')
+            .objectFit(ImageFit.Fill)
+            .syncLoad(true)
+        } else if (this.state.sourceSnapshot !== undefined) {
+          // Preserve the exact click-time pixels for the whole flight. The measured proxy bounds are
+          // the contained image bounds, so this never stretches a fixed thumbnail slot or reloads a
+          // second sprite while the real source is hidden.
+          Image(this.state.sourceSnapshot)
+            .width('100%')
+            .height('100%')
+            .objectFit(ImageFit.Fill)
+            .syncLoad(true)
+        } else if (this.state.image.thumbnailUrl.length > 0) {
+          Image(this.state.image.thumbnailUrl)
+            .width('100%')
+            .height('100%')
+            .objectFit(ImageFit.Fill)
         }
       }
       .width(this.state.proxyWidth)
       .height(this.state.proxyHeight)
-      .position({ x: this.state.proxyX, y: this.state.proxyY })
+      .position({
+        x: this.state.proxyX,
+        y: this.state.proxyY,
+      })
       .borderRadius(this.state.proxyRadius)
       .clip(true)
+      .id('nextn-reader-opening-root-proxy')
       .opacity(this.state.closingProxyVisible() ? 1 : this.state.openingProxyOpacity)
       .hitTestBehavior(HitTestMode.None)
     }
@@ -744,11 +836,15 @@ struct Index {
   }
 
   private openReaderOverlay(params: ReaderRouteParams, animated: boolean = true): void {
+    GalleryDetailTransitionCoordinator.cancelPendingOpen()
     // Adopted ordinary entry: thumbnail flights retain their existing route owner.
     if (params.backend === NextNReaderBackend.SHARED && animated &&
       !this.productionReaderEntryMatches(params) && !this.readerThumbnailTransition.active()) {
       this.readerRouteTransition.begin()
     } else this.readerRouteTransition.skip()
+    if (params.backend === NextNReaderBackend.SHARED && this.readerThumbnailTransition.waitingReader()) {
+      this.readerThumbnailTransition.adoptRootCloseProxy()
+    }
     const mountEpoch: number = this.readerOverlay.open(params, animated)
     if (params.backend === NextNReaderBackend.SHARED) {
       // A direct child's aboutToAppear precedes its container's onAppear.
@@ -1196,6 +1292,7 @@ struct Index {
     this.syncRootSecondaryBranch(this.stack)
     this.stack.setInterception({
       willShow: (_from, to, _operation, _animated): void => {
+        GalleryDetailTransitionCoordinator.cancelPendingOpen()
         if (this.productionReaderEntryActive()) this.retireProductionReaderEntry()
         this.readerEntryEpoch += 1
         if (this.readerEntryClaim !== null || this.readerEntryTransition?.phase === 'layout') this.closeReaderTrial()
@@ -1270,6 +1367,7 @@ struct Index {
       target = this.activeTab === 1 ? 2 : 3
     }
     this.cancelRandomGalleryRequest()
+    if (this.activeTab !== target) GalleryDetailTransitionCoordinator.cancelPendingOpen()
     this.activeTab = target
     this.titleScroller = this.rootTabScroller(target)
     this.applyHomeTabAutoHide()
@@ -1833,6 +1931,7 @@ struct Index {
     }
     this.settingsNavigation.clearRootLocation()
     this.clearHomeGallerySelection()
+    GalleryDetailTransitionCoordinator.cancelPendingOpen()
     this.activeTab = target
     this.titleScroller = this.rootTabScrollers[2]
     if (this.homeTab.autoHide) {
@@ -2252,7 +2351,7 @@ struct Index {
           this.readerThumbnailTransition.openingCanReverse()) {
           return Promise.resolve(true)
         }
-        if (!this.readerThumbnailTransition.normalCloseReadyFor(readerGalleryId)) {
+        if (!this.readerThumbnailTransition.closeAllowedFor(readerGalleryId)) {
           return Promise.resolve(false)
         }
         return ReaderThumbnailTransitionCoordinator.waitForTargetLayoutCommit(
@@ -3093,6 +3192,51 @@ struct Index {
     .bindToScrollable([this.popularScroller])
   }
 
+  @Builder
+  private GalleryHeading(flight: GalleryHeadingFlight) {
+    if (flight.runs.length > 0) {
+      ForEach(flight.runs, (part: GalleryHeadingRun) => {
+        this.HeadingText(flight, part)
+      })
+    } else {
+      this.HeadingText(flight, undefined)
+    }
+  }
+
+  @Builder
+  private HeadingText(flight: GalleryHeadingFlight, run: GalleryHeadingRun | undefined) {
+    Text(run ? run.value : flight.wrapped || flight.text)
+      .fontSize(flight.size)
+      .fontWeight(flight.bold ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(flight.onCover ? ThemeTokens.TEXT_ON_BRAND :
+        flight.secondary ? $r('sys.color.font_secondary') : $r('sys.color.font_primary'))
+      .lineHeight(flight.line || undefined)
+      .maxLines(run ? 1 : flight.lines)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .width(run || flight.wrapped ? undefined : flight.width)
+      .position({ x: flight.x + (run ? (flight.atDetail ? run.tx : run.sx) : 0),
+        y: flight.y + (run ? (flight.atDetail ? run.ty : run.sy) : 0) })
+      .opacity(run && (flight.atDetail ? run.sourceOnly : run.targetOnly) ? 0 :
+        (flight.active && this.galleryDetailTransition.heading.active) ||
+        this.galleryDetailTransition.phase === GalleryDetailTransitionPhase.PREPARING ?
+        1 : this.galleryDetailTransition.cardOpacity)
+      .zIndex(5)
+      .accessibilityLevel('no')
+      .hitTestBehavior(HitTestMode.None)
+  }
+
+  private beginGalleryHeading(returning: boolean): void {
+    const heading = this.galleryDetailTransition.heading
+    if (!heading.ready || (returning && heading.active)) return
+    try {
+      UIUtils.applySync((): void => {
+        heading.begin(this.getUIContext(), this.galleryDetailTransition.targetCoverComponentId, returning)
+      })
+    } catch (_error) {
+      heading.active = false
+    }
+  }
+
   private syncGalleryDetailCoverTarget(): boolean {
     return GalleryDetailTransitionCoordinator.syncDetailCoverTarget(this.getUIContext())
   }
@@ -3153,7 +3297,11 @@ struct Index {
       return true
     }
     this.coverPopDispatching = true
-    const prepareAndDispatchPop: () => void = (): void => {
+    const captureAndDispatch: () => void = (): void => {
+      if (route.transitionToken !== this.galleryDetailTransition.routeToken) {
+        this.coverPopDispatching = false
+        return
+      }
       const coverTargetVisible: boolean = this.syncGalleryDetailCoverTarget()
       let detailSnapshot: image.PixelMap | undefined = undefined
       if (coverTargetVisible) {
@@ -3173,6 +3321,15 @@ struct Index {
         this.stack.pop()
         this.coverPopDispatching = false
       }))
+    }
+    const prepareAndDispatchPop = (): void => {
+      this.beginGalleryHeading(true)
+      if (this.galleryDetailTransition.heading.active) {
+        // Snapshot only after the live heading has handed its pixels to the root.
+        this.getUIContext().postFrameCallback(new GalleryDetailPreparedPopFrameCallback(captureAndDispatch))
+      } else {
+        captureAndDispatch()
+      }
     }
     if (!alreadyActive) {
       this.getUIContext().postFrameCallback(new GalleryDetailPreparedPopFrameCallback(prepareAndDispatchPop))
@@ -4042,6 +4199,46 @@ struct Index {
 
   /** The Reader's router deliberately has no root-tab routes. */
   @Builder
+  private readerOverlayNavigation() {
+    HdsNavigation(this.readerOverlay.stack) {
+      Column() {}
+    }
+    .navDestination(this.readerOverlayRouterMap)
+    .customNavContentTransition((from: NavContentInfo, to: NavContentInfo,
+      operation: NavigationOperation): NavigationAnimatedTransition | undefined =>
+      this.readerOrdinaryNavTransition(from, to, operation))
+    .systemBarStyle(this.readerNavigationSystemBarStyle(), this.readerNavigationSystemBarStyle())
+    .hideNavBar(true)
+    .width(this.readerThumbnailTransition.directReaderClip() ? this.readerThumbnailTransition.rootWidth : '100%')
+    .height(this.readerThumbnailTransition.directReaderClip() ? this.readerThumbnailTransition.rootHeight : '100%')
+    .scale({ x: this.readerThumbnailTransition.cardScale, y: this.readerThumbnailTransition.cardScale,
+      centerX: 0, centerY: 0 })
+    .position({
+      x: this.readerThumbnailTransition.liveCardPage && this.readerThumbnailTransition.opening() ?
+        this.readerThumbnailTransition.cardOffsetX :
+        this.readerThumbnailTransition.directReaderClip() ? -this.readerThumbnailTransition.proxyX : 0,
+      y: this.readerThumbnailTransition.liveCardPage && this.readerThumbnailTransition.opening() ?
+        this.readerThumbnailTransition.cardOffsetY :
+        this.readerThumbnailTransition.directReaderClip() ? -this.readerThumbnailTransition.proxyY : 0,
+    })
+    .backgroundColor(Color.Transparent)
+    .renderGroup(this.readerThumbnailTransition.buttonWindowComposed())
+    // The production thumbnail entry arms the forward flight before the
+    // reader content has laid out. While that entry is still in its layout
+    // phase the destination must neither paint over the still-visible
+    // Detail nor take input; the flight proxy owns both until handoff. The
+    // ordinary entry carries no entry transition and is unaffected.
+    .opacity(this.productionReaderEntryTransition?.phase === 'layout' ? 0 :
+      this.readerThumbnailTransition.overlayOpacity)
+    .hitTestBehavior(this.productionReaderEntryTransition?.phase === 'layout' ?
+      HitTestMode.None : HitTestMode.Default)
+    .onAppear((): void => {
+      this.readerOverlay.presentPendingReader(this.readerOverlayMountEpoch)
+    })
+    .id('reader-overlay-navigation')
+  }
+
+  @Builder
   private readerOverlayRouterMap(name: string, param: Object) {
     if (name === ROUTE_READER_OVERLAY_BACKDROP) {
       this.readerOverlayBackdropDestination()
@@ -4170,7 +4367,9 @@ struct Index {
     .height(this.galleryDetailTransition.rootHeight)
     .position({
       x: -this.galleryDetailTransition.clipX,
-      y: -this.galleryDetailTransition.clipY,
+      y: this.galleryDetailTransition.heading.active
+        ? this.galleryDetailTransition.heading.contentOffsetY(this.galleryDetailTransition.clipY)
+        : -this.galleryDetailTransition.clipY,
     })
     .hitTestBehavior(HitTestMode.None)
   }
@@ -4281,9 +4480,10 @@ struct Index {
       return undefined
     }
     this.galleryDetailTransitionSerial += 1
+    const duration: number = appMotion().duration(GALLERY_DETAIL_TRANSITION_DURATION_MS)
     const transitionSerial: number = this.galleryDetailTransitionSerial
     return {
-      timeout: GALLERY_DETAIL_TRANSITION_DURATION_MS * 12,
+      timeout: duration * 12,
       transition: (proxy: NavigationTransitionProxy): void => {
         if (isPush) {
           if (this.galleryDetailTransition.isCoverExpand() && !this.syncGalleryDetailCoverTarget()) {
@@ -4294,9 +4494,10 @@ struct Index {
             )
             this.galleryDetailTransition.useSeamlessFallback()
           }
+          this.beginGalleryHeading(false)
           const coverExpand: boolean = this.galleryDetailTransition.isCoverExpand()
           this.getUIContext().animateTo({
-            duration: GALLERY_DETAIL_TRANSITION_DURATION_MS,
+            duration: duration,
             curve: GALLERY_DETAIL_OPEN_CURVE,
             onFinish: (): void => {
               if (transitionSerial === this.galleryDetailTransitionSerial) {
@@ -4308,8 +4509,8 @@ struct Index {
           })
           if (!coverExpand) {
             this.getUIContext().animateTo({
-              delay: GALLERY_DETAIL_TRANSITION_DURATION_MS * GALLERY_DETAIL_OPEN_CARD_EXIT_START_TIME,
-              duration: GALLERY_DETAIL_TRANSITION_DURATION_MS * (
+              delay: duration * GALLERY_DETAIL_OPEN_CARD_EXIT_START_TIME,
+              duration: duration * (
                 GALLERY_DETAIL_OPEN_CARD_EXIT_END_TIME - GALLERY_DETAIL_OPEN_CARD_EXIT_START_TIME
               ),
               curve: Curve.Linear,
@@ -4318,8 +4519,8 @@ struct Index {
             })
           } else {
             this.getUIContext().animateTo({
-              delay: GALLERY_DETAIL_TRANSITION_DURATION_MS * GALLERY_DETAIL_COVER_OPEN_CARD_EXIT_START_TIME,
-              duration: GALLERY_DETAIL_TRANSITION_DURATION_MS * (
+              delay: duration * GALLERY_DETAIL_COVER_OPEN_CARD_EXIT_START_TIME,
+              duration: duration * (
                 GALLERY_DETAIL_COVER_OPEN_CARD_EXIT_END_TIME - GALLERY_DETAIL_COVER_OPEN_CARD_EXIT_START_TIME
               ),
               curve: Curve.Linear,
@@ -4343,7 +4544,7 @@ struct Index {
           }
           const coverExpand: boolean = this.galleryDetailTransition.isCoverExpand()
           this.getUIContext().animateTo({
-            duration: GALLERY_DETAIL_TRANSITION_DURATION_MS,
+            duration: duration,
             curve: GALLERY_DETAIL_CLOSE_CURVE,
             onFinish: (): void => {
               if (transitionSerial === this.galleryDetailTransitionSerial) {
@@ -4355,8 +4556,8 @@ struct Index {
           })
           if (!coverExpand) {
             this.getUIContext().animateTo({
-              delay: GALLERY_DETAIL_TRANSITION_DURATION_MS * GALLERY_DETAIL_CLOSE_CARD_ENTRY_START_TIME,
-              duration: GALLERY_DETAIL_TRANSITION_DURATION_MS * (
+              delay: duration * GALLERY_DETAIL_CLOSE_CARD_ENTRY_START_TIME,
+              duration: duration * (
                 GALLERY_DETAIL_CLOSE_CARD_ENTRY_END_TIME - GALLERY_DETAIL_CLOSE_CARD_ENTRY_START_TIME
               ),
               curve: Curve.Linear,
@@ -4365,8 +4566,8 @@ struct Index {
             })
           } else {
             this.getUIContext().animateTo({
-              delay: GALLERY_DETAIL_TRANSITION_DURATION_MS * GALLERY_DETAIL_COVER_CLOSE_CARD_ENTRY_START_TIME,
-              duration: GALLERY_DETAIL_TRANSITION_DURATION_MS * (
+              delay: duration * GALLERY_DETAIL_COVER_CLOSE_CARD_ENTRY_START_TIME,
+              duration: duration * (
                 GALLERY_DETAIL_COVER_CLOSE_CARD_ENTRY_END_TIME -
                   GALLERY_DETAIL_COVER_CLOSE_CARD_ENTRY_START_TIME
               ),
@@ -4410,6 +4611,7 @@ struct Index {
             },
           )
         }
+        this.beginGalleryHeading(true)
         const sourceGeometryNeedsRefresh: boolean =
           GalleryDetailTransitionCoordinator.sourceGeometryNeedsRefresh(this.getUIContext())
         if (sourceGeometryNeedsRefresh) {
@@ -4490,6 +4692,7 @@ struct Index {
   }
 
   private clearGalleryDetailTransitionOwnership(): void {
+    GalleryDetailTransitionCoordinator.cancelPendingOpen()
     this.galleryDetailTransition.reset()
     GalleryDetailTransitionCoordinator.clearRetainedTransitions()
   }
@@ -4542,12 +4745,13 @@ struct Index {
         }
         TabContent() {
           DownloadQueuePage({
+            active: this.activeTab === this.physicalTabForLogical(2),
             scroller: this.rootTabScrollers[2],
             onOpenGallery: (galleryId: number, seed?: NhGallerySummary): void => {
               this.pushGallery(galleryId, seed)
             },
-            onOpenReader: (galleryId: number): void => {
-              this.pushReader(galleryId)
+            onOpenReader: (galleryId: number, animated: boolean): void => {
+              this.pushReader(galleryId, -1, animated)
             },
             onDidScroll: (offset: number, state: ScrollState): void => {
               this.onHomeTabDidScroll(this.physicalTabForLogical(2), offset, state)
@@ -4699,7 +4903,9 @@ struct Index {
       )
       .position({
         x: this.coverExpandSurfaceActive() ? -this.galleryDetailTransition.clipX : 0,
-        y: this.coverExpandSurfaceActive() ? -this.galleryDetailTransition.clipY : 0,
+        y: !this.coverExpandSurfaceActive() ? 0 : this.galleryDetailTransition.heading.active
+          ? this.galleryDetailTransition.heading.contentOffsetY(this.galleryDetailTransition.clipY)
+          : -this.galleryDetailTransition.clipY,
       })
       .backgroundColor(this.galleryDetailTransition.eligible ? Color.Transparent : ThemeTokens.SURFACE)
       .id('nextn-root-navigation')
@@ -4732,7 +4938,9 @@ struct Index {
             .syncLoad(true)
             .position({
               x: -this.galleryDetailTransition.clipX,
-              y: -this.galleryDetailTransition.clipY,
+              y: this.galleryDetailTransition.heading.active
+                ? this.galleryDetailTransition.heading.contentOffsetY(this.galleryDetailTransition.clipY)
+                : -this.galleryDetailTransition.clipY,
             })
             .hitTestBehavior(HitTestMode.None)
         }
@@ -4876,36 +5084,84 @@ struct Index {
           .hitTestBehavior(HitTestMode.None)
       }
 
+      if (this.galleryDetailTransition.heading.ready && (this.galleryDetailTransition.heading.active ||
+        this.galleryDetailTransition.phase === GalleryDetailTransitionPhase.PREPARING ||
+        this.galleryDetailTransition.phase === GalleryDetailTransitionPhase.OPENING ||
+        this.galleryDetailTransition.phase === GalleryDetailTransitionPhase.CLOSING ||
+        this.galleryDetailTransition.phase === GalleryDetailTransitionPhase.POST_POP_HANDOFF)) {
+        this.GalleryHeading(this.galleryDetailTransition.heading)
+      }
+
       // Both backends are admitted by the same checked HDS push, so the shared
       // Reader keeps the host's own destination transition instead of appearing
       // in a single hard-cut frame. Each session still gets its own Reader
       // destination because the route name carries the mount epoch.
       if (this.readerOverlay.visible) {
-        HdsNavigation(this.readerOverlay.stack) {
-          Column() {}
+        if (this.readerThumbnailTransition.directSurfaceKind === ReaderThumbnailTransitionCoordinator.DIRECT_KIND_BUTTON ||
+          this.readerThumbnailTransition.directSurfaceKind === ReaderThumbnailTransitionCoordinator.DIRECT_KIND_CARD ||
+          ReaderThumbnailTransitionCoordinator.usesButtonMaterialSource(
+          this.readerThumbnailTransition.directSurfaceKind, this.readerThumbnailTransition.directGeometryInset,
+          this.readerThumbnailTransition.directLabelWidth, this.readerThumbnailTransition.directLabelHeight)) {
+          // Clip the live route too. Its viewport stays in window coordinates, so the bitmap
+          // never scales with the capsule or paints outside the moving proxy.
+          Stack({ alignContent: Alignment.TopStart }) {
+            if (this.readerThumbnailTransition.buttonWindowComposed()) {
+              Stack() {
+                if (this.readerThumbnailTransition.directGeometryInset <= 0) {
+                  Column() {}
+                    .width('100%')
+                    .height('100%')
+                    .backgroundColor(this.readerThumbnailTransition.directTint)
+                } else if (this.readerThumbnailTransition.directMaterial !== undefined) {
+                  Image(this.readerThumbnailTransition.directMaterial)
+                    .width('100%')
+                    .height('100%')
+                    .objectFit(ImageFit.Fill)
+                    .syncLoad(true)
+                    .opacity(this.readerThumbnailTransition.buttonPlateOpacity)
+                }
+                if (this.readerThumbnailTransition.buttonArtworkVisible()) {
+                  Image(this.readerThumbnailTransition.buttonCloseMorph() ?
+                    this.readerThumbnailTransition.closeButtonArtwork : this.readerThumbnailTransition.sourceSnapshot)
+                    .width(this.readerThumbnailTransition.sourceWidth)
+                    .height(this.readerThumbnailTransition.sourceHeight)
+                    .objectFit(ImageFit.Contain)
+                    .syncLoad(true)
+                    .scale({
+                      x: this.readerThumbnailTransition.buttonArtworkScaleX(),
+                      y: this.readerThumbnailTransition.buttonArtworkScaleY(),
+                    })
+                    .opacity(this.readerThumbnailTransition.buttonArtworkOpacity)
+                }
+              }
+              .width('100%')
+              .height('100%')
+              .hitTestBehavior(HitTestMode.None)
+            }
+            this.readerOverlayNavigation()
+          }
+          .width(this.readerThumbnailTransition.directReaderClip() ? this.readerThumbnailTransition.proxyWidth : '100%')
+          .height(this.readerThumbnailTransition.directReaderClip() ? this.readerThumbnailTransition.proxyHeight : '100%')
+          .position({
+            x: this.readerThumbnailTransition.directReaderClip() ? this.readerThumbnailTransition.proxyX : 0,
+            y: this.readerThumbnailTransition.directReaderClip() ? this.readerThumbnailTransition.proxyY : 0,
+          })
+          .borderRadius(this.readerThumbnailTransition.directReaderClip() ? this.readerThumbnailTransition.proxyRadius : 0)
+          .clip(this.readerThumbnailTransition.directReaderClip())
+          // A component snapshot cannot carry HDS's live backdrop filter. Blur only the
+          // detail behind this moving clip while the real glass button is hidden. Keep
+          // the live page at window scale and draw the moving label above the filter.
+          .backdropBlur(this.readerThumbnailTransition.buttonWindowComposed() &&
+            this.readerThumbnailTransition.directGeometryInset > 0 && this.readerThumbnailTransition.buttonArtworkVisible() ?
+            ThemeTokens.FROSTED_SURFACE_BLUR_RADIUS * this.readerThumbnailTransition.buttonPlateOpacity *
+              (1 - this.readerThumbnailTransition.overlayOpacity) :
+            this.readerThumbnailTransition.materialButtonClip() && (this.readerThumbnailTransition.targetVisible() ||
+            (this.readerThumbnailTransition.closingProxyVisible() && !this.readerThumbnailTransition.closeHandoff() &&
+              !this.readerThumbnailTransition.closeOnLiveButton())) ?
+            ThemeTokens.FROSTED_SURFACE_BLUR_RADIUS : 0)
+        } else {
+          this.readerOverlayNavigation()
         }
-        .navDestination(this.readerOverlayRouterMap)
-        .customNavContentTransition((from: NavContentInfo, to: NavContentInfo,
-          operation: NavigationOperation): NavigationAnimatedTransition | undefined =>
-          this.readerOrdinaryNavTransition(from, to, operation))
-        .systemBarStyle(this.readerNavigationSystemBarStyle(), this.readerNavigationSystemBarStyle())
-        .hideNavBar(true)
-        .width('100%')
-        .height('100%')
-        .backgroundColor(Color.Transparent)
-        // The production thumbnail entry arms the forward flight before the
-        // reader content has laid out. While that entry is still in its layout
-        // phase the destination must neither paint over the still-visible
-        // Detail nor take input; the flight proxy owns both until handoff. The
-        // ordinary entry carries no entry transition and is unaffected.
-        .opacity(this.productionReaderEntryTransition?.phase === 'layout' ? 0 :
-          this.readerThumbnailTransition.overlayOpacity)
-        .hitTestBehavior(this.productionReaderEntryTransition?.phase === 'layout' ?
-          HitTestMode.None : HitTestMode.Default)
-        .onAppear((): void => {
-          this.readerOverlay.presentPendingReader(this.readerOverlayMountEpoch)
-        })
-        .id('reader-overlay-navigation')
       }
       if (this.readerTrialRequest !== null) {
         ForEach([this.readerTrialEpoch], (_epoch: number) => {

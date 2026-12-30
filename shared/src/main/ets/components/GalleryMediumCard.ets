@@ -1,3 +1,5 @@
+import { FeedCardRig } from './GalleryFeedMotionRig'
+import { GalleryHeadingFlight, connectGalleryDetailTransition, GalleryDetailTransitionState } from '../state/GalleryDetailTransitionState'
 import { NhGallerySummary } from '../model/NhGallery'
 import { LengthMetrics } from '@kit.ArkUI'
 import { ThemeTokens } from '../theme/ThemeTokens'
@@ -32,6 +34,18 @@ const MEDIUM_COVER_MIN_FILL_DELTA: number = 0.2
 export struct GalleryMediumCard {
   @Require @Param gallery: NhGallerySummary
   @Param selected: boolean = false
+  @Param captionOnly: boolean = false
+  @Param titleMoving: boolean = false
+  @Param rigFields: FeedCardRig | undefined = undefined
+  @Param reorderKey: string = ''
+  @Local titleRoute: GalleryDetailTransitionState = connectGalleryDetailTransition()
+  private headingController: TextController = new TextController()
+  private headingId(): string {
+    if (!this.transitionCoverId) return ''
+    const flight = this.titleRoute.heading
+    const id = this.transitionCoverId + '-heading'
+    return flight.source === id && flight.text !== this.gallery.displayTitle() ? '' : id
+  }
   @Param transitionCoverId: string = ''
   /** Measured by the shared List host; used only by adaptive LIST rows. */
   @Param listContentWidth: number = 0
@@ -158,6 +172,7 @@ export struct GalleryMediumCard {
   }
 
   private resolveLetterboxColor(): void {
+    if (this.captionOnly) return
     if (!this.shouldUseGradientLetterboxBackground()) {
       return
     }
@@ -244,7 +259,111 @@ export struct GalleryMediumCard {
     })
   }
 
+  @Builder
+  private RowCaption() {
+    Column({ space: ThemeTokens.SPACE_XS }) {
+      Text(this.gallery.displayTitle(), { controller: this.headingController })
+        .onAppear((): void => {
+          if (this.transitionCoverId) GalleryHeadingFlight.layouts.set(this.headingController, (): string => this.headingId())
+        })
+        .onDisAppear((): void => { GalleryHeadingFlight.layouts.delete(this.headingController) })
+        .id(this.headingId() || (this.reorderKey ? this.reorderKey + ':title' : ''))
+        .visibility(this.titleMoving || (this.titleRoute.heading.omit.length > 0 &&
+          this.titleRoute.heading.omit === this.headingId()) ? Visibility.Hidden : Visibility.Visible)
+        .attributeModifier(this.rigFields?.title)
+        .fontSize(ThemeTokens.FONT_SIZE_BODY)
+        .fontColor(ThemeTokens.TEXT_PRIMARY)
+        .lineHeight(ThemeTokens.LINE_HEIGHT_TITLE)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+
+      if (this.gallery.japaneseTitle.length > 0 && this.gallery.japaneseTitle !== this.gallery.displayTitle()) {
+        Text(this.gallery.japaneseTitle)
+          .id(this.reorderKey ? this.reorderKey + ':note' : '')
+          .attributeModifier(this.rigFields?.note)
+          .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+          .fontColor(ThemeTokens.TEXT_SECONDARY)
+          .lineHeight(ThemeTokens.LINE_HEIGHT_BODY)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+
+      if (this.usesFixedHeight()) {
+        // The fixed 204vp card needs a bounded middle region: tags may
+        // wrap, but they must never displace the foot-anchored metadata or
+        // escape the clipped card on a narrow pane.
+        Column() {
+          GalleryTagStrip({ tags: this.gallery.tags, maxTags: 8 })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .clip(true)
+        .alignItems(HorizontalAlign.Start)
+      } else {
+        // NextE adaptive flow: the tags float centered between two springs
+        // and the card grows to fit every wrapped row.
+        Blank()
+        GalleryTagStrip({ tags: this.gallery.tags, maxTags: 8 })
+        Blank()
+      }
+      Row({ space: ThemeTokens.SPACE_XS }) {
+        if (this.gallery.languageCode().length > 0) {
+          Text(this.gallery.languageCode())
+          .id(this.reorderKey ? this.reorderKey + ':language' : '')
+          .attributeModifier(this.rigFields?.language)
+            .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+            .fontColor(ThemeTokens.TEXT_TERTIARY)
+        }
+        Blank()
+        if (this.favoriteLabel().length > 0) {
+          Row({ space: 2 }) {
+            SymbolGlyph($r('sys.symbol.heart_fill'))
+              .fontSize(ThemeTokens.FONT_SIZE_TINY)
+              .fontColor([ThemeTokens.BRAND])
+            Text(this.favoriteLabel())
+          .id(this.reorderKey ? this.reorderKey + ':favorite' : '')
+          .attributeModifier(this.rigFields?.favorite)
+              .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+              .fontColor(ThemeTokens.TEXT_TERTIARY)
+          }
+          .alignItems(VerticalAlign.Center)
+        }
+        Text(`${this.gallery.pageCount}P`)
+          .id(this.reorderKey ? this.reorderKey + ':pages' : '')
+          .attributeModifier(this.rigFields?.pages)
+          .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+          .fontColor(ThemeTokens.TEXT_SECONDARY)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+    }
+    .layoutWeight(1)
+    .alignItems(HorizontalAlign.Start)
+    .padding({
+      left: ThemeTokens.SPACE_SM,
+      right: ThemeTokens.SPACE_MD,
+      top: ThemeTokens.SPACE_SM,
+      bottom: ThemeTokens.SPACE_SM,
+    })
+    .constraintSize(
+      this.usesFixedHeight()
+        ? { minHeight: MEDIUM_COVER_HEIGHT, maxHeight: MEDIUM_COVER_HEIGHT }
+        : { minHeight: this.minimumAdaptiveHeight() },
+    )
+  }
+
   build() {
+    if (this.captionOnly) {
+      this.RowCaption()
+    } else {
+      this.StandaloneCard()
+    }
+  }
+
+  @Builder
+  private StandaloneCard() {
     // Flex with ItemAlign.Stretch (NextE parity): the text column defines the
     // row height in adaptive mode and the cover slot stretches to it; in fixed
     // mode the pinned 204vp constraint defines it. An explicit cover height
@@ -270,81 +389,7 @@ export struct GalleryMediumCard {
         }
       })
 
-      Column({ space: ThemeTokens.SPACE_XS }) {
-        Text(this.gallery.displayTitle())
-          .fontSize(ThemeTokens.FONT_SIZE_BODY)
-          .fontColor(ThemeTokens.TEXT_PRIMARY)
-          .lineHeight(ThemeTokens.LINE_HEIGHT_TITLE)
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-
-        if (this.gallery.japaneseTitle.length > 0 && this.gallery.japaneseTitle !== this.gallery.displayTitle()) {
-          Text(this.gallery.japaneseTitle)
-            .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-            .fontColor(ThemeTokens.TEXT_SECONDARY)
-            .lineHeight(ThemeTokens.LINE_HEIGHT_BODY)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-        }
-
-        if (this.usesFixedHeight()) {
-          // The fixed 204vp card needs a bounded middle region: tags may
-          // wrap, but they must never displace the foot-anchored metadata or
-          // escape the clipped card on a narrow pane.
-          Column() {
-            GalleryTagStrip({ tags: this.gallery.tags, maxTags: 8 })
-          }
-          .width('100%')
-          .layoutWeight(1)
-          .clip(true)
-          .alignItems(HorizontalAlign.Start)
-        } else {
-          // NextE adaptive flow: the tags float centered between two springs
-          // and the card grows to fit every wrapped row.
-          Blank()
-          GalleryTagStrip({ tags: this.gallery.tags, maxTags: 8 })
-          Blank()
-        }
-        Row({ space: ThemeTokens.SPACE_XS }) {
-          if (this.gallery.languageCode().length > 0) {
-            Text(this.gallery.languageCode())
-              .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-              .fontColor(ThemeTokens.TEXT_TERTIARY)
-          }
-          Blank()
-          if (this.favoriteLabel().length > 0) {
-            Row({ space: 2 }) {
-              SymbolGlyph($r('sys.symbol.heart_fill'))
-                .fontSize(ThemeTokens.FONT_SIZE_TINY)
-                .fontColor([ThemeTokens.BRAND])
-              Text(this.favoriteLabel())
-                .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-                .fontColor(ThemeTokens.TEXT_TERTIARY)
-            }
-            .alignItems(VerticalAlign.Center)
-          }
-          Text(`${this.gallery.pageCount}P`)
-            .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-            .fontColor(ThemeTokens.TEXT_SECONDARY)
-        }
-        .width('100%')
-        .alignItems(VerticalAlign.Center)
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .padding({
-        left: ThemeTokens.SPACE_SM,
-        right: ThemeTokens.SPACE_MD,
-        top: ThemeTokens.SPACE_SM,
-        bottom: ThemeTokens.SPACE_SM,
-      })
-      .constraintSize(
-        this.usesFixedHeight()
-          ? { minHeight: MEDIUM_COVER_HEIGHT, maxHeight: MEDIUM_COVER_HEIGHT }
-          : { minHeight: this.minimumAdaptiveHeight() },
-      )
+      this.RowCaption()
     }
     .width('100%')
     .borderRadius(ThemeTokens.RADIUS_MD)

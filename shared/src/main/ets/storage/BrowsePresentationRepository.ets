@@ -1,3 +1,4 @@
+import { TestLayoutIsolation } from '../settings/TestLayoutIsolation'
 import { common } from '@kit.AbilityKit'
 import { relationalStore } from '@kit.ArkData'
 import { NhBrowsePresentation } from '../model/NhBrowsePresentation'
@@ -115,6 +116,10 @@ export class BrowsePresentationRepository {
   static save(context: common.UIAbilityContext, mode: NhBrowsePresentation): Promise<void> {
     const normalized: NhBrowsePresentation = BrowsePresentationRepository.normalize(mode)
     connectBrowsePresentation().mode = normalized
+    if (TestLayoutIsolation.isEnabled()) {
+      TestLayoutIsolation.putString(BROWSE_PRESENTATION_KEY, normalized)
+      return Promise.resolve()
+    }
     return BrowsePresentationRepository.enqueueWrite(async (): Promise<void> => {
       const store: relationalStore.RdbStore = await LocalDataStore.open(context)
       await store.executeSql(SQL_UPSERT_PRESENTATION, [BROWSE_PRESENTATION_KEY, normalized])
@@ -133,6 +138,10 @@ export class BrowsePresentationRepository {
     const normalized: number = clampGalleryColumnWidth(width)
     connectBrowsePresentation().setColumnWidthFor(mode, normalized)
     const key: string = BrowsePresentationRepository.columnWidthKey(mode)
+    if (TestLayoutIsolation.isEnabled()) {
+      TestLayoutIsolation.putString(key, normalized.toString())
+      return Promise.resolve()
+    }
     return BrowsePresentationRepository.enqueueWrite(async (): Promise<void> => {
       const store: relationalStore.RdbStore = await LocalDataStore.open(context)
       await store.executeSql(SQL_UPSERT_PRESENTATION, [key, normalized.toString()])
@@ -141,6 +150,10 @@ export class BrowsePresentationRepository {
 
   static saveShowGalleryTags(context: common.UIAbilityContext, value: boolean): Promise<void> {
     connectBrowsePresentation().showGalleryTags = value
+    if (TestLayoutIsolation.isEnabled()) {
+      TestLayoutIsolation.putString(SHOW_GALLERY_TAGS_KEY, value ? '1' : '0')
+      return Promise.resolve()
+    }
     return BrowsePresentationRepository.enqueueWrite(async (): Promise<void> => {
       const store: relationalStore.RdbStore = await LocalDataStore.open(context)
       await store.executeSql(SQL_UPSERT_PRESENTATION, [SHOW_GALLERY_TAGS_KEY, value ? '1' : '0'])
@@ -149,6 +162,10 @@ export class BrowsePresentationRepository {
 
   static saveShowTranslatedTagLabels(context: common.UIAbilityContext, value: boolean): Promise<void> {
     connectBrowsePresentation().showTranslatedTagLabels = value
+    if (TestLayoutIsolation.isEnabled()) {
+      TestLayoutIsolation.putString(SHOW_TRANSLATED_TAG_LABELS_KEY, value ? '1' : '0')
+      return Promise.resolve()
+    }
     return BrowsePresentationRepository.enqueueWrite(async (): Promise<void> => {
       const store: relationalStore.RdbStore = await LocalDataStore.open(context)
       await store.executeSql(SQL_UPSERT_PRESENTATION, [SHOW_TRANSLATED_TAG_LABELS_KEY, value ? '1' : '0'])
@@ -157,6 +174,10 @@ export class BrowsePresentationRepository {
 
   static saveListCardFixedHeight(context: common.UIAbilityContext, value: boolean): Promise<void> {
     connectBrowsePresentation().listCardFixedHeight = value
+    if (TestLayoutIsolation.isEnabled()) {
+      TestLayoutIsolation.putString(LIST_CARD_FIXED_HEIGHT_KEY, value ? '1' : '0')
+      return Promise.resolve()
+    }
     return BrowsePresentationRepository.enqueueWrite(async (): Promise<void> => {
       const store: relationalStore.RdbStore = await LocalDataStore.open(context)
       await store.executeSql(SQL_UPSERT_PRESENTATION, [LIST_CARD_FIXED_HEIGHT_KEY, value ? '1' : '0'])
@@ -164,6 +185,8 @@ export class BrowsePresentationRepository {
   }
 
   private static async readValue(store: relationalStore.RdbStore, key: string): Promise<string> {
+    const trial = TestLayoutIsolation.getString(key)
+    if (trial !== undefined) return trial
     let rows: relationalStore.ResultSet | null = null
     try {
       rows = await store.querySql(SQL_SELECT_PRESENTATION, [key])

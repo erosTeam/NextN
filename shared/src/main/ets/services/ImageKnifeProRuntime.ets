@@ -114,6 +114,21 @@ export class ImageKnifeProRuntime {
     return out
   }
 
+  static async coverFile(context: common.UIAbilityContext, url: string): Promise<string> {
+    ImageKnifeProRuntime.initialize(context)
+    const option: ImageKnifeOptionV2 = new ImageKnifeOptionV2()
+    option.loadSrc = url
+    option.context = context
+    option.headerOption = ImageKnifeProRuntime.defaultHeaders()
+    option.writeCacheStrategy = CacheStrategy.DEFAULT
+    option.priority = Priority.LOW
+    option.httpOption = {
+      connectTimeout: EH_THUMBNAIL_CONNECT_TIMEOUT_MS,
+      readTimeout: EH_THUMBNAIL_READ_TIMEOUT_MS,
+    }
+    return ImageKnife.getInstance().preloadCache(option)
+  }
+
   static async clearCache(): Promise<void> {
     try {
       const imageKnife: ImageKnife = ImageKnife.getInstance()

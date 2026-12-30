@@ -8,6 +8,7 @@ import { webview } from '@kit.ArkWeb'
 import {
   BrowsePresentationService,
   CatalogPreferencesService,
+  MotionSettings,
   CoverBackgroundSettings,
   GalleryTitleSettings,
   GalleryDetailTransitionSettings,
@@ -19,6 +20,8 @@ import {
   HomeTabSettings,
   ImmersiveMaterialSettings,
   LayoutSafeAreaBridge,
+  CutoutRect,
+  CUTOUT_BOUNDARY_TOLERANCE_PX,
   AppStrings,
   CommentTranslationSettings,
   TextTranslationPromptProfileRepository,
@@ -228,6 +231,7 @@ export default class EntryAbility extends UIAbility {
       HomeTabSettings.restore(this.context),
       // Restore the optional NextE-style letterbox treatment before gallery
       // cards first mount. It is an appearance preference only.
+      MotionSettings.restore(this.context),
       CoverBackgroundSettings.restore(this.context),
       // Detail title ordering is restored before a Gallery destination can
       // render. It only reorders fields already included in the v2 response.
@@ -554,17 +558,41 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
-  private refreshSafeAreaInsets(win: window.Window, uiContext: UIContext): void {
-    const top: number = Math.max(
-      this.topHeight(win, uiContext, window.AvoidAreaType.TYPE_SYSTEM),
-      this.topHeight(win, uiContext, window.AvoidAreaType.TYPE_CUTOUT),
-    )
-    const bottom: number = Math.max(
-      this.bottomHeight(win, uiContext, window.AvoidAreaType.TYPE_SYSTEM),
-      this.bottomHeight(win, uiContext, window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR),
-      this.bottomHeight(win, uiContext, window.AvoidAreaType.TYPE_SYSTEM_GESTURE),
-    )
-    LayoutSafeAreaBridge.publishInsets(top, bottom)
+  private refreshSafeAreaInsets(win: window.Window, uiCtx: UIContext): void {
+    try {
+      const systemTop: number = this.topHeight(win, uiCtx, window.AvoidAreaType.TYPE_SYSTEM)
+      const top: number = Math.max(systemTop, this.topHeight(win, uiCtx, window.AvoidAreaType.TYPE_CUTOUT))
+      const bottom: number = Math.max(
+        this.bottomHeight(win, uiCtx, window.AvoidAreaType.TYPE_SYSTEM),
+        this.bottomHeight(win, uiCtx, window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR),
+        this.bottomHeight(win, uiCtx, window.AvoidAreaType.TYPE_SYSTEM_GESTURE),
+      )
+      const cutout = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT)
+      this.publishContentCutout(win, uiCtx, cutout, top, bottom)
+      LayoutSafeAreaBridge.publishInsets(top, bottom, systemTop)
+    } catch (error) {
+      LayoutSafeAreaBridge.publishInsets(FALLBACK_TOP_AVOID, FALLBACK_BOTTOM_AVOID)
+      LayoutSafeAreaBridge.publishCutoutLayout(undefined)
+    }
+  }
+
+  private publishContentCutout(win: window.Window, uiCtx: UIContext, cutout: window.AvoidArea,
+    topInset: number, bottomInset: number): void {
+    try {
+      const bounds = win.getWindowProperties().windowRect
+      const toVp = (rect: window.Rect): CutoutRect => ({
+        left: uiCtx.px2vp(rect.left), top: uiCtx.px2vp(rect.top),
+        width: uiCtx.px2vp(rect.width), height: uiCtx.px2vp(rect.height),
+      })
+      LayoutSafeAreaBridge.publishCutoutLayout({
+        window: toVp({ left: 0, top: 0, width: bounds.width, height: bounds.height }),
+        left: toVp(cutout.leftRect), right: toVp(cutout.rightRect),
+        topInset, bottomInset,
+        boundaryTolerance: uiCtx.px2vp(CUTOUT_BOUNDARY_TOLERANCE_PX),
+      })
+    } catch (_error) {
+      LayoutSafeAreaBridge.publishCutoutLayout(undefined)
+    }
   }
 
   private topHeight(win: window.Window, uiContext: UIContext, type: window.AvoidAreaType): number {

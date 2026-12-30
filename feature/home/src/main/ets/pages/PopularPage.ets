@@ -96,7 +96,7 @@ export struct PopularPage {
         this.refreshController.requestRefresh()
         return
       }
-      this.scroller.scrollToIndex(0)
+      this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false })
       this.refresh()
     })
   }
@@ -236,6 +236,7 @@ export struct PopularPage {
 
   build() {
     GalleryCollectionBody({
+      active: this.isActive(),
       galleries: this.galleries,
       // Only the retained Home source receives its own NextE-style profile
       // override. The legacy pushed route remains a global Browse consumer.

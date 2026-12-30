@@ -1,3 +1,4 @@
+import { TestLayoutIsolation } from './TestLayoutIsolation'
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
 import {
@@ -13,7 +14,7 @@ const READER_THUMBNAIL_ENABLED_KEY: string = 'reader_thumbnail_transition_enable
 
 /** Single persistence writer for Gallery Detail and Reader thumbnail transitions. */
 export class GalleryDetailTransitionSettings {
-  static readonly DEFAULT_MODE: string = GalleryDetailTransitionMode.SEAMLESS
+  static readonly DEFAULT_MODE: string = GalleryDetailTransitionMode.COVER_EXPAND
 
   static normalize(mode: string): string {
     if (
@@ -30,16 +31,18 @@ export class GalleryDetailTransitionSettings {
     try {
       const store: preferences.Preferences = await preferences.getPreferences(context, LAYOUT_STORE)
       const state: GalleryDetailTransitionSettingsState = connectGalleryDetailTransitionSettings()
-      const storedMode: string = store.getSync(DETAIL_MODE_KEY, '') as string
+      const storedMode: string = TestLayoutIsolation.getString(DETAIL_MODE_KEY) ?? store.getSync(DETAIL_MODE_KEY, '') as string
       if (storedMode.length > 0) {
         state.mode = GalleryDetailTransitionSettings.normalize(storedMode)
-      } else {
+      } else if (store.hasSync(LEGACY_DETAIL_ENABLED_KEY)) {
         const legacyEnabled: boolean = store.getSync(LEGACY_DETAIL_ENABLED_KEY, true) as boolean
         state.mode = legacyEnabled
           ? GalleryDetailTransitionMode.SEAMLESS
           : GalleryDetailTransitionMode.SYSTEM
+      } else {
+        state.mode = GalleryDetailTransitionSettings.DEFAULT_MODE
       }
-      state.readerThumbnailEnabled = store.getSync(
+      state.readerThumbnailEnabled = TestLayoutIsolation.getBoolean(READER_THUMBNAIL_ENABLED_KEY) ?? store.getSync(
         READER_THUMBNAIL_ENABLED_KEY,
         state.mode !== GalleryDetailTransitionMode.SYSTEM,
       ) as boolean
@@ -49,6 +52,10 @@ export class GalleryDetailTransitionSettings {
   static async setMode(context: common.UIAbilityContext, mode: string): Promise<void> {
     const normalized: string = GalleryDetailTransitionSettings.normalize(mode)
     connectGalleryDetailTransitionSettings().mode = normalized
+    if (TestLayoutIsolation.isEnabled()) {
+      TestLayoutIsolation.putString(DETAIL_MODE_KEY, normalized)
+      return
+    }
     try {
       const store: preferences.Preferences = await preferences.getPreferences(context, LAYOUT_STORE)
       store.putSync(DETAIL_MODE_KEY, normalized)
@@ -62,6 +69,10 @@ export class GalleryDetailTransitionSettings {
     enabled: boolean,
   ): Promise<void> {
     connectGalleryDetailTransitionSettings().readerThumbnailEnabled = enabled
+    if (TestLayoutIsolation.isEnabled()) {
+      TestLayoutIsolation.putBoolean(READER_THUMBNAIL_ENABLED_KEY, enabled)
+      return
+    }
     try {
       const store: preferences.Preferences = await preferences.getPreferences(context, LAYOUT_STORE)
       store.putSync(READER_THUMBNAIL_ENABLED_KEY, enabled)

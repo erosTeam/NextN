@@ -937,3 +937,13 @@ export { COMIC_TRANSLATION_DEFAULT_SOURCE_LANGUAGE, COMIC_TRANSLATION_DEFAULT_TA
 export { COMIC_VISUAL_ROUTE_KOHARU } from './settings/KoharuServerEndpoint'
 export { MangaTranslatorUiAccount, MangaTranslatorUiAccountStore } from './settings/MangaTranslatorUiAccountStore'
 export { MangaWebSettings, MangaWebSettingsSnapshot } from './settings/MangaWebSettings'
+
+export { AnimationSpeed, MotionSettingsState, connectMotionSettings, MotionPolicy, appMotion, AppMotionProfile } from './state/MotionSettings'
+export { MotionSettings } from './settings/MotionSettings'
+export { TestLayoutIsolation } from './settings/TestLayoutIsolation'
+export { SubTabCapsuleSurface } from './components/SubTabBar'
+export { GalleryHeadingRun, GalleryHeadingFlight } from './state/GalleryDetailTransitionState'
+export { GalleryListReorderState, ReorderRect, connectGalleryListReorder } from './state/GalleryListReorderState'
+export { ImageKnifeProRuntime } from './services/ImageKnifeProRuntime'
+export { ThumbnailGridMotionController, ThumbnailGridRect, computeThumbGridRect, computeThumbGridTotalHeight,
+  THUMBNAIL_DEFAULT_LABEL_H } from './state/ThumbnailGridMotion'

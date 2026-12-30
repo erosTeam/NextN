@@ -1,3 +1,5 @@
+import { FeedCardRig } from './GalleryFeedMotionRig'
+import { GalleryHeadingFlight, connectGalleryDetailTransition, GalleryDetailTransitionState } from '../state/GalleryDetailTransitionState'
 import { NhGallerySummary } from '../model/NhGallery'
 import { ThemeTokens } from '../theme/ThemeTokens'
 import { AppStrings } from '../i18n/AppStrings'
@@ -55,6 +57,18 @@ export function galleryGridReuseId(gallery: NhGallerySummary): string {
 export struct GalleryGridCard {
   @Require @Param gallery: NhGallerySummary
   @Param selected: boolean = false
+  @Param captionOnly: boolean = false
+  @Param titleMoving: boolean = false
+  @Param rigFields: FeedCardRig | undefined = undefined
+  @Param reorderKey: string = ''
+  @Local titleRoute: GalleryDetailTransitionState = connectGalleryDetailTransition()
+  private headingController: TextController = new TextController()
+  private headingId(): string {
+    if (!this.transitionCoverId) return ''
+    const flight = this.titleRoute.heading
+    const id = this.transitionCoverId + '-heading'
+    return flight.source === id && flight.text !== this.gallery.displayTitle() ? '' : id
+  }
   @Param transitionCoverId: string = ''
   @Local hasThumbnailError: boolean = false
   @Local coverBackground: CoverBackgroundState = connectCoverBackground()
@@ -137,6 +151,7 @@ export struct GalleryGridCard {
   }
 
   private resolveLetterboxColor(): void {
+    if (this.captionOnly) return
     if (!this.shouldUseGradientLetterboxBackground()) {
       return
     }
@@ -201,6 +216,8 @@ export struct GalleryGridCard {
   @Builder
   private CoverMeta() {
     Text(`${this.gallery.pageCount}P`)
+          .id(this.reorderKey ? this.reorderKey + ':pages' : '')
+          .attributeModifier(this.rigFields?.pages)
       .fontSize(ThemeTokens.FONT_SIZE_TINY)
       .fontWeight(FontWeight.Medium)
       .fontColor(ThemeTokens.TEXT_ON_BRAND)
@@ -280,7 +297,15 @@ export struct GalleryGridCard {
   @Builder
   private Info() {
     Column({ space: ThemeTokens.SPACE_XS }) {
-      Text(this.gallery.displayTitle())
+      Text(this.gallery.displayTitle(), { controller: this.headingController })
+        .onAppear((): void => {
+          if (this.transitionCoverId) GalleryHeadingFlight.layouts.set(this.headingController, (): string => this.headingId())
+        })
+        .onDisAppear((): void => { GalleryHeadingFlight.layouts.delete(this.headingController) })
+        .id(this.headingId() || (this.reorderKey ? this.reorderKey + ':title' : ''))
+        .visibility(this.titleMoving || (this.titleRoute.heading.omit.length > 0 &&
+          this.titleRoute.heading.omit === this.headingId()) ? Visibility.Hidden : Visibility.Visible)
+        .attributeModifier(this.rigFields?.title)
         .fontSize(ThemeTokens.FONT_SIZE_BODY)
         .fontColor(ThemeTokens.TEXT_PRIMARY)
         .maxLines(2)
@@ -309,6 +334,15 @@ export struct GalleryGridCard {
   }
 
   build() {
+    if (this.captionOnly) {
+      this.Info()
+    } else {
+      this.StandaloneCard()
+    }
+  }
+
+  @Builder
+  private StandaloneCard() {
     Column({ space: ThemeTokens.SPACE_XS }) {
       this.Cover()
       this.Info()

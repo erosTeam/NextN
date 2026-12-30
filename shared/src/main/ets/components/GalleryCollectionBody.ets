@@ -1,3 +1,6 @@
+import { GalleryFeedCanvas } from './GalleryFeedCanvas'
+import { GalleryFeedLayout } from './GalleryFeedCard'
+import { isGalleryFeedMode } from '../state/BrowsePresentationState'
 import { AppStrings } from '../i18n/AppStrings'
 import { NhBrowsePresentation } from '../model/NhBrowsePresentation'
 import { NhGallerySummary } from '../model/NhGallery'
@@ -34,6 +37,24 @@ import { PullRefreshWaterFlowScaffold } from './PullRefreshWaterFlowScaffold'
 export struct GalleryCollectionBody {
   @Require @Param galleries: NhGallerySummary[]
   /** Home sources may pin a renderer; all other collection callers follow the shared setting. */
+  @Param active: boolean = true
+  @Local private feed: GalleryFeedLayout = new GalleryFeedLayout()
+
+  aboutToAppear(): void {
+    this.feed.mode = this.effectivePresentation()
+    this.feed.replace(this.galleries)
+  }
+
+  @Monitor('galleries', 'galleries.length')
+  feedRowsChanged(): void {
+    this.feed.replace(this.galleries)
+  }
+
+  @Monitor('presentationOverride', 'browsePresentation.mode')
+  feedModeChanged(): void {
+    this.feed.mode = this.effectivePresentation()
+  }
+
   @Param presentationOverride: NhBrowsePresentation | null = null
   /** A Home split peer may mark one loaded card; all other callers leave this at zero. */
   @Param selectedGalleryId: number = 0
@@ -69,7 +90,7 @@ export struct GalleryCollectionBody {
   @Param backToTop: boolean = true
   @Event onRefresh?: () => Promise<void>
   @Event onRetry?: () => void
-  @Event onLoadMore?: () => void
+  @Event onLoadMore?: () => Promise<void>
   /** Separate footer retry preserves callers that gate tail reach-end after an error. */
   @Event onRetryLoadMore?: () => void
   @Event onOpenGallery?: (galleryId: number, seed?: NhGallerySummary) => void
@@ -124,9 +145,9 @@ export struct GalleryCollectionBody {
     }
   }
 
-  private requestLoadMore(): void {
+  private async requestLoadMore(): Promise<void> {
     if (this.onLoadMore) {
-      this.onLoadMore()
+      await this.onLoadMore()
     }
   }
 
@@ -145,7 +166,7 @@ export struct GalleryCollectionBody {
     }
   }
 
-  private openGallery(galleryId: number, seed?: NhGallerySummary): void {
+  private openGallery(galleryId: number, seed?: NhGallerySummary, current: () => boolean = (): boolean => true): void {
     if (galleryId <= 0 || !this.onOpenGallery) {
       return
     }
@@ -167,6 +188,7 @@ export struct GalleryCollectionBody {
       this.galleryDetailSourceCardRadius(),
       this.galleryDetailSourceCoverRadius(),
       this.galleryDetailSourceSurfaceId(),
+      current, seed, this.effectivePresentation(),
     )
   }
 
@@ -421,6 +443,7 @@ export struct GalleryCollectionBody {
         horizontalPadding: ThemeTokens.GALLERY_GRID_GAP,
         topPadding: this.effectiveTopPadding(),
         bottomPadding: this.bottomPadding,
+        floatingBottomClearance: this.bottomPadding === ThemeTokens.ROOT_FLOATING_TAB_RESERVE ? this.bottomPadding : 0,
         contentItemCount: this.contentItemCount(),
         fullRowContentIndexes: this.fullRowContentIndexes(),
         backToTop: this.backToTop,
@@ -459,6 +482,7 @@ export struct GalleryCollectionBody {
         horizontalPadding: ThemeTokens.GALLERY_GRID_GAP,
         topPadding: this.effectiveTopPadding(),
         bottomPadding: this.bottomPadding,
+        floatingBottomClearance: this.bottomPadding === ThemeTokens.ROOT_FLOATING_TAB_RESERVE ? this.bottomPadding : 0,
         contentItemCount: this.contentItemCount(),
         fullRowContentIndexes: this.fullRowContentIndexes(),
         backToTop: this.backToTop,
@@ -497,6 +521,7 @@ export struct GalleryCollectionBody {
         horizontalPadding: ThemeTokens.GALLERY_GRID_GAP,
         topPadding: this.effectiveTopPadding(),
         bottomPadding: this.bottomPadding,
+        floatingBottomClearance: this.bottomPadding === ThemeTokens.ROOT_FLOATING_TAB_RESERVE ? this.bottomPadding : 0,
         contentItemCount: this.contentItemCount(),
         fullRowContentIndexes: this.fullRowContentIndexes(),
         backToTop: this.backToTop,
@@ -535,6 +560,7 @@ export struct GalleryCollectionBody {
         horizontalPadding: ThemeTokens.GALLERY_GRID_GAP,
         topPadding: this.effectiveTopPadding(),
         bottomPadding: this.bottomPadding,
+        floatingBottomClearance: this.bottomPadding === ThemeTokens.ROOT_FLOATING_TAB_RESERVE ? this.bottomPadding : 0,
         contentItemCount: this.contentItemCount(),
         fullRowContentIndexes: this.fullRowContentIndexes(),
         backToTop: this.backToTop,
@@ -571,6 +597,7 @@ export struct GalleryCollectionBody {
           : 0,
         topPadding: this.effectiveTopPadding(),
         bottomPadding: this.bottomPadding,
+        floatingBottomClearance: this.bottomPadding === ThemeTokens.ROOT_FLOATING_TAB_RESERVE ? this.bottomPadding : 0,
         itemCount: this.contentItemCount(),
         normalizeContentIndexes: true,
         backToTop: this.backToTop,
@@ -617,7 +644,36 @@ export struct GalleryCollectionBody {
       } else if (this.galleries.length === 0) {
         PageEmptyState({ message: this.emptyMessage })
       } else {
-        this.CollectionContent()
+        if (this.normalizedLeadingItemCount() === 0 && isGalleryFeedMode(this.effectivePresentation())) {
+          GalleryFeedCanvas({
+            feed: this.feed, scope: this.transitionScope, scroller: this.scroller,
+            controller: this.controller, refreshEnabled: this.refreshEnabled,
+            selectedGalleryId: this.selectedGalleryId, active: this.active,
+            backToTop: this.backToTop, topPadding: this.effectiveTopPadding(), bottomPadding: this.bottomPadding,
+            floatingBottomClearance: this.bottomPadding === ThemeTokens.ROOT_FLOATING_TAB_RESERVE ? this.bottomPadding : 0,
+            populationVersion: (): number => this.feed.revision,
+            populationScope: (): string => this.transitionScope,
+            footerContent: (): void => { this.CollectionFooter() },
+            onRefresh: async (): Promise<void> => { await this.refreshCollection() },
+            onBottomRefresh: (): Promise<void> => this.requestLoadMore(),
+            canStartBottomRefresh: (): boolean => this.canLoadMore && !this.isLoadingMore &&
+              !this.isRefreshing && this.loadMoreErrorMessage.length === 0,
+            onLoad: (): void => { this.requestLoadMore() },
+            onScrollIndex: (start: number, end: number): void => {
+              this.onListVisibleRange(end)
+              this.onListPrefetchRange(start, end)
+            },
+            onDidScroll: (offset: number, state: ScrollState): void => { this.onDidScroll?.(offset, state) },
+            onUserScroll: (): void => { this.onUserScroll?.() },
+            open: (row: NhGallerySummary, mode: string, current: () => boolean): void => {
+              if (current() && mode === this.effectivePresentation()) {
+                this.openGallery(row.id, row, (): boolean => current() && mode === this.effectivePresentation())
+              }
+            },
+          })
+        } else {
+          this.CollectionContent()
+        }
       }
     }
     .width('100%')

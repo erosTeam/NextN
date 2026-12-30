@@ -2,16 +2,16 @@ import { ThemeTokens } from '../theme/ThemeTokens'
 
 // ErosN's catalog corner signal is deliberately small: it only marks a
 // non-default language and must not become a generic category ribbon.
-const LANGUAGE_BADGE_W: number = 38
-const LANGUAGE_BADGE_H: number = 28
+export const LANGUAGE_BADGE_W: number = 38
+export const LANGUAGE_BADGE_H: number = 28
 const LANGUAGE_BADGE_TEXT_W: number = 24
 const LANGUAGE_BADGE_TEXT_H: number = 12
-const LANGUAGE_BADGE_DEFAULT_TEXT_CENTER_X_RATIO: number = 0.58
-const LANGUAGE_BADGE_DEFAULT_TEXT_CENTER_Y_RATIO: number = 0.37
+export const LANGUAGE_BADGE_DEFAULT_TEXT_CENTER_X_RATIO: number = 0.58
+export const LANGUAGE_BADGE_DEFAULT_TEXT_CENTER_Y_RATIO: number = 0.37
 export const LANGUAGE_BADGE_COMPACT_TEXT_CENTER_X_RATIO: number = 0.62
 export const LANGUAGE_BADGE_COMPACT_TEXT_CENTER_Y_RATIO: number = 0.35
-const LANGUAGE_BADGE_TEXT_SIZE: number = 10
-const LANGUAGE_BADGE_TEXT_ANGLE: number =
+export const LANGUAGE_BADGE_TEXT_SIZE: number = 10
+export const LANGUAGE_BADGE_TEXT_ANGLE: number =
   Math.atan(LANGUAGE_BADGE_H / LANGUAGE_BADGE_W) * 180 / Math.PI
 const LANGUAGE_BADGE_OPACITY: number = 0.8
 

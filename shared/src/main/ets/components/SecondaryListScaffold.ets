@@ -1,3 +1,4 @@
+import { CutoutRect, viewportFromArea, ContentSidePadding } from '../utils/ContentCutout'
 import { ThemeTokens } from '../theme/ThemeTokens'
 import { connectLayoutSafeArea, LayoutSafeAreaState } from '../state/LayoutSafeAreaState'
 import { currentScrollOffsetY, isUserScrollSource } from '../utils/ScrollUserInput'
@@ -12,6 +13,14 @@ import { currentScrollOffsetY, isUserScrollSource } from '../utils/ScrollUserInp
 @ComponentV2
 export struct SecondaryListScaffold {
   @BuilderParam content: () => void
+  @Local private contentViewport: CutoutRect | undefined = undefined
+  @Param floatingBottomClearance: number = 0
+
+  private contentSides(): ContentSidePadding {
+    return this.contentViewport ? this.layout.sidePadding(this.horizontalPadding, this.contentViewport,
+      true, this.floatingBottomClearance) : { left: this.horizontalPadding, right: this.horizontalPadding }
+  }
+
   layout: LayoutSafeAreaState = connectLayoutSafeArea()
   @Param scroller: Scroller = new Scroller()
   @Param listSpace: number = ThemeTokens.SPACE_SM - 2
@@ -54,7 +63,7 @@ export struct SecondaryListScaffold {
     .sticky(this.stickyHeaders ? StickyStyle.Header : StickyStyle.None)
     .width('100%')
     .height('100%')
-    .padding({ left: this.horizontalPadding, right: this.horizontalPadding })
+    .padding(this.contentSides())
     .clip(false)
     .edgeEffect(this.alwaysEnableEdgeSpring ? EdgeEffect.Spring : EdgeEffect.None, {
       alwaysEnabled: this.alwaysEnableEdgeSpring,
@@ -78,6 +87,7 @@ export struct SecondaryListScaffold {
       }
     })
     .onAreaChange((_oldValue: Area, newValue: Area): void => {
+        this.contentViewport = viewportFromArea(newValue)
       if (this.onListAreaChange) {
         this.onListAreaChange(newValue)
       }

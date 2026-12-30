@@ -1,3 +1,4 @@
+import { galleryCoverBitmapCache } from './GalleryCoverBitmapCache'
 import { image } from '@kit.ImageKit'
 import common from '@ohos.app.ability.common'
 import { NodeContent } from '@ohos.arkui.node'
@@ -51,6 +52,7 @@ export struct ImageKnifeProImageAdapter {
   @Param settleTimeoutMs: number = 0;
   @Param connectTimeoutMs: number = 0;
   @Param readTimeoutMs: number = 0;
+  @Param retainBitmap: boolean = false;
   @Param reloadToken: number = 0;
   @Event onComplete: () => void = () => {};
   @Event onImageInfo: (width: number, height: number) => void = (_width: number, _height: number) => {};
@@ -67,6 +69,8 @@ export struct ImageKnifeProImageAdapter {
   // monitor-based rebind is suppressed by V2 resetStateVarsOnReuse. Keeping the native root
   // here makes option construction and native update one lifecycle transaction.
   private nativeComponentId: string = '';
+  private appliedSrc: string = ''
+  private appliedTransition: ContentTransitionType = ContentTransitionType.IDENTITY
   private nativeRootAttached: boolean = false;
   private nativeRootSlot: NodeContent = new NodeContent();
 
@@ -136,10 +140,18 @@ export struct ImageKnifeProImageAdapter {
     if (!this.nativeRootAttached || this.nativeComponentId.length === 0) {
       return
     }
+    this.appliedTransition = this.contentTransition
     nativeNode.updateNodeContentTransition(this.nativeComponentId, this.contentTransition)
   }
 
   private applyOption(): void {
+    const changed = this.retainBitmap && this.appliedSrc.length > 0 && this.appliedSrc !== this.src
+    const transition = changed ? ContentTransitionType.IDENTITY : this.contentTransition
+    if (this.nativeRootAttached && this.nativeComponentId.length && this.appliedTransition !== transition) {
+      nativeNode.updateNodeContentTransition(this.nativeComponentId, transition)
+    }
+    this.appliedTransition = transition
+    this.appliedSrc = this.src
     this.clearTimers()
     this.requestEpoch += 1
     const epoch: number = this.requestEpoch
@@ -192,6 +204,9 @@ export struct ImageKnifeProImageAdapter {
           return
         }
         if (imageInfo.imageWidth > 0 && imageInfo.imageHeight > 0) {
+          if (this.retainBitmap && this.src === option.loadSrc) {
+            galleryCoverBitmapCache.remember(this.src, option, this.signature)
+          }
           this.onImageInfo(imageInfo.imageWidth, imageInfo.imageHeight)
         }
         this.markComplete(epoch)

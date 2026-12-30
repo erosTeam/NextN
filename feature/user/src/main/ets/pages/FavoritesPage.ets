@@ -141,7 +141,7 @@ export struct FavoritesPage {
         this.refreshController.requestRefresh()
         return
       }
-      this.scroller.scrollToIndex(0)
+      this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false })
       this.refresh()
     })
     // A mutation that completed while this retained tab was hidden keeps the
@@ -255,7 +255,7 @@ export struct FavoritesPage {
       this.titleActions.searchDraft = ''
       this.activeQuery = ''
       if (hadSubmittedQuery && this.canRequestAccountData()) {
-        this.scroller.scrollToIndex(0)
+        this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false })
         this.loadFirstPage(false)
       }
     }
@@ -317,7 +317,7 @@ export struct FavoritesPage {
     const normalized: string = value.trim()
     this.titleActions.searchDraft = normalized
     this.activeQuery = normalized
-    this.scroller.scrollToIndex(0)
+    this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false })
     if (this.canRequestAccountData()) {
       this.loadFirstPage(false)
     }
@@ -567,7 +567,7 @@ export struct FavoritesPage {
       if (ok) {
         this.closeJumpDialog()
         setTimeout((): void => {
-          this.scroller.scrollToIndex(0)
+          this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false })
         }, 50)
       } else {
         this.jumpPageError = AppStrings.get('common_load_failed')
@@ -789,9 +789,7 @@ export struct FavoritesPage {
             onRetry: (): void => {
               this.refresh()
             },
-            onLoadMore: (): void => {
-              this.loadMore()
-            },
+            onLoadMore: (): Promise<void> => this.loadMore(),
             onRetryLoadMore: (): void => {
               this.retryLoadMore()
             },

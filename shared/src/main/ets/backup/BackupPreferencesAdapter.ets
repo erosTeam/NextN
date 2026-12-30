@@ -1,4 +1,5 @@
 import { ReaderLayoutPresets, READER_PRESETS_KEY, commitReaderValues } from '../settings/ReaderLayoutPresets'
+import { MotionSettings } from '../settings/MotionSettings'
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
 import { BackupSecretDenylist } from './BackupSecretDenylist'
@@ -470,6 +471,7 @@ export class BackupPreferencesAdapter {
     await TabletLayoutSettings.restore(context)
     await ScreenOrientationSettings.restore(context)
     await HomeTabSettings.restore(context)
+    await MotionSettings.restore(context)
     await CoverBackgroundSettings.restore(context)
     await GalleryTitleSettings.restore(context)
     await GalleryDetailTransitionSettings.restore(context)

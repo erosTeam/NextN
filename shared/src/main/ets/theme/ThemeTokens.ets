@@ -183,6 +183,13 @@ export class ThemeTokens {
   static readonly DETAIL_COVER_HEIGHT: number = 175
   // NextE's default browse wall is a responsive cover grid, not a list of
   // generic rows. Keep its measured density and card rhythm as named tokens.
+  static readonly FOOTER_HEIGHT: number = 48
+  static readonly LIST_CARD_FIXED_HEIGHT: number = 204
+  static readonly LIST_CARD_WIDE_COVER_WIDTH: number = 142.8
+  static readonly LIST_CARD_COVER_ASPECT: number = 0.71
+  static readonly SIMPLE_THUMB_W: number = 72
+  static readonly SIMPLE_THUMB_H: number = 102
+  static readonly SIMPLE_DIVIDER: number = 0.5
   static readonly GALLERY_GRID_MIN_WIDTH: number = 106
   // NextE CoverWall uses a slightly wider cover-first column than the
   // metadata-bearing grid card, keeping the wall from becoming thumbnail-dense.

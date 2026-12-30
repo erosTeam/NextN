@@ -61,6 +61,10 @@ export struct GalleryVirtualPageThumbnailTile {
   @Param galleryId: number = 0
   @Require @Param page: NhGalleryPage
   @Require @Param pageIndex: number
+  @Param explicitWidth: number = 0
+  @Require @Param imageMotion: AttributeModifier<CommonAttribute>
+  @Require @Param radiusMotion: AttributeModifier<CommonAttribute>
+  @Require @Param labelMotion: AttributeModifier<CommonAttribute>
   @Param transitionSourceId: string = ''
   @Event onOpen?: (pageIndex: number, source: ReaderTrialEntrySource) => void
   @Local measuredWidth: number = 0
@@ -111,6 +115,7 @@ export struct GalleryVirtualPageThumbnailTile {
   }
 
   private frameWidth(): number {
+    if (this.explicitWidth > 0) return this.explicitWidth
     return this.measuredWidth > 0 ? this.measuredWidth : 112
   }
 
@@ -158,6 +163,7 @@ export struct GalleryVirtualPageThumbnailTile {
         .onAppear((): void => { this.sourceMounted = true; this.sourceMountEpoch += 1 })
         .onDisAppear((): void => { this.sourceMounted = false })
         .borderRadius(ThemeTokens.THUMB_RADIUS)
+        .attributeModifier(this.radiusMotion)
         .clip(true)
         .visibility(
           this.readerTransition.sourceHidden(this.transitionSourceId)
@@ -167,11 +173,13 @@ export struct GalleryVirtualPageThumbnailTile {
       }
       .width('100%')
       .aspectRatio(1 / PREVIEW_FRAME_ASPECT)
+      .attributeModifier(this.imageMotion)
       .clip(true)
       Text(`${this.pageIndex + 1}`)
         .fontSize(ThemeTokens.FONT_SIZE_TINY)
         .fontColor(ThemeTokens.TEXT_TERTIARY)
         .maxLines(1)
+        .attributeModifier(this.labelMotion)
     }
     .width('100%')
     .alignItems(HorizontalAlign.Center)

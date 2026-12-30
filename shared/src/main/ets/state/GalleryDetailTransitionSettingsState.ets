@@ -9,7 +9,7 @@ export enum GalleryDetailTransitionMode {
 /** Persisted preferences for GalleryDetail and Reader thumbnail transitions. */
 @ObservedV2
 export class GalleryDetailTransitionSettingsState {
-  @Trace mode: string = GalleryDetailTransitionMode.SEAMLESS
+  @Trace mode: string = GalleryDetailTransitionMode.COVER_EXPAND
   @Trace readerThumbnailEnabled: boolean = true
 }
 

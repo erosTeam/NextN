@@ -73,15 +73,34 @@ export struct NextNPullRefresh {
   @Local topIndicatorMounted: boolean = false
   @Local bottomIndicatorMounted: boolean = false
   private hapticFired: boolean = false
-  private touchStartX: number = 0
-  private touchStartY: number = 0
-  private touchStartPullOffset: number = 0
-  private touchStartBottomPullOffset: number = 0
-  private topEdgeDragStartY: number = 0
-  private bottomEdgeDragStartY: number = 0
-  private isTracking: boolean = false
-  private isBottomTracking: boolean = false
-  private isHorizontalGesture: boolean = false
+  @Event onNativeSpringEdgesChange: (edges: number) => void = (_edges: number): void => {}
+  @Event onTopPullOffsetChange?: (offset: number) => void
+  private touchStartX: number = 0;
+  private touchStartY: number = 0;
+  private topEdgeDragStartY: number = 0;
+  private bottomEdgeDragStartY: number = 0;
+  private touchActive: boolean = false;
+  private reservesTop: boolean = false;
+  private reservesBottom: boolean = false;
+  private isTracking: boolean = false;
+  private isBottomTracking: boolean = false;
+  private isHorizontalGesture: boolean = false;
+
+  private setTopPullOffset(offset: number): void {
+    if (this.pullOffset === offset) return
+    this.pullOffset = offset
+    this.onTopPullOffsetChange?.(offset)
+  }
+
+  private updateNativeSpringEdges(): void {
+    // Only a pull that starts at the edge can become a refresh. A scroll that starts in the body
+    // keeps its native spring through the drag and the fling, even if it reaches the edge first.
+    let edges: number = 0
+    if (!(this.touchActive && this.reservesTop) && !this.topIndicatorMounted) edges |= EffectEdge.START
+    if (!(this.touchActive && this.reservesBottom) && !this.bottomIndicatorMounted) edges |= EffectEdge.END
+    this.onNativeSpringEdgesChange(edges)
+  }
+
   private controllerAction: (() => void) | null = null
 
   aboutToAppear(): void {
@@ -120,19 +139,20 @@ export struct NextNPullRefresh {
     this.onScrollEnableChange(true)
     this.getUIContext().animateTo(
       { duration: ThemeTokens.REFRESH_ANIMATION_DURATION, curve: Curve.EaseOut },
-      (): void => {
-        this.pullOffset = target
+      () => {
+        this.setTopPullOffset(target)
       },
     )
     if (target === 0) {
       // Unmount AFTER the rebound finishes (ANIM_STATE_RESET_MS > ANIM_DURATION) so the indicator stays in
       // the tree for the whole collapse and fades out with the gap. Guard on pullOffset so a fresh pull that
       // started during the timeout window isn't torn down out from under the user.
-      setTimeout((): void => {
+      setTimeout(() => {
         if (this.pullOffset <= 0) {
           this.refreshState = 0
           this.hapticFired = false
           this.topIndicatorMounted = false
+          this.updateNativeSpringEdges()
         }
       }, ThemeTokens.REFRESH_STATE_RESET_MS)
     }
@@ -142,16 +162,17 @@ export struct NextNPullRefresh {
     this.onScrollEnableChange(true)
     this.getUIContext().animateTo(
       { duration: ThemeTokens.REFRESH_ANIMATION_DURATION, curve: Curve.EaseOut },
-      (): void => {
+      () => {
         this.bottomPullOffset = target
       },
     )
     if (target === 0) {
-      setTimeout((): void => {
+      setTimeout(() => {
         if (this.bottomPullOffset <= 0) {
           this.bottomRefreshState = 0
           this.hapticFired = false
           this.bottomIndicatorMounted = false
+          this.updateNativeSpringEdges()
         }
       }, ThemeTokens.REFRESH_STATE_RESET_MS)
     }
@@ -162,8 +183,8 @@ export struct NextNPullRefresh {
       this.onScrollEnableChange(true)
       this.getUIContext().animateTo(
         { duration: ThemeTokens.REFRESH_ANIMATION_DURATION, curve: Curve.EaseOut },
-        (): void => {
-          this.pullOffset = REFRESH_HOLD_OFFSET
+        () => {
+          this.setTopPullOffset(REFRESH_HOLD_OFFSET)
         },
       )
       this.refreshState = 2
@@ -173,12 +194,41 @@ export struct NextNPullRefresh {
     }
   }
 
+  private triggerProgrammaticTopRefresh(): void {
+    if (!this.refreshEnabled) return
+    if (this.refreshState >= 2 || this.topIndicatorMounted || this.pullOffset > 0 || this.bottomPullOffset > 0) {
+      return
+    }
+    try {
+      if (!this.isListAtTop()) {
+        this.scroller.scrollTo({
+          xOffset: 0,
+          yOffset: 0,
+        })
+      }
+    } catch (_error) {}
+    this.onScrollEnableChange(false)
+    this.topIndicatorMounted = true
+    this.updateNativeSpringEdges()
+    this.getUIContext().animateTo(
+      { duration: PROGRAMMATIC_PULL_ANIM_DURATION, curve: Curve.EaseOut },
+      () => {
+        this.setTopPullOffset(this.threshold)
+      },
+    )
+    setTimeout(() => {
+      this.refreshState = 1
+      this.triggerHaptic()
+      this.onPullEnd()
+    }, PROGRAMMATIC_PULL_ANIM_DURATION)
+  }
+
   private onBottomPullEnd(): void {
     if (this.bottomPullOffset >= this.threshold && this.bottomRefreshState !== 2) {
       this.onScrollEnableChange(true)
       this.getUIContext().animateTo(
         { duration: ThemeTokens.REFRESH_ANIMATION_DURATION, curve: Curve.EaseOut },
-        (): void => {
+        () => {
           this.bottomPullOffset = REFRESH_HOLD_OFFSET
         },
       )
@@ -187,30 +237,6 @@ export struct NextNPullRefresh {
     } else if (this.bottomPullOffset > 0) {
       this.bounceBottomBack(0)
     }
-  }
-
-  private triggerProgrammaticTopRefresh(): void {
-    if (!this.refreshEnabled || this.refreshState >= 2 || this.topIndicatorMounted || this.pullOffset > 0 || this.bottomPullOffset > 0) {
-      return
-    }
-    try {
-      if (!this.isListAtTop()) {
-        this.scroller.scrollTo({ xOffset: 0, yOffset: 0 })
-      }
-    } catch (_error) {}
-    this.onScrollEnableChange(false)
-    this.topIndicatorMounted = true
-    this.getUIContext().animateTo(
-      { duration: PROGRAMMATIC_PULL_ANIM_DURATION, curve: Curve.EaseOut },
-      (): void => {
-        this.pullOffset = this.threshold
-      },
-    )
-    setTimeout((): void => {
-      this.refreshState = 1
-      this.triggerHaptic()
-      this.onPullEnd()
-    }, PROGRAMMATIC_PULL_ANIM_DURATION)
   }
 
   private async doRefresh(): Promise<void> {
@@ -224,7 +250,7 @@ export struct NextNPullRefresh {
       } catch (_feedbackError) {}
     } finally {
       this.refreshState = 3
-      setTimeout((): void => this.bounceBack(0), ThemeTokens.REFRESH_DONE_DELAY_MS)
+      setTimeout(() => this.bounceBack(0), ThemeTokens.REFRESH_DONE_DELAY_MS)
     }
   }
 
@@ -237,7 +263,7 @@ export struct NextNPullRefresh {
       } catch (_feedbackError) {}
     } finally {
       this.bottomRefreshState = 3
-      setTimeout((): void => this.bounceBottomBack(0), ThemeTokens.REFRESH_DONE_DELAY_MS)
+      setTimeout(() => this.bounceBottomBack(0), ThemeTokens.REFRESH_DONE_DELAY_MS)
     }
   }
 
@@ -275,12 +301,26 @@ export struct NextNPullRefresh {
     this.bottomEdgeDragStartY = 0
   }
 
+  private releaseTouch(commit: boolean): void {
+    this.touchActive = false
+    if (this.isTracking && this.pullOffset > 0) {
+      if (commit) this.onPullEnd()
+      else this.bounceBack()
+    } else if (this.isBottomTracking && this.bottomPullOffset > 0) {
+      if (commit) this.onBottomPullEnd()
+      else this.bounceBottomBack()
+    }
+    this.onScrollEnableChange(true)
+    this.resetTouchState()
+    this.updateNativeSpringEdges()
+  }
+
   private areaLength(value: Length | undefined): number {
     if (typeof value === 'number') {
       return value
     }
     if (typeof value === 'string') {
-      const parsed: number = Number.parseFloat(value)
+      const parsed = Number.parseFloat(value)
       return Number.isNaN(parsed) ? 0 : parsed
     }
     return 0
@@ -290,7 +330,7 @@ export struct NextNPullRefresh {
   // lifecycle. It stays 0 until the gap exceeds the spinner's own diameter (so a half-shown spinner can never
   // overlap the adjacent content row) and ramps to 1 at the refresh hold offset.
   private indicatorOpacity(gap: number, indicatorSize: number): number {
-    const range: number = REFRESH_HOLD_OFFSET - indicatorSize
+    const range = REFRESH_HOLD_OFFSET - indicatorSize
     if (range <= 0) {
       return gap >= indicatorSize ? 1 : 0
     }
@@ -317,30 +357,35 @@ export struct NextNPullRefresh {
         this.content()
       }
       .offset({ y: this.pullOffset - this.bottomPullOffset })
-      .onTouch((event: TouchEvent): void => {
+      .onTouch((event: TouchEvent) => {
         if (!this.refreshEnabled) {
-          if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-            this.onScrollEnableChange(true)
-            this.resetTouchState()
-            this.topIndicatorMounted = false
-            this.bottomIndicatorMounted = false
-          }
+          if (this.touchActive) this.releaseTouch(false)
           return
         }
         if (this.refreshState >= 2 || this.bottomRefreshState >= 2) return
 
         if (event.type === TouchType.Down) {
-          this.touchStartX = event.touches[0].x
-          this.touchStartY = event.touches[0].y
-          this.touchStartPullOffset = this.pullOffset
-          this.touchStartBottomPullOffset = this.bottomPullOffset
+          if (event.touches.length !== 1) {
+            if (this.touchActive) this.releaseTouch(false)
+            return
+          }
+          // The content column moves during the pull, so measure the finger in window coordinates.
+          this.touchStartX = event.touches[0].windowX
+          this.touchStartY = event.touches[0].windowY
           this.resetTouchState()
+          this.touchActive = true
+          this.reservesTop = this.isListAtTop()
+          this.reservesBottom = this.canStartBottomRefresh() && this.isListAtBottom()
+          this.updateNativeSpringEdges()
           return
         }
 
+        if (!this.touchActive) return
         if (event.type === TouchType.Move) {
-          const deltaX: number = event.touches[0].x - this.touchStartX
-          const deltaY: number = event.touches[0].y - this.touchStartY
+          const x: number = event.touches[0].windowX
+          const y: number = event.touches[0].windowY
+          const deltaX: number = x - this.touchStartX
+          const deltaY: number = y - this.touchStartY
           if (this.isHorizontalGesture) {
             return
           }
@@ -352,34 +397,49 @@ export struct NextNPullRefresh {
             // Only arm a pull on a deliberate, vertical-dominant drag past PULL_ARM_VP. A tap's small
             // (often slightly diagonal) finger jitter must not arm it, because arming disables the inner
             // Scroll (onScrollEnableChange(false)) and that swallows the tapped child's onClick.
-            const verticalDominant: boolean = Math.abs(deltaY) > Math.abs(deltaX) * 1.5
-            if (verticalDominant && deltaY > PULL_ARM_VP && this.isListAtTop()) {
+            const verticalDominant = Math.abs(deltaY) > Math.abs(deltaX) * 1.5
+            if (verticalDominant && deltaY < -PULL_ARM_VP && this.reservesTop) {
+              this.reservesTop = false
+              this.updateNativeSpringEdges()
+            }
+            if (verticalDominant && deltaY > PULL_ARM_VP && this.reservesBottom) {
+              this.reservesBottom = false
+              this.updateNativeSpringEdges()
+            }
+            if (verticalDominant && deltaY > PULL_ARM_VP && this.reservesTop && this.isListAtTop()) {
               this.isTracking = true
-              this.topEdgeDragStartY = event.touches[0].y - PULL_START_DRAG_VP
-              this.touchStartPullOffset = 0
+              this.topEdgeDragStartY = y - PULL_START_DRAG_VP
               this.onScrollEnableChange(false)
             } else if (
               verticalDominant &&
               deltaY < -PULL_ARM_VP &&
+              this.reservesBottom &&
               this.isListAtBottom() &&
               this.canStartBottomRefresh()
             ) {
               this.isBottomTracking = true
-              this.bottomEdgeDragStartY = event.touches[0].y + PULL_START_DRAG_VP
-              this.touchStartBottomPullOffset = 0
+              this.bottomEdgeDragStartY = y + PULL_START_DRAG_VP
               this.onScrollEnableChange(false)
             } else {
               return
             }
           }
           if (this.isTracking) {
-            const topPullDelta: number = event.touches[0].y - this.topEdgeDragStartY
-            this.pullOffset = Math.max(
-              0,
-              this.touchStartPullOffset + topPullDelta * PULL_RESISTANCE_FACTOR,
-            )
+            const topPullDelta = y - this.topEdgeDragStartY
+            this.setTopPullOffset(Math.max(0, topPullDelta * PULL_RESISTANCE_FACTOR))
             if (this.pullOffset > 0) {
               this.topIndicatorMounted = true
+            } else {
+              this.topIndicatorMounted = false
+              this.refreshState = 0
+              this.onScrollEnableChange(true)
+              this.isTracking = false
+              this.reservesTop = false
+              this.touchStartX = x
+              this.touchStartY = y
+              this.hapticFired = false
+              this.updateNativeSpringEdges()
+              return
             }
             if (this.pullOffset >= this.threshold) {
               this.refreshState = 1
@@ -388,13 +448,21 @@ export struct NextNPullRefresh {
               this.refreshState = 0
             }
           } else if (this.isBottomTracking) {
-            const bottomPullDelta: number = this.bottomEdgeDragStartY - event.touches[0].y
-            this.bottomPullOffset = Math.max(
-              0,
-              this.touchStartBottomPullOffset + bottomPullDelta * PULL_RESISTANCE_FACTOR,
-            )
+            const bottomPullDelta = this.bottomEdgeDragStartY - y
+            this.bottomPullOffset = Math.max(0, bottomPullDelta * PULL_RESISTANCE_FACTOR)
             if (this.bottomPullOffset > 0) {
               this.bottomIndicatorMounted = true
+            } else {
+              this.bottomIndicatorMounted = false
+              this.bottomRefreshState = 0
+              this.onScrollEnableChange(true)
+              this.isBottomTracking = false
+              this.reservesBottom = false
+              this.touchStartX = x
+              this.touchStartY = y
+              this.hapticFired = false
+              this.updateNativeSpringEdges()
+              return
             }
             if (this.bottomPullOffset >= this.threshold) {
               this.bottomRefreshState = 1
@@ -406,22 +474,7 @@ export struct NextNPullRefresh {
         }
 
         if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-          if (this.isTracking && this.pullOffset > 0) {
-            this.onPullEnd()
-          } else if (this.isBottomTracking && this.bottomPullOffset > 0) {
-            this.onBottomPullEnd()
-          } else {
-            // Pulled the indicator out then pushed it back to a zero gap (or never opened one): there is no
-            // rebound to ride, so unmount now — otherwise an opacity-0 indicator stays mounted at the content
-            // top and swallows taps on the first row (the Discover node-chip dead-top-half bug).
-            this.topIndicatorMounted = false
-            this.bottomIndicatorMounted = false
-          }
-          // Always re-enable the inner Scroll on touch end so a momentarily-disabled scroll can never
-          // stick into the next tap and swallow its onClick. onPullEnd/onBottomPullEnd already re-enable
-          // it when they start a refresh; this is the catch-all for every other release path.
-          this.onScrollEnableChange(true)
-          this.resetTouchState()
+          this.releaseTouch(event.type === TouchType.Up)
         }
       })
       // Mount/position/opacity are all derived from the GAP (pullOffset), never from refreshState (the load
@@ -468,7 +521,7 @@ export struct NextNPullRefresh {
     .width('100%')
     .height('100%')
     .clip(false)
-    .onAreaChange((_oldValue: Area, newValue: Area): void => {
+    .onAreaChange((_oldValue: Area, newValue: Area) => {
       this.containerHeight = this.areaLength(newValue.height)
     })
   }

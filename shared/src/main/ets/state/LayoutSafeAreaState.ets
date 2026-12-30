@@ -1,3 +1,4 @@
+import { ContentSidePadding, CutoutRect, WindowCutoutLayout, contentSidePadding } from '../utils/ContentCutout'
 import { AppStorageV2 } from '@kit.ArkUI'
 
 /**
@@ -18,6 +19,8 @@ export class LayoutSafeAreaState {
   @Trace mainWindowHeightPx: number = 0
   @Trace topAvoidHeight: number = 0
   @Trace bottomAvoidHeight: number = 0
+  @Trace cutoutLayout: WindowCutoutLayout | undefined = undefined
+  @Trace systemTopAvoidHeight: number = 0
   @Trace keyboardHeight: number = 0
   // Last measured gallery collection width in vp. WaterFlow sections are
   // created before their first area callback, so a retained/remounted page
@@ -39,6 +42,12 @@ export class LayoutSafeAreaState {
     return rootNavigationSplit
       ? this.galleryDetailSplitContentWidth
       : this.galleryDetailStackContentWidth
+  }
+
+  sidePadding(base: number, viewport?: CutoutRect, consumesSystemBars: boolean = true,
+    bottomBarClearance: number = 0): ContentSidePadding {
+    return this.cutoutLayout === undefined ? { left: base, right: base } :
+      contentSidePadding(this.cutoutLayout, base, viewport, consumesSystemBars, bottomBarClearance)
   }
 }
 
@@ -71,16 +80,23 @@ export class LayoutSafeAreaBridge {
     }
   }
 
-  static publishInsets(topAvoidHeight: number, bottomAvoidHeight: number): void {
-    const state: LayoutSafeAreaState = connectLayoutSafeArea()
-    const top: number = Math.max(0, topAvoidHeight)
-    const bottom: number = Math.max(0, bottomAvoidHeight)
-    if (state.topAvoidHeight !== top) {
-      state.topAvoidHeight = top
+  static publishInsets(topAvoidHeight: number, bottomAvoidHeight: number,
+    systemTopAvoidHeight: number = topAvoidHeight): void {
+    const state = connectLayoutSafeArea()
+    if (state.topAvoidHeight !== topAvoidHeight) {
+      state.topAvoidHeight = topAvoidHeight
     }
-    if (state.bottomAvoidHeight !== bottom) {
-      state.bottomAvoidHeight = bottom
+    if (state.systemTopAvoidHeight !== systemTopAvoidHeight) {
+      state.systemTopAvoidHeight = systemTopAvoidHeight
     }
+    if (state.bottomAvoidHeight !== bottomAvoidHeight) {
+      state.bottomAvoidHeight = bottomAvoidHeight
+    }
+  }
+
+  static publishCutoutLayout(value: WindowCutoutLayout | undefined): void {
+    const state = connectLayoutSafeArea()
+    if (JSON.stringify(state.cutoutLayout) !== JSON.stringify(value)) state.cutoutLayout = value
   }
 
   static publishKeyboardHeight(keyboardHeight: number): void {

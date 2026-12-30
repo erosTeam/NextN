@@ -1,3 +1,4 @@
+import { ContentSidePadding, CutoutRect, viewportFromArea } from '../utils/ContentCutout'
 import { common } from '@kit.AbilityKit'
 import { ThemeTokens } from '../theme/ThemeTokens'
 import { NextNPullRefresh, NextNPullRefreshController } from './PullRefresh'
@@ -36,6 +37,14 @@ export struct PullRefreshGridScaffold {
   private pinchStartColumns: number = 0
   private pinchBoundaryLocked: boolean = false
   private pinchChanged: boolean = false
+  @Local private contentViewport: CutoutRect | undefined = undefined
+  @Param floatingBottomClearance: number = 0
+
+  private contentSides(): ContentSidePadding {
+    return this.contentViewport ? this.layout.sidePadding(this.horizontalPadding, this.contentViewport,
+      true, this.floatingBottomClearance) : { left: this.horizontalPadding, right: this.horizontalPadding }
+  }
+
   @Local measuredWidth: number = 0
   @Param gap: number = ThemeTokens.GALLERY_GRID_GAP
   /** Some established Grid leaves use a looser vertical rhythm than columns. */
@@ -106,7 +115,7 @@ export struct PullRefreshGridScaffold {
       .enableScrollInteraction(this.scrollEnabled)
       .width('100%')
       .height('100%')
-      .padding({ left: this.horizontalPadding, right: this.horizontalPadding })
+      .padding(this.contentSides())
       // The outer PullRefresh state machine owns edge feedback.
       .edgeEffect(EdgeEffect.None)
       .clip(false)
@@ -126,6 +135,7 @@ export struct PullRefreshGridScaffold {
           }),
       )
       .onAreaChange((_oldValue: Area, newValue: Area): void => {
+        this.contentViewport = viewportFromArea(newValue)
         const width: number = Number.parseFloat(`${newValue.width}`)
         if (width > 0 && Math.abs(width - this.measuredWidth) > 0.5) {
           this.measuredWidth = width
@@ -186,7 +196,7 @@ export struct PullRefreshGridScaffold {
       this.measuredWidth,
       this.effectiveMinColumnWidth(),
       this.gap,
-      this.horizontalPadding,
+      (this.contentSides().left + this.contentSides().right) / 2,
     )
   }
 
@@ -212,7 +222,7 @@ export struct PullRefreshGridScaffold {
       this.pinchStartColumns,
       desired,
       this.gap,
-      this.horizontalPadding,
+      (this.contentSides().left + this.contentSides().right) / 2,
     )
     if (next === this.effectiveMinColumnWidth()) {
       return

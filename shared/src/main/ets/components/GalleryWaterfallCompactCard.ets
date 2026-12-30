@@ -1,3 +1,5 @@
+import { FeedCardRig } from './GalleryFeedMotionRig'
+import { GalleryHeadingFlight, connectGalleryDetailTransition, GalleryDetailTransitionState } from '../state/GalleryDetailTransitionState'
 import { NhGallerySummary, NhTag } from '../model/NhGallery'
 import { ThemeTokens } from '../theme/ThemeTokens'
 import { AppStrings } from '../i18n/AppStrings'
@@ -61,6 +63,19 @@ export function galleryWaterfallCompactReuseId(gallery: NhGallerySummary): strin
 export struct GalleryWaterfallCompactCard {
   @Require @Param gallery: NhGallerySummary
   @Param selected: boolean = false
+  @Param hideCompactTags: boolean = false
+  @Param captionOnly: boolean = false
+  @Param titleMoving: boolean = false
+  @Param rigFields: FeedCardRig | undefined = undefined
+  @Param reorderKey: string = ''
+  @Local titleRoute: GalleryDetailTransitionState = connectGalleryDetailTransition()
+  private headingController: TextController = new TextController()
+  private headingId(): string {
+    if (!this.transitionCoverId) return ''
+    const flight = this.titleRoute.heading
+    const id = this.transitionCoverId + '-heading'
+    return flight.source === id && flight.text !== this.gallery.displayTitle() ? '' : id
+  }
   @Param transitionCoverId: string = ''
   @Local hasThumbnailError: boolean = false
   @Local coverBackground: CoverBackgroundState = connectCoverBackground()
@@ -164,6 +179,8 @@ export struct GalleryWaterfallCompactCard {
     if (this.tagAt(index) !== undefined) {
       Column() {
         Text(this.tagLabelAt(index))
+        .id(this.reorderKey ? this.reorderKey + ':chip' + index : '')
+        .attributeModifier(this.rigFields?.tags[index])
           .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
           .fontColor(this.compactTagTextColorAt(index))
           .fontWeight(this.compactTagFontWeightAt(index))
@@ -244,8 +261,18 @@ export struct GalleryWaterfallCompactCard {
   @Builder
   private BottomOverlay() {
     Column({ space: ThemeTokens.SPACE_XS }) {
-      this.CompactTags()
-      Text(this.gallery.displayTitle())
+      if (!this.hideCompactTags) {
+        this.CompactTags()
+      }
+      Text(this.gallery.displayTitle(), { controller: this.headingController })
+        .onAppear((): void => {
+          if (this.transitionCoverId) GalleryHeadingFlight.layouts.set(this.headingController, (): string => this.headingId())
+        })
+        .onDisAppear((): void => { GalleryHeadingFlight.layouts.delete(this.headingController) })
+        .id(this.headingId() || (this.reorderKey ? this.reorderKey + ':title' : ''))
+        .visibility(this.titleMoving || (this.titleRoute.heading.omit.length > 0 &&
+          this.titleRoute.heading.omit === this.headingId()) ? Visibility.Hidden : Visibility.Visible)
+        .attributeModifier(this.rigFields?.title)
         .fontSize(ThemeTokens.FONT_SIZE_BODY)
         .fontColor(ThemeTokens.TEXT_ON_BRAND)
         .fontWeight(FontWeight.Medium)
@@ -272,6 +299,15 @@ export struct GalleryWaterfallCompactCard {
   }
 
   build() {
+    if (this.captionOnly) {
+      this.BottomOverlay()
+    } else {
+      this.StandaloneCard()
+    }
+  }
+
+  @Builder
+  private StandaloneCard() {
     Stack({ alignContent: Alignment.BottomStart }) {
       this.Cover()
       this.BottomOverlay()

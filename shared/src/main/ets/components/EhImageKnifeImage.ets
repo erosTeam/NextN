@@ -28,6 +28,7 @@ export struct EhImageKnifeImage {
   @Param settleTimeoutMs: number = 0;
   @Param connectTimeoutMs: number = 0;
   @Param readTimeoutMs: number = 0;
+  @Param retainBitmap: boolean = false;
   @Param reloadToken: number = 0;
   @Event onComplete: () => void = () => {};
   @Event onImageInfo: (width: number, height: number) => void = (_width: number, _height: number) => {};
@@ -56,6 +57,7 @@ export struct EhImageKnifeImage {
       connectTimeoutMs: this.connectTimeoutMs,
       readTimeoutMs: this.readTimeoutMs,
       reloadToken: this.reloadToken,
+      retainBitmap: this.retainBitmap,
       onComplete: this.onComplete,
       onImageInfo: this.onImageInfo,
       onError: this.onError,

@@ -1,3 +1,5 @@
+import { UIUtils } from '@kit.ArkUI'
+import { ContentSidePadding, CutoutRect, viewportFromArea, appMotion } from 'shared'
 import {
   ActionHandEdgeState,
   AppStrings,
@@ -19,10 +21,14 @@ export struct GalleryDetailActionRail {
   @Param usesHdsMaterial: boolean = true;
   @BuilderParam readButtonContent: () => void
   @BuilderParam favoriteButtonContent: () => void
+  @Param readSourceId: string = '';
+  @Param readLabelId: string = '';
+  @Param readHidden: boolean = false;
   @Param readLabel: string = AppStrings.get('gallery_action_read');
   @Event onRead: () => void = () => {};
   @Local layoutStyle: FabLayoutStyleState = connectFabLayoutStyle();
   @Local layout: LayoutSafeAreaState = connectLayoutSafeArea();
+  @Local private paneViewport: CutoutRect | undefined = undefined
   @Local paneWidth: number = 0;
   @Local paneHeight: number = 0;
   @Local paneY: number = 0;
@@ -53,10 +59,14 @@ export struct GalleryDetailActionRail {
       if (this.usesCenteredLayout()) {
         GalleryCenteredActionRail({
           availableWidth: this.paneWidth,
+          paneViewport: this.paneViewport,
           topLimit: this.topLimit(),
           bottomLimit: this.bottomLimit(),
           usesHdsMaterial: this.usesHdsMaterial,
           readLabel: this.readLabel,
+          readSourceId: this.readSourceId,
+          readLabelId: this.readLabelId,
+          readHidden: this.readHidden,
           onRead: () => { this.onRead() },
           favoriteButtonContent: () => { this.favoriteButtonContent() },
         })
@@ -75,6 +85,7 @@ export struct GalleryDetailActionRail {
     .clip(this.usesCenteredLayout())
     .hitTestBehavior(HitTestMode.Transparent)
     .onAreaChange((_oldArea: Area, area: Area) => {
+      this.paneViewport = viewportFromArea(area)
       this.paneWidth = area.width as number
       this.paneHeight = area.height as number
       this.paneY = area.globalPosition.y as number
@@ -85,10 +96,15 @@ export struct GalleryDetailActionRail {
 /** Independent Read and Favorite buttons share only positioning and a queued offscreen flight. */
 @ComponentV2
 struct GalleryCenteredActionRail {
+  @Param paneViewport: CutoutRect | undefined = undefined
+  @Local private layout: LayoutSafeAreaState = connectLayoutSafeArea()
   @Param availableWidth: number = 0;
   @Param topLimit: number = 0;
   @Param bottomLimit: number = 0;
   @Param usesHdsMaterial: boolean = true;
+  @Param readSourceId: string = '';
+  @Param readLabelId: string = '';
+  @Param readHidden: boolean = false;
   @Param readLabel: string = AppStrings.get('gallery_action_read');
   @Event onRead: () => void = () => {};
   @BuilderParam favoriteButtonContent: () => void
@@ -125,9 +141,14 @@ struct GalleryCenteredActionRail {
   }
 
   private restX(edge: string): number {
+    const pane = this.paneViewport
+    const side: ContentSidePadding = pane ? this.layout.sidePadding(0, {
+      left: pane.left, top: pane.top + this.top() + this.activityInset(), width: pane.width,
+      height: this.groupHeight() - 2 * this.activityInset(),
+    }) : { left: 0, right: 0 }
     return edge === 'left'
-      ? ThemeTokens.SPACE_LG - this.activityInset()
-      : this.availableWidth - ThemeTokens.SPACE_LG - this.groupWidth() + this.activityInset()
+      ? side.left + ThemeTokens.SPACE_LG - this.activityInset()
+      : this.availableWidth - side.right - ThemeTokens.SPACE_LG - this.groupWidth() + this.activityInset()
   }
 
   private outsideX(edge: string): number {
@@ -156,7 +177,7 @@ struct GalleryCenteredActionRail {
   private settleAfterResize(): void {
     this.revision++
     this.moving = false
-    this.getUIContext().animateTo({ duration: 0 }, () => {
+    UIUtils.applySync(() => {
       this.visibleEdge = this.actionEdge.edge
       this.flightOffset = 0
     })
@@ -180,26 +201,28 @@ struct GalleryCenteredActionRail {
     const revision: number = ++this.revision
     this.moving = true
     this.getUIContext().animateTo({
-      duration: ThemeTokens.ANIM_DURATION * 0.4,
+      duration: appMotion().duration(ThemeTokens.ANIM_DURATION * 0.4),
       curve: Curve.EaseIn,
       expectedFrameRateRange: { min: 60, max: 120, expected: 120 },
       onFinish: () => {
         if (this.disposed || this.revision !== revision) return
         // Both endpoints are fully outside the clipped viewport. The hop has no visible screen path.
-        this.getUIContext().animateTo({ duration: 0 }, () => {
+        UIUtils.applySync(() => {
           this.visibleEdge = this.actionEdge.edge
           this.flightOffset = this.outsideX(this.visibleEdge) - this.restX(this.visibleEdge)
         })
         this.enterEdge(revision)
       },
     }, () => {
-      this.flightOffset = this.outsideX(this.visibleEdge) - this.restX(this.visibleEdge)
+      UIUtils.applySync(() => {
+        this.flightOffset = this.outsideX(this.visibleEdge) - this.restX(this.visibleEdge)
+      })
     })
   }
 
   private enterEdge(revision: number): void {
     this.getUIContext().animateTo({
-      duration: ThemeTokens.ANIM_DURATION * 0.6,
+      duration: appMotion().duration(ThemeTokens.ANIM_DURATION * 0.6),
       curve: Curve.EaseOut,
       expectedFrameRateRange: { min: 60, max: 120, expected: 120 },
       onFinish: () => {
@@ -215,9 +238,12 @@ struct GalleryCenteredActionRail {
       Row() {
         GalleryVerticalReadButton({
           label: this.readLabel,
+          labelId: this.readLabelId,
           usesHdsMaterial: this.usesHdsMaterial,
           action: () => { this.onRead() },
         })
+        .id(this.readSourceId)
+        .visibility(this.readHidden ? Visibility.Hidden : Visibility.Visible)
       }
         .id('gallery-detail-read-action')
         .height(verticalReadHeight(this.getUIContext(), this.readLabel) + this.activityInset() * 2)

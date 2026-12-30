@@ -6503,7 +6503,7 @@ export struct ReaderPage {
       if (this.readerThumbnailTransition.readerOpeningProxyVisible()) {
         this.ReaderOpeningTransitionProxy()
       }
-      if (!this.readerThumbnailTransition.closingProxyVisible()) {
+      if (!this.readerThumbnailTransition.closingProxyVisible() || this.readerThumbnailTransition.closeProxyOwnedByRoot()) {
         if (this.isLoading && this.detail.id === 0) {
           this.ReaderLoadingState()
         } else if (this.errorMessage.length > 0 && this.detail.id === 0) {
@@ -6529,7 +6529,7 @@ export struct ReaderPage {
           }
         }
       }
-      if (this.readerThumbnailTransition.closingProxyVisible()) {
+      if (this.readerThumbnailTransition.closingProxyVisible() && !this.readerThumbnailTransition.closeProxyOwnedByRoot()) {
         this.ReaderCloseTransitionProxy()
       }
     }

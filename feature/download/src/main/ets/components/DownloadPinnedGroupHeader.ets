@@ -1,3 +1,4 @@
+import { ContentSidePadding, CutoutRect, viewportFromArea, LayoutSafeAreaState, connectLayoutSafeArea } from 'shared'
 import { AppStorageV2 } from '@kit.ArkUI'
 import {
   AppStrings,
@@ -60,6 +61,14 @@ export function connectDownloadPinnedGroupHeader(): DownloadPinnedGroupHeaderSta
 export struct DownloadPinnedGroupHeader {
   @Param state: DownloadPinnedGroupHeaderState = new DownloadPinnedGroupHeaderState()
 
+  @Local private viewport: CutoutRect | undefined = undefined
+  @Local private layout: LayoutSafeAreaState = connectLayoutSafeArea()
+
+  private captionSides(): ContentSidePadding {
+    const inset = ThemeTokens.LIST_HORIZONTAL_PADDING + ThemeTokens.SPACE_SM
+    return this.viewport ? this.layout.sidePadding(inset, this.viewport) : { left: inset, right: inset }
+  }
+
   build() {
     Column() {
       if (this.state.visible) {
@@ -88,10 +97,7 @@ export struct DownloadPinnedGroupHeader {
         }
         .width('100%')
         .height('100%')
-        .padding({
-          left: ThemeTokens.LIST_HORIZONTAL_PADDING + ThemeTokens.SPACE_SM,
-          right: ThemeTokens.LIST_HORIZONTAL_PADDING + ThemeTokens.SPACE_SM,
-        })
+        .padding(this.captionSides())
         .alignItems(VerticalAlign.Center)
         .accessibilityGroup(true)
         .onClick((): void => { this.state.toggle(this.state.group) })
@@ -99,6 +105,7 @@ export struct DownloadPinnedGroupHeader {
     }
     .width('100%')
     .height(DOWNLOAD_PINNED_GROUP_HEADER_HEIGHT)
+    .onAreaChange((_old: Area, area: Area): void => { this.viewport = viewportFromArea(area) })
   }
 }
 

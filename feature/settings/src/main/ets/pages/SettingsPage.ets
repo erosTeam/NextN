@@ -79,6 +79,10 @@ import {
   AccountProfileState,
   BrowsePresentationService,
   BrowsePresentationState,
+  MotionSettings,
+  AnimationSpeed,
+  MotionSettingsState,
+  connectMotionSettings,
   CoverBackgroundSettings,
   CoverBackgroundState,
   ActionAlignmentSettings,
@@ -360,6 +364,7 @@ export struct SettingsPage {
   @Local tabletLayout: TabletLayoutState = connectTabletLayout()
   @Local screenOrientation: ScreenOrientationState = connectScreenOrientation()
   @Local homeTab: HomeTabAutoHideState = connectHomeTabAutoHide()
+  @Local motionSettings: MotionSettingsState = connectMotionSettings()
   @Local coverBackground: CoverBackgroundState = connectCoverBackground()
   @Local actionAlignment: ActionAlignmentState = connectActionAlignment()
   @Local galleryTitle: GalleryTitleState = connectGalleryTitle()
@@ -494,6 +499,7 @@ export struct SettingsPage {
         ImmersiveMaterialSettings.restore(this.context()),
         BrowsePresentationService.restore(this.context()),
         HomeTabSettings.restore(this.context()),
+        MotionSettings.restore(this.context()),
         CoverBackgroundSettings.restore(this.context()),
         GalleryTitleSettings.restore(this.context()),
         GalleryDetailTransitionSettings.restore(this.context()),
@@ -1987,6 +1993,72 @@ export struct SettingsPage {
       }).onClick((): void => {
         select((): void => {
           this.setReadButtonStyle(ReadButtonStyleSettings.STYLE_HDS)
+        })
+      })
+    }
+  }
+
+  @Builder
+  private MotionSpeedMenu(select: (action: () => void) => void) {
+    Menu() {
+      MenuItem({
+        content: AppStrings.get('settings_motion_speed_elegant'),
+        symbolEndIcon: this.motionSettings.speed === AnimationSpeed.ELEGANT
+          ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
+      }).onClick((): void => {
+        select((): void => {
+          MotionSettings.setSpeed(this.context(), AnimationSpeed.ELEGANT).catch((): void => {})
+        })
+      })
+      MenuItem({
+        content: AppStrings.get('settings_motion_speed_balanced'),
+        symbolEndIcon: this.motionSettings.speed === AnimationSpeed.BALANCED
+          ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
+      }).onClick((): void => {
+        select((): void => {
+          MotionSettings.setSpeed(this.context(), AnimationSpeed.BALANCED).catch((): void => {})
+        })
+      })
+      MenuItem({
+        content: AppStrings.get('settings_motion_speed_fast'),
+        symbolEndIcon: this.motionSettings.speed === AnimationSpeed.FAST
+          ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
+      }).onClick((): void => {
+        select((): void => {
+          MotionSettings.setSpeed(this.context(), AnimationSpeed.FAST).catch((): void => {})
+        })
+      })
+    }
+  }
+
+  @Builder
+  private MotionLayoutMenu(select: (action: () => void) => void) {
+    Menu() {
+      MenuItem({
+        content: AppStrings.get('settings_motion_layout_staggered'),
+        symbolEndIcon: this.motionSettings.layoutMotion === 'staggered'
+          ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
+      }).onClick((): void => {
+        select((): void => {
+          MotionSettings.setLayoutMotion(this.context(), 'staggered').catch((): void => {})
+        })
+      })
+      MenuItem({
+        content: AppStrings.get('settings_motion_layout_synchronized'),
+        symbolEndIcon: this.motionSettings.layoutMotion === 'synchronized'
+          ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
+      }).onClick((): void => {
+        select((): void => {
+          MotionSettings.setLayoutMotion(this.context(), 'synchronized').catch((): void => {})
+        })
+      })
+      MenuItem({
+        content: AppStrings.get('settings_motion_layout_off'),
+        symbolEndIcon: this.motionSettings.layoutMotion === 'off'
+          ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
+      }).onClick((): void => {
+        select((): void => {
+          MotionSettings.setLayoutMotion(this.context(), 'off').catch((): void => {})
         })
       })
     }
@@ -4817,6 +4889,30 @@ export struct SettingsPage {
         },
         onSwitchChange: (value: boolean): void => {
           this.setReaderThumbnailTransitionEnabled(value)
+        },
+      })
+      this.RowDivider()
+      NextNListRow({
+        leadingIcon: $r('sys.symbol.average_speed'),
+        title: AppStrings.get('settings_motion_speed'),
+        subtitle: AppStrings.get('settings_motion_speed_hint'),
+        trailingText: AppStrings.get('settings_motion_speed_' + this.motionSettings.speed),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.MotionSpeedMenu(select)
+        },
+      })
+      this.RowDivider()
+      NextNListRow({
+        leadingIcon: $r('sys.symbol.rectangle_stack'),
+        title: AppStrings.get('settings_motion_layout'),
+        subtitle: AppStrings.get('settings_motion_layout_hint'),
+        trailingText: AppStrings.get('settings_motion_layout_' + this.motionSettings.layoutMotion),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.MotionLayoutMenu(select)
         },
       })
       this.RowDivider()
