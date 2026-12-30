@@ -96,7 +96,7 @@ export struct PopularPage {
         this.refreshController.requestRefresh()
         return
       }
-      this.scroller.scrollToIndex(0)
+      this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false })
       this.refresh()
     })
   }

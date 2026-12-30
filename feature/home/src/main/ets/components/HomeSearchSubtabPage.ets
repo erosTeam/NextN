@@ -135,7 +135,7 @@ export struct HomeSearchSubtabPage {
         this.refreshController.requestRefresh()
         return
       }
-      this.scroller.scrollToIndex(0)
+      this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false })
       this.refresh()
     })
   }
@@ -499,7 +499,7 @@ export struct HomeSearchSubtabPage {
     this.jumpToPage(page).then((ok: boolean): void => {
       if (ok) {
         this.closeJumpDialog()
-        setTimeout((): void => this.scroller.scrollToIndex(0), 50)
+        setTimeout((): void => this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false }), 50)
       } else {
         this.jumpPageError = AppStrings.get('common_load_failed')
       }
@@ -565,9 +565,7 @@ export struct HomeSearchSubtabPage {
       onRetry: (): void => {
         this.refresh()
       },
-      onLoadMore: (): void => {
-        this.loadMore()
-      },
+      onLoadMore: (): Promise<void> => this.loadMore(),
       onRetryLoadMore: (): void => this.retryLoadMore(),
       onOpenGallery: (galleryId: number, seed?: NhGallerySummary): void => {
         if (galleryId > 0 && this.onOpenGallery) {

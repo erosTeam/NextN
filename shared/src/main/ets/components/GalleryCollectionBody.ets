@@ -90,7 +90,7 @@ export struct GalleryCollectionBody {
   @Param backToTop: boolean = true
   @Event onRefresh?: () => Promise<void>
   @Event onRetry?: () => void
-  @Event onLoadMore?: () => void
+  @Event onLoadMore?: () => Promise<void>
   /** Separate footer retry preserves callers that gate tail reach-end after an error. */
   @Event onRetryLoadMore?: () => void
   @Event onOpenGallery?: (galleryId: number, seed?: NhGallerySummary) => void
@@ -145,9 +145,9 @@ export struct GalleryCollectionBody {
     }
   }
 
-  private requestLoadMore(): void {
+  private async requestLoadMore(): Promise<void> {
     if (this.onLoadMore) {
-      this.onLoadMore()
+      await this.onLoadMore()
     }
   }
 
@@ -655,7 +655,7 @@ export struct GalleryCollectionBody {
             populationScope: (): string => this.transitionScope,
             footerContent: (): void => { this.CollectionFooter() },
             onRefresh: async (): Promise<void> => { await this.refreshCollection() },
-            onBottomRefresh: async (): Promise<void> => { this.requestLoadMore() },
+            onBottomRefresh: (): Promise<void> => this.requestLoadMore(),
             canStartBottomRefresh: (): boolean => this.canLoadMore && !this.isLoadingMore &&
               !this.isRefreshing && this.loadMoreErrorMessage.length === 0,
             onLoad: (): void => { this.requestLoadMore() },

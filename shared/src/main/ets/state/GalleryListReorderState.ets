@@ -1,11 +1,9 @@
 import { curves, UIContext } from '@kit.ArkUI'
 import { appMotion, AppMotionProfile, MotionPolicy, MOTION_STAGGER_MAX_RANK, connectMotionSettings } from './MotionSettings'
-import { GalleryMotionPlan, GalleryMotionStep, GalleryPose } from './GalleryLayoutMotion'
 
 /**
- * GalleryLayoutMotionController owns the measured layout plan. A scoped work id binds
- * the item, cover, clipped image and text to the same spring. A new plan replaces every
- * provisional pose, including parts no longer present. Ordinary data reorders use apply().
+ * GalleryFeedCanvas owns pinch and layout interpolation. This state moves
+ * scoped rows and their parts when the underlying collection changes.
  */
 
 export interface ReorderRect {
@@ -610,104 +608,6 @@ export class GalleryListReorderState {
       pose.active = false
     })
   }
-
-  // -------------------------------------------------------------------------------------------
-  // Koma layout-motion sink (GalleryLayoutMotionController). The controller builds the plan from
-  // measured before/after boxes; these methods publish its start poses and return them to rest.
-  // -------------------------------------------------------------------------------------------
-  private motionPlanIds: string[] = []
-
-  private setMotionPart(id: string, part: string, pose: GalleryPose): void {
-    const state: ReorderPoseState = this.poseFor(id + ':' + part)
-    state.active = true
-    state.width = pose.width ?? 0
-    state.height = pose.height ?? 0
-    state.x = pose.x
-    state.y = pose.y
-    state.sx = pose.sx
-    state.sy = pose.sy
-    state.alpha = pose.alpha
-    state.radiusScale = part === 'image' ? 1 / Math.sqrt(Math.max(0.0001, pose.sx * pose.sy)) : 1
-  }
-
-  beginMotionPlan(plan: GalleryMotionPlan): void {
-    this.revision = this.revision + 1
-    this.modifiers.forEach((modifier: ReorderPoseModifier): void => { modifier.onApplied = undefined })
-    this.releaseOwner.clear()
-    this.resetMotionPoses()
-    this.posesPublished = true
-    plan.steps.forEach((step: GalleryMotionStep): void => {
-      this.motionPlanIds.push(step.id)
-      const item: ReorderPoseState = this.poseFor(step.id)
-      item.active = true
-      item.width = step.item.width ?? 0
-      item.height = step.item.height ?? 0
-      item.x = step.item.x
-      item.y = step.item.y
-      item.sx = step.item.sx
-      item.sy = step.item.sy
-      item.radiusScale = 1
-      item.alpha = step.item.alpha
-      step.parts.forEach((pose: GalleryPose, part: string): void => {
-        this.setMotionPart(step.id, part, pose)
-      })
-    })
-  }
-
-  applyMotionItem(id: string, pose: GalleryPose): void {
-    const item: ReorderPoseState = this.poseFor(id)
-    item.active = true
-    item.width = pose.width ?? 0
-    item.height = pose.height ?? 0
-    item.x = pose.x
-    item.y = pose.y
-    item.sx = pose.sx
-    item.sy = pose.sy
-    item.radiusScale = 1
-    item.alpha = pose.alpha
-  }
-
-  applyMotionPart(id: string, part: string, pose: GalleryPose): void {
-    this.setMotionPart(id, part, pose)
-  }
-
-  finishMotionPlan(): void {
-    this.posesPublished = false
-    this.heldItems = 0
-    this.resetMotionPoses()
-  }
-
-  private resetMotionPoses(): void {
-    for (const id of this.motionPlanIds) {
-      const item: ReorderPoseState | undefined = this.poses.get(id)
-      if (item !== undefined) {
-        item.x = 0
-        item.y = 0
-        item.alpha = 1
-        item.sx = 1
-        item.sy = 1
-        item.width = 0
-        item.height = 0
-        item.active = false
-      }
-      for (const part of ['cover', 'image', 'title', 'edge']) {
-        const state: ReorderPoseState | undefined = this.poses.get(id + ':' + part)
-        if (state !== undefined) {
-          state.x = 0
-          state.y = 0
-          state.sx = 1
-          state.sy = 1
-          state.alpha = 1
-          state.radiusScale = 1
-          state.width = 0
-          state.height = 0
-          state.active = false
-        }
-      }
-    }
-    this.motionPlanIds = []
-  }
-
 }
 
 let sharedReorder: GalleryListReorderState | undefined

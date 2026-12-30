@@ -62,9 +62,9 @@ export struct GalleryVirtualPageThumbnailTile {
   @Require @Param page: NhGalleryPage
   @Require @Param pageIndex: number
   @Param explicitWidth: number = 0
-  @Param imageMotion: AttributeModifier<CommonAttribute> | undefined = undefined
-  @Param radiusMotion: AttributeModifier<CommonAttribute> | undefined = undefined
-  @Param labelMotion: AttributeModifier<CommonAttribute> | undefined = undefined
+  @Require @Param imageMotion: AttributeModifier<CommonAttribute>
+  @Require @Param radiusMotion: AttributeModifier<CommonAttribute>
+  @Require @Param labelMotion: AttributeModifier<CommonAttribute>
   @Param transitionSourceId: string = ''
   @Event onOpen?: (pageIndex: number, source: ReaderTrialEntrySource) => void
   @Local measuredWidth: number = 0
