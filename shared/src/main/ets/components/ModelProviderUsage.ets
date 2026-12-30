@@ -1,0 +1,149 @@
+import { appDateTime } from '../i18n/AppDateTime'
+import { AppStrings } from '../i18n/AppStrings'
+import { QuotaLine, quotaUsedPercent } from '../services/LlmQuota'
+import { ThemeTokens } from '../theme/ThemeTokens'
+import { GroupedListSection } from './GroupedListSection'
+import { ListRowDivider } from './ListRowDivider'
+import { SectionHeader } from './SectionHeader'
+import {
+  quotaCachedErrorPrefix,
+  quotaErrorFullKey,
+  quotaResetText,
+  quotaTimestampText,
+} from './ModelProviderTime'
+
+// Keep each reset next to its own meter. Ticking the label must never poll the provider.
+@ComponentV2
+export struct ModelProviderUsage {
+  @Param lines: QuotaLine[] = []
+  @Param updatedAt: number = 0
+  @Param plan: string = ''
+  @Param errorCode: string = ''
+  @Param inModal: boolean = false
+  @Param refreshing: boolean = false
+  @Event refresh: () => void = () => {}
+
+  @Local private now: number = Date.now()
+  private tick: number = -1
+
+  private updateClock(visible: boolean): void {
+    clearInterval(this.tick)
+    this.tick = -1
+    if (!visible) {
+      return
+    }
+    this.now = Date.now()
+    this.tick = setInterval((): void => {
+      this.now = Date.now()
+    }, 15000)
+  }
+
+  aboutToDisappear(): void {
+    this.updateClock(false)
+  }
+
+  // Keep reactive text directly inside Text nodes; passing primitives to @Builder freezes them by value.
+  @Builder
+  private Metric(line: QuotaLine) {
+    Column({ space: ThemeTokens.SPACE_SM }) {
+      Row({ space: ThemeTokens.SPACE_MD }) {
+        Text(AppStrings.get('llm_quota_' + line.label))
+          .fontSize(ThemeTokens.FONT_SIZE_BODY)
+          .fontColor($r('sys.color.font_primary'))
+          .layoutWeight(1)
+        Text(quotaUsedPercent(line) === undefined
+          ? line.value
+          : AppStrings.formatValues('llm_quota_used', `${quotaUsedPercent(line)}%`))
+          .fontSize(line.label === 'balance' ? ThemeTokens.FONT_SIZE_TITLE : ThemeTokens.FONT_SIZE_BODY)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('sys.color.font_primary'))
+          .textAlign(TextAlign.End)
+          .constraintSize({ maxWidth: '60%' })
+      }.width('100%')
+      if (quotaUsedPercent(line) !== undefined) {
+        Progress({ value: quotaUsedPercent(line) ?? 0, total: 100, type: ProgressType.Linear })
+          .width('100%')
+          .height(4)
+          .color(ThemeTokens.BRAND)
+          .backgroundColor($r('sys.color.comp_background_tertiary'))
+      }
+      if (line.reset > 0) {
+        Text(quotaResetText(line.reset, this.now))
+          .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+          .fontColor($r('sys.color.font_secondary'))
+          .width('100%')
+      }
+      if (line.cachedAt !== undefined && line.cachedAt > 0) {
+        Text(AppStrings.formatValues('llm_quota_cached', appDateTime(line.cachedAt)))
+          .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+          .fontColor($r('sys.color.font_secondary'))
+          .width('100%')
+      }
+    }.width('100%').padding(ThemeTokens.SPACE_MD)
+  }
+
+  build() {
+    Column({ space: ThemeTokens.SPACE_XS }) {
+      SectionHeader({
+        title: AppStrings.get('llm_quota_action') + (this.plan.length > 0 ? ' · ' + this.plan : ''),
+        actionLabel: AppStrings.get(this.refreshing ? 'llm_quota_refreshing' : 'llm_quota_refresh'),
+        actionEnabled: !this.refreshing,
+        action: () => { this.refresh() },
+      })
+
+      GroupedListSection({ inModal: this.inModal }) {
+        if (this.lines.length > 0) {
+          ForEach(this.lines, (line: QuotaLine, index: number) => {
+            if (index > 0) {
+              ListRowDivider()
+            }
+            this.Metric(line)
+          }, (line: QuotaLine, index: number): string => index.toString() + JSON.stringify(line))
+        } else if (!this.refreshing) {
+          Row() {
+            Text(AppStrings.get(quotaErrorFullKey(this.errorCode || 'unavailable')))
+              .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+              .fontColor($r('sys.color.font_secondary'))
+              .width('100%')
+          }.width('100%').padding(ThemeTokens.SPACE_MD)
+        } else {
+          Row() {
+            LoadingProgress().width(24).height(24)
+          }.width('100%').justifyContent(FlexAlign.Center).padding(ThemeTokens.SPACE_MD)
+        }
+      }
+      if (this.lines.length > 0 && this.updatedAt > 0) {
+        // Keep cached failure on one line in the same slot; keep normal success as one Text node.
+        if (this.errorCode.length > 0) {
+          Row({ space: ThemeTokens.SPACE_XS }) {
+            Text(quotaCachedErrorPrefix(this.errorCode))
+              .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+              .fontColor($r('sys.color.font_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1)
+            Text(quotaTimestampText(this.updatedAt, this.now))
+              .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+              .fontColor($r('sys.color.font_secondary'))
+              .maxLines(1)
+              .flexShrink(0)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .padding({ left: ThemeTokens.SPACE_MD, right: ThemeTokens.SPACE_MD })
+        } else {
+          Text(AppStrings.formatValues('llm_quota_updated', appDateTime(this.updatedAt)))
+            .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+            .fontColor($r('sys.color.font_secondary'))
+            .width('100%')
+            .maxLines(1)
+            .padding({ left: ThemeTokens.SPACE_MD, right: ThemeTokens.SPACE_MD })
+        }
+      }
+    }
+    .width('100%')
+    .onVisibleAreaChange([0], (visible: boolean) => {
+      this.updateClock(visible)
+    })
+  }
+}

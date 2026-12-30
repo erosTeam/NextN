@@ -1,5 +1,5 @@
 import { deviceInfo } from '@kit.BasicServicesKit'
-import { HdsNavigation, HdsNavigationTitleMode, IconStyleMode, ScrollEffectType, BlurStrategy, hdsMaterial } from '@kit.UIDesignKit'
+import { BottomBuilderParams, HdsNavigation, HdsNavigationTitleMode, IconStyleMode, ScrollEffectType, BlurStrategy, hdsMaterial } from '@kit.UIDesignKit'
 import { AppPrompt } from '../utils/AppPrompt'
 import { ThemeTokens } from '../theme/ThemeTokens'
 import { connectLayoutSafeArea, LayoutSafeAreaState } from '../state/LayoutSafeAreaState'
@@ -13,6 +13,7 @@ import { connectLayoutSafeArea, LayoutSafeAreaState } from '../state/LayoutSafeA
 export struct NextNModalScaffold {
   @BuilderParam content: () => void
   @Param title: ResourceStr = ''
+  @Param titleBottom?: BottomBuilderParams = undefined
   @Param enableComponentSafeArea: boolean = true
   /** Kept opt-in so existing modal surfaces retain their established host colour. */
   @Param contentBackgroundColor: ResourceColor = ThemeTokens.SURFACE
@@ -84,6 +85,7 @@ export struct NextNModalScaffold {
           },
         },
         content: {
+          bottomBuilder: this.titleBottom,
           title: {
             mainTitle: this.title,
           },

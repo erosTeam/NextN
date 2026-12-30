@@ -42,6 +42,7 @@ import {
   ComicVisualTranslationRunResult,
   COMIC_VISUAL_ROUTE_LOCAL,
   COMIC_VISUAL_ROUTE_SELF_HOSTED,
+  COMIC_VISUAL_ROUTE_KOHARU, COMIC_VISUAL_ROUTE_MANGA_WEB,
   COMIC_VISUAL_ROUTE_TORII,
   ComicVisualProviderSettings,
   ComicVisualProviderSettingsSnapshot,
@@ -2987,7 +2988,11 @@ export struct ReaderPage {
   /** Explicit, route-scoped opt-in; it never becomes a persistent Reader setting. */
   @Local readerTranslationAutoEnabled: boolean = false
   /** Comic visual route snapshot loaded at Reader start (NextE settingsRevision parity). */
-  @Local comicVisualRoute: string = COMIC_VISUAL_ROUTE_LOCAL
+  @Local private comicSourceLanguage: string = 'auto'
+  @Local private comicTargetLanguage: string = ''
+  @Local private comicRequireImage: boolean = true
+  @Local private remotePageProfile: string = ''
+  @Local private comicVisualRoute: string = COMIC_VISUAL_ROUTE_LOCAL
   /** Torii route identity resolved from the persisted key/model/font at Reader start. */
   @Local toriiRuntimeProfileId: string = ''
   @Local toriiRuntimeModelId: string = ''
@@ -4459,7 +4464,7 @@ export struct ReaderPage {
 
   /** Disabled sidecar drafts do not invalidate an active local-render result. */
   private readerTranslationSidecarSelectionEpoch(): number {
-    return this.mangaRenderingService.enabled
+    return this.comicVisualRoute === COMIC_VISUAL_ROUTE_SELF_HOSTED && this.mangaRenderingService.enabled
       ? this.mangaRenderingService.selectionEpoch
       : 0
   }
@@ -4470,7 +4475,7 @@ export struct ReaderPage {
     if (locale.length < 0) {
       return 'zh-CN'
     }
-    return CommentTranslationService.targetLanguage()
+    return this.comicTargetLanguage || CommentTranslationService.targetLanguage()
   }
 
   /**
@@ -4479,6 +4484,9 @@ export struct ReaderPage {
    * label is only a UI projection and must never select an OCR profile.
    */
   private readerTranslationSourceLanguage(): string {
+    if (this.comicSourceLanguage !== 'auto') {
+      return this.comicSourceLanguage
+    }
     for (let index: number = 0; index < this.detail.tags.length; index++) {
       const tag: NhTag = this.detail.tags[index]
       const namespace: string = tag.type.trim().toLowerCase()
@@ -4497,6 +4505,10 @@ export struct ReaderPage {
     if (targetLanguage.length === 0) {
       return ''
     }
+    if (this.comicVisualRoute === COMIC_VISUAL_ROUTE_KOHARU ||
+      this.comicVisualRoute === COMIC_VISUAL_ROUTE_MANGA_WEB) {
+      return this.readerTranslationRuntimeKey(targetLanguage, this.remotePageProfile, 1, 'server-default', 0)
+    }
     if (this.comicVisualRoute === COMIC_VISUAL_ROUTE_TORII) {
       if (this.toriiRuntimeProfileId.length === 0 || this.toriiRuntimeModelId.length === 0) {
         return ''
@@ -4514,7 +4526,7 @@ export struct ReaderPage {
       return ''
     }
     const profile = this.llmSources.findById(binding.sourceProfileId)
-    if (profile === null || !supportsMangaTranslation(profile)) {
+    if (profile === null || !supportsMangaTranslation(profile, this.comicRequireImage, binding.modelId)) {
       return ''
     }
     return this.readerTranslationRuntimeKey(
@@ -4624,8 +4636,8 @@ export struct ReaderPage {
       return this.toriiRuntimeProfileId.length > 0
     }
     if (this.comicVisualRoute === COMIC_VISUAL_ROUTE_SELF_HOSTED) {
-      return this.mangaRenderingService.initialized &&
-        this.mangaRenderingService.enabled
+      return this.mangaRenderingService.initialized && this.mangaRenderingService.enabled &&
+        this.readerTranslationCurrentRuntimeKey().length > 0
     }
     return this.readerTranslationCurrentRuntimeKey().length > 0
   }
@@ -4638,10 +4650,16 @@ export struct ReaderPage {
    */
   private restoreComicVisualRouteIdentity(): void {
     ComicVisualProviderSettings.load(this.context())
-      .then((snapshot: ComicVisualProviderSettingsSnapshot): void => {
+      .then(async (snapshot: ComicVisualProviderSettingsSnapshot): Promise<void> => {
         if (this.requestGeneration <= 0) {
           return
         }
+        const remoteProfile = await ComicTranslationRuntimeService.configuredWholePageProfile(this.context(), snapshot)
+        if (this.requestGeneration <= 0) return
+        this.comicSourceLanguage = snapshot.sourceLanguage
+        this.comicTargetLanguage = snapshot.targetLanguage
+        this.comicRequireImage = snapshot.multimodalTranslationEnabled
+        this.remotePageProfile = remoteProfile
         this.comicVisualRoute = snapshot.route
         if (snapshot.route !== COMIC_VISUAL_ROUTE_TORII) {
           this.toriiRuntimeProfileId = ''

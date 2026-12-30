@@ -8,6 +8,11 @@ export struct SettingsTextField {
   @Param placeholder: ResourceStr = ''
   @Param inputType: InputType = InputType.Normal
   @Param isEnabled: boolean = true
+  @Param inputHeight: number = 48
+  @Param hidePadding: boolean = false
+  @Param automaticInputFill: boolean = true
+  @Event onSubmit?: () => void
+  @Event onInputBlur?: () => void
   @Event onChange: (value: string) => void = (_value: string): void => {}
   @Local private fieldText: string = ''
 
@@ -31,7 +36,8 @@ export struct SettingsTextField {
       TextInput({ text: this.fieldText, placeholder: this.placeholder })
         .type(this.inputType)
         .width('100%')
-        .height(48)
+        .height(this.inputHeight)
+        .enableAutoFill(this.automaticInputFill)
         .fontSize(ThemeTokens.FONT_SIZE_BODY)
         .backgroundColor($r('sys.color.ohos_id_color_button_normal'))
         .borderRadius(ThemeTokens.LIST_ROW_RADIUS)
@@ -40,9 +46,11 @@ export struct SettingsTextField {
           this.fieldText = value
           this.onChange(value)
         })
+        .onSubmit(() => this.onSubmit?.())
+        .onBlur(() => this.onInputBlur?.())
     }
     .width('100%')
-    .padding({
+    .padding(this.hidePadding ? 0 : {
       left: ThemeTokens.SPACE_MD,
       right: ThemeTokens.SPACE_MD,
       top: ThemeTokens.SPACE_SM,

@@ -104,6 +104,10 @@ export class ThemeTokens {
   static readonly TAG_LINE_HEIGHT: number = 16
   static readonly TAG_PADDING_VERTICAL: number = 4
   // HDS grouped-list grammar, matching the shared row geometry used by NextE.
+  static readonly COMPACT_FORM_INPUT_HEIGHT: number = 40
+  static readonly LIST_ROW_ACTION_SIZE: number = 32
+  static readonly LIST_SECTION_INSET: number = 4
+  static readonly TEXT_ACTION_HEIGHT: number = 40
   static readonly LIST_ROW_RADIUS: number = 19
   /** Matches NextE's Settings identity-card avatar diameter. */
   static readonly ACCOUNT_AVATAR_SIZE: number = 44

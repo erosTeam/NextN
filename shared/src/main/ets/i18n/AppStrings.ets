@@ -32,6 +32,26 @@ export class AppStrings {
     }
   }
 
+  static effectiveLocale(): string {
+    return connectLanguageState().effectiveLocale
+  }
+
+  static formatValues(name: string, ...args: Object[]): string {
+    let text: string = AppStrings.get(name)
+    for (let i: number = 0; i < args.length; i++) {
+      const value: string = String(args[i])
+      text = text.replace(`{${i}}`, value)
+    }
+    let idx: number = 0
+    text = text.replace(/%[sd]/g, (): string => {
+      if (idx < args.length) {
+        return String(args[idx++])
+      }
+      return ''
+    })
+    return text
+  }
+
   static get(name: string): string {
     // Register the current component build against locale changes. The branch
     // is intentionally unreachable but keeps the reactive read explicit.

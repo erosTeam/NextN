@@ -18,6 +18,7 @@ export struct PullRefreshListScaffold {
   @Param listSpace: number = ThemeTokens.SPACE_SM - 2
   @Param horizontalPadding: number = ThemeTokens.LIST_HORIZONTAL_PADDING
   @Param topPadding: number = 0
+  @Param titleSlotHeight: number = 0
   @Param bottomPadding: number = ThemeTokens.LIST_BOTTOM_PADDING
   @Param stickyHeaders: boolean = false
   /** Kept compatible with SecondaryListScaffold; active pull uses a single edge owner. */
@@ -80,7 +81,8 @@ export struct PullRefreshListScaffold {
       List({ space: this.listSpace, scroller: this.scroller }) {
         ListItem() {
           Column() {
-            Blank().height(this.layout.topAvoidHeight + ThemeTokens.TITLE_BAR_HEIGHT + this.topPadding)
+            Blank().height(this.layout.topAvoidHeight + ThemeTokens.TITLE_BAR_HEIGHT + this.topPadding +
+              Math.max(0, this.titleSlotHeight - this.listSpace))
           }
           .width('100%')
         }
@@ -161,7 +163,7 @@ export struct PullRefreshListScaffold {
     if (this.indicatorTop >= 0) {
       return this.indicatorTop
     }
-    return this.layout.topAvoidHeight + ThemeTokens.TITLE_BAR_HEIGHT / 2 + this.topPadding
+    return this.layout.topAvoidHeight + ThemeTokens.TITLE_BAR_HEIGHT / 2 + this.topPadding + this.titleSlotHeight
   }
 
   /** Native indexes include the scaffold's top reserve at index zero. */

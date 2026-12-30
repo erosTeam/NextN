@@ -1,141 +1,141 @@
 import { common } from '@kit.AbilityKit'
+import { HdsNavDestination } from '@kit.UIDesignKit'
 import {
   AppStrings,
-  LLM_SOURCE_TYPE_OPENAI_COMPATIBLE,
+  CardEmptyState,
+  ConciseListRow,
+  GroupedListSection,
+  LLM_SOURCE_TYPE_CODEX_OAUTH_EXPERIMENTAL,
+  ListRowDivider,
+  ProviderErrorState,
+  ProviderLoadingState,
   LlmSourceProfile,
   LlmSourceProfileRepository,
   LlmSourceProfilesState,
-  NextNGroupedListSection,
-  NextNListRow,
   SecondaryListScaffold,
   ThemeTokens,
   connectLlmSourceProfiles,
-  generateLlmSourceProfileId,
+  immersiveTitleBarAction,
+  immersiveTitleBarWithActions,
 } from 'shared'
+import { LlmSourceDetailRouteParams, llmProviderIcon } from './LlmProviderUiHelper'
 
-/**
- * NextE's LlmSourceManagerPage adapted to NextN: the source list, empty
- * state, and "add source" surface are preserved. The add menu is reduced to
- * OpenAI compatible API only because NextN has no Codex OAuth service.
- */
+export { LlmSourceDetailRouteParams }
+
 @ComponentV2
 export struct LlmSourceManagerPage {
-  @Local sources: LlmSourceProfilesState = connectLlmSourceProfiles()
-  @Local creating: boolean = false
-  @Param scroller: Scroller = new Scroller()
-  @Event onOpenSource?: (sourceProfileId: string) => void
-
-  private context(): common.UIAbilityContext {
-    return this.getUIContext().getHostContext() as common.UIAbilityContext
-  }
-
-  private sourceTypeText(): string {
-    return AppStrings.get('llm_source_type_api')
-  }
+  @Local private sources: LlmSourceProfilesState = connectLlmSourceProfiles();
+  @Param hideBackButton: boolean = false
+  private scroller: Scroller = new Scroller();
+  @Param stack: NavPathStack = new NavPathStack()
 
   private sourceDisplayName(sourceProfileId: string): string {
-    const profile: LlmSourceProfile | null = this.sources.findById(sourceProfileId)
-    return profile === null ? '' : profile.displayName
+    return this.sources.findById(sourceProfileId)?.displayName ?? ''
   }
 
   private openSource(sourceProfileId: string): void {
-    if (this.onOpenSource) {
-      this.onOpenSource(sourceProfileId)
-    }
+    const params: LlmSourceDetailRouteParams = new LlmSourceDetailRouteParams()
+    params.sourceProfileId = sourceProfileId
+    this.stack.pushPathByName('llmSourceDetail', params)
   }
 
-  private createSource(): void {
-    if (this.creating) {
-      return
-    }
-    this.creating = true
-    const profile: LlmSourceProfile = new LlmSourceProfile()
-    profile.sourceProfileId = generateLlmSourceProfileId()
-    profile.sourceType = LLM_SOURCE_TYPE_OPENAI_COMPATIBLE
-    profile.displayName = AppStrings.get('llm_source_type_api')
-    profile.baseUrl = 'https://api.openai.com'
-    profile.capabilities.chatCompletions = true
-    profile.capabilities.responses = true
-    profile.capabilities.imageInput = true
-    profile.capabilities.modelCatalog = true
-    LlmSourceProfileRepository.upsert(this.context(), profile)
-      .then((): void => {
-        this.openSource(profile.sourceProfileId)
-      })
-      .catch((error: Error): void => {
-        this.getUIContext().getPromptAction().showToast({
-          message: AppStrings.get('llm_source_create_failed'),
-        })
-      })
-      .finally((): void => {
-        this.creating = false
-      })
+  private openNewSource(): void {
+    this.openSource('')
   }
 
   @Builder
-  private RowDivider() {
-    Divider()
-      .strokeWidth(0.5)
-      .color(ThemeTokens.DIVIDER)
-      .margin({ left: ThemeTokens.SPACE_MD })
+  private ProviderMark(id: string) {
+    if (llmProviderIcon(id) !== undefined) {
+      Image(llmProviderIcon(id))
+        .width(22)
+        .height(22)
+        .objectFit(ImageFit.Contain)
+    } else {
+      SymbolGlyph($r('sys.symbol.cloud'))
+        .fontSize(22)
+        .fontColor([$r('sys.color.font_secondary')])
+    }
   }
 
   build() {
-    Column() {
+    HdsNavDestination() {
       SecondaryListScaffold({
         scroller: this.scroller,
-        bottomPadding: ThemeTokens.LIST_BOTTOM_PADDING,
+        bottomPadding: ThemeTokens.SPACE_XL,
         alwaysEnableEdgeSpring: true,
       }) {
-        ListItem() {
-          NextNGroupedListSection() {
-            if (this.sources.profiles.length === 0) {
-              NextNListRow({
-                leadingIcon: $r('sys.symbol.cloud'),
-                title: AppStrings.get('llm_sources_empty'),
-                subtitle: AppStrings.get('llm_sources_empty_hint'),
-                showChevron: false,
-              })
-            } else {
-              ForEach(
-                this.sources.profiles,
-                (profile: LlmSourceProfile, index: number) => {
-                  if (index > 0) {
-                    this.RowDivider()
-                  }
-                  NextNListRow({
-                    leadingIcon: $r('sys.symbol.cloud'),
-                    title: this.sourceDisplayName(profile.sourceProfileId),
-                    subtitle: this.sourceTypeText(),
-                    onAction: (): void => {
-                      this.openSource(profile.sourceProfileId)
-                    },
-                  })
-                },
-                (profile: LlmSourceProfile) => profile.sourceProfileId,
-              )
-            }
-          }
-        }
-        ListItem() {
-          NextNGroupedListSection() {
-            NextNListRow({
-              leadingIcon: $r('sys.symbol.plus'),
-              title: AppStrings.get('llm_source_add'),
-              subtitle: AppStrings.get('llm_source_add_hint'),
-              trailingText: this.creating ? AppStrings.get('common_loading') : '',
-              showChevron: false,
-              isEnabled: !this.creating,
-              onAction: (): void => {
-                this.createSource()
+        if (this.sources.loadFailed) {
+          ListItem() {
+            ProviderErrorState({
+              message: $r('app.string.reader_translation_settings_load_failed'),
+              expand: false,
+              retryAction: () => {
+                const context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext
+                void LlmSourceProfileRepository.restore(context)
               },
             })
           }
         }
+        if (this.sources.profiles.length === 0 && this.sources.loading) {
+          ListItem() {
+            ProviderLoadingState({ expand: false })
+          }
+        } else if (this.sources.profiles.length === 0 && !this.sources.loadFailed) {
+          ListItem() {
+            CardEmptyState({
+              message: $r('app.string.llm_sources_empty'),
+              expand: false,
+            })
+          }
+        } else if (this.sources.profiles.length > 0) {
+          ListItem() {
+            GroupedListSection() {
+              ForEach(
+                this.sources.profiles,
+                (profile: LlmSourceProfile, index: number) => {
+                  if (index > 0) {
+                    ListRowDivider()
+                  }
+                  ConciseListRow({
+                    title: this.sourceDisplayName(profile.sourceProfileId),
+                    wrapTitle: true,
+                    prefixActsAsLeading: true,
+                    prefixPaddingLeft: ThemeTokens.SPACE_MD,
+                    prefixBuilderParam: () => {
+                      this.ProviderMark(
+                        profile.sourceType === LLM_SOURCE_TYPE_CODEX_OAUTH_EXPERIMENTAL
+                          ? 'codex'
+                          : profile.providerPresetId,
+                      )
+                    },
+                    action: () => {
+                      this.openSource(profile.sourceProfileId)
+                    },
+                  })
+                },
+                (profile: LlmSourceProfile) =>
+                  `${profile.sourceProfileId}/${profile.sourceRevision}`,
+              )
+            }
+          }
+        }
       }
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(ThemeTokens.SURFACE_SUB)
+    .bindToScrollable([this.scroller])
+    .hideBackButton(this.hideBackButton)
+    .titleBar(immersiveTitleBarWithActions(
+      AppStrings.get('llm_sources_title'),
+      [
+        immersiveTitleBarAction(
+          AppStrings.get('llm_source_add'),
+          $r('sys.symbol.plus'),
+          !this.sources.loading && !this.sources.loadFailed,
+          () => {
+            this.openNewSource()
+          },
+        ),
+      ],
+    ))
+    .backgroundColor($r('sys.color.ohos_id_color_sub_background'))
   }
 }

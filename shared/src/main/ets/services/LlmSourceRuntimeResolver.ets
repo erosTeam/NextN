@@ -1,16 +1,20 @@
+import { LlmSourceSecretVault } from './LlmSourceSecretVault'
 import { common } from '@kit.AbilityKit'
 import {
   LLM_CONSUMER_COMMENT_TRANSLATION,
   LLM_CONSUMER_MANGA_TRANSLATION,
+  LLM_SOURCE_TYPE_CODEX_OAUTH_EXPERIMENTAL,
   LLM_SOURCE_TYPE_OPENAI_COMPATIBLE,
   LlmConsumerBinding,
   LlmSourceProfile,
   LlmSourceResolution,
+  allowsKeylessLlmSource,
   supportsCommentTranslation,
   supportsMangaTranslation,
 } from '../model/LlmSourceProfile'
+import { LlmGenerationRoute, LlmModelRoutes } from '../model/LlmModelRoutes'
 import { LlmSourceProfileRepository } from '../storage/LlmSourceProfileRepository'
-import { LlmSourceSecretVault } from './LlmSourceSecretVault'
+import { LlmSourceSecretStore } from './LlmSourceSecretStore'
 
 export class LlmSourceRuntimeConfig {
   sourceProfileId: string = ''
@@ -18,8 +22,10 @@ export class LlmSourceRuntimeConfig {
   sourceType: string = ''
   baseUrl: string = ''
   modelId: string = ''
+  generationApi: string = ''
   reasoningEffort: string = ''
   apiKey: string = ''
+  profile: LlmSourceProfile = new LlmSourceProfile()
 
   requestIdentity(): string {
     return JSON.stringify([
@@ -28,35 +34,74 @@ export class LlmSourceRuntimeConfig {
       this.sourceType,
       this.modelId,
       this.reasoningEffort,
+      this.generationApi,
     ])
   }
 
   providerId(): string {
-    return 'llm-source:' + this.sourceProfileId + ':r' + this.sourceRevision
+    return 'llm-source:' + this.sourceProfileId + ':r' + this.sourceRevision +
+      ':' + this.generationApi + ':' + (this.reasoningEffort || 'default')
   }
 }
 
-/** Resolves an explicitly bound, capability-checked source for one request. */
+/** Resolves one consumer binding to a capability-checked, request-scoped runtime configuration. */
 export class LlmSourceRuntimeResolver {
   static async resolveComment(
     context: common.UIAbilityContext,
   ): Promise<LlmSourceRuntimeConfig> {
-    return LlmSourceRuntimeResolver.resolveConsumer(
+    const config: LlmSourceRuntimeConfig = await LlmSourceRuntimeResolver.resolveConsumer(
       context,
       LLM_CONSUMER_COMMENT_TRANSLATION,
-      (profile: LlmSourceProfile): boolean => supportsCommentTranslation(profile),
     )
+    const profile: LlmSourceProfile = config.profile
+    if (profile.modelDisabled(config.modelId)) {
+      throw new Error('Selected LLM model is disabled')
+    }
+    if (!supportsCommentTranslation(profile, config.modelId)) {
+      throw new Error('Selected LLM source does not support comment translation')
+    }
+    LlmSourceRuntimeResolver.applyGenerationRoute(config)
+    return config
   }
 
   static async resolveManga(
     context: common.UIAbilityContext,
     requireImageInput: boolean = true,
   ): Promise<LlmSourceRuntimeConfig> {
-    return LlmSourceRuntimeResolver.resolveConsumer(
+    const config: LlmSourceRuntimeConfig = await LlmSourceRuntimeResolver.resolveConsumer(
       context,
       LLM_CONSUMER_MANGA_TRANSLATION,
-      (profile: LlmSourceProfile): boolean => supportsMangaTranslation(profile, requireImageInput),
     )
+    const profile: LlmSourceProfile = config.profile
+    if (profile.modelDisabled(config.modelId)) {
+      throw new Error('Selected LLM model is disabled')
+    }
+    if (!supportsMangaTranslation(profile, requireImageInput, config.modelId)) {
+      throw new Error('Selected LLM source does not support manga translation')
+    }
+    LlmSourceRuntimeResolver.applyGenerationRoute(config)
+    return config
+  }
+
+  private static applyGenerationRoute(config: LlmSourceRuntimeConfig): void {
+    if (config.sourceType === LLM_SOURCE_TYPE_CODEX_OAUTH_EXPERIMENTAL) {
+      config.generationApi = 'codex'
+      return
+    }
+    const route: LlmGenerationRoute = LlmModelRoutes.generation(config.profile, config.modelId)
+    config.generationApi = route.api
+    config.baseUrl = route.baseUrl
+  }
+
+  static async resolveCatalogSource(
+    context: common.UIAbilityContext,
+    sourceProfileId: string,
+  ): Promise<LlmSourceRuntimeConfig> {
+    const profile: LlmSourceProfile = LlmSourceRuntimeResolver.profile(sourceProfileId)
+    if (!profile.capabilities.modelCatalog) {
+      throw new Error('Selected LLM source does not provide a model catalog')
+    }
+    return LlmSourceRuntimeResolver.runtimeConfig(context, profile, '', '')
   }
 
   static profile(sourceProfileId: string): LlmSourceProfile {
@@ -69,97 +114,62 @@ export class LlmSourceRuntimeResolver {
     throw new Error('Selected LLM source is missing')
   }
 
-  static async resolveCatalogSource(
-    context: common.UIAbilityContext,
-    sourceProfileId: string,
-  ): Promise<LlmSourceRuntimeConfig> {
-    const profile: LlmSourceProfile = LlmSourceRuntimeResolver.profile(sourceProfileId)
-    if (profile.sourceType !== LLM_SOURCE_TYPE_OPENAI_COMPATIBLE ||
-      !profile.capabilities.modelCatalog) {
-      throw new Error('Selected LLM source does not support model catalog')
-    }
-    const apiKey: string = await LlmSourceSecretVault.readApiKey(context, sourceProfileId)
-    if (apiKey.length === 0) {
-      throw new Error('Selected LLM source API key is missing')
-    }
-    if (!LlmSourceSecretVault.apiKeyMatchesIdentity(apiKey, profile.accountIdentityHash)) {
-      throw new Error('Selected LLM source API key does not match its stored identity')
-    }
-    return LlmSourceRuntimeResolver.runtimeConfig(profile, '', '', apiKey)
-  }
-
   private static async resolveConsumer(
     context: common.UIAbilityContext,
     consumerId: string,
-    supports: (profile: LlmSourceProfile) => boolean,
   ): Promise<LlmSourceRuntimeConfig> {
-    const resolution: LlmSourceResolution = LlmSourceRuntimeResolver.currentResolution(consumerId)
-    if (!supports(resolution.profile)) {
-      throw new Error('Selected LLM source does not support this translation')
-    }
-    const apiKey: string = await LlmSourceSecretVault.readApiKey(
-      context,
-      resolution.profile.sourceProfileId,
-    )
-    if (apiKey.length === 0) {
-      throw new Error('Selected LLM source API key is missing')
-    }
-    const current: LlmSourceResolution = LlmSourceRuntimeResolver.currentResolution(consumerId)
-    if (!LlmSourceRuntimeResolver.sameResolution(resolution, current)) {
-      throw new Error('Selected LLM source changed while resolving')
-    }
-    if (!supports(current.profile)) {
-      throw new Error('Selected LLM source does not support this translation')
-    }
-    if (!LlmSourceSecretVault.apiKeyMatchesIdentity(apiKey, current.profile.accountIdentityHash)) {
-      throw new Error('Selected LLM source API key does not match its stored identity')
-    }
-    return LlmSourceRuntimeResolver.runtimeConfig(
-      current.profile,
-      current.modelId,
-      current.reasoningEffort,
-      apiKey,
-    )
-  }
-
-  private static currentResolution(consumerId: string): LlmSourceResolution {
     const profiles: LlmSourceProfile[] = LlmSourceProfileRepository.currentProfiles()
     const binding: LlmConsumerBinding = LlmSourceProfileRepository.currentBinding(consumerId)
-    const resolution: LlmSourceResolution | null = LlmSourceProfileRepository.resolve(profiles, binding)
+    const resolution: LlmSourceResolution | null = LlmSourceProfileRepository.resolve(
+      profiles,
+      binding,
+    )
     if (resolution === null) {
       throw new Error('LLM source is not configured')
     }
-    return resolution
+    const config = await LlmSourceRuntimeResolver.runtimeConfig(
+      context,
+      resolution.profile,
+      resolution.modelId,
+      resolution.reasoningEffort,
+    )
+    const current = LlmSourceProfileRepository.currentBinding(consumerId)
+    if (current.sourceProfileId !== config.sourceProfileId || current.modelId !== config.modelId ||
+      current.reasoningEffort !== config.reasoningEffort) {
+      throw new Error('Selected LLM source changed while resolving')
+    }
+    return config
   }
 
-  private static sameResolution(
-    first: LlmSourceResolution,
-    second: LlmSourceResolution,
-  ): boolean {
-    return first.profile.sourceProfileId === second.profile.sourceProfileId &&
-      first.profile.sourceRevision === second.profile.sourceRevision &&
-      first.profile.requestIdentity() === second.profile.requestIdentity() &&
-      first.modelId === second.modelId &&
-      first.reasoningEffort === second.reasoningEffort
-  }
-
-  private static runtimeConfig(
+  private static async runtimeConfig(
+    context: common.UIAbilityContext,
     profile: LlmSourceProfile,
     modelId: string,
     reasoningEffort: string,
-    apiKey: string,
-  ): LlmSourceRuntimeConfig {
-    if (profile.sourceType !== LLM_SOURCE_TYPE_OPENAI_COMPATIBLE) {
-      throw new Error('Selected LLM source type is not available')
-    }
+  ): Promise<LlmSourceRuntimeConfig> {
     const config: LlmSourceRuntimeConfig = new LlmSourceRuntimeConfig()
+    config.profile = profile
     config.sourceProfileId = profile.sourceProfileId
     config.sourceRevision = profile.sourceRevision
     config.sourceType = profile.sourceType
     config.baseUrl = profile.baseUrl
     config.modelId = modelId
     config.reasoningEffort = reasoningEffort
-    config.apiKey = apiKey
+    if (profile.sourceType === LLM_SOURCE_TYPE_OPENAI_COMPATIBLE) {
+      config.apiKey = await LlmSourceSecretStore.readApiKey(context, profile.sourceProfileId)
+      if ((profile.accountIdentityHash.length > 0 && config.apiKey.length === 0) ||
+        !LlmSourceSecretVault.apiKeyMatchesIdentity(config.apiKey, profile.accountIdentityHash) ||
+        LlmSourceRuntimeResolver.profile(profile.sourceProfileId).sourceRevision !== profile.sourceRevision) {
+        throw new Error('Selected LLM source credentials changed')
+      }
+      LlmModelRoutes.bindConnection(profile, config.apiKey)
+      LlmModelRoutes.restoreSelected(context, profile, modelId)
+      if (config.apiKey.length === 0 && !allowsKeylessLlmSource(profile)) {
+        throw new Error('Selected LLM source API key is missing')
+      }
+    } else if (profile.sourceType !== LLM_SOURCE_TYPE_CODEX_OAUTH_EXPERIMENTAL) {
+      throw new Error('Selected LLM source type is unsupported')
+    }
     return config
   }
 }
