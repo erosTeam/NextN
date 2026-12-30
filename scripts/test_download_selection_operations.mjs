@@ -6,6 +6,11 @@ import { test } from 'node:test'
 const require = createRequire(import.meta.url)
 const ts = require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript/lib/typescript.js')
 const source = readFileSync(new URL('../feature/download/src/main/ets/pages/DownloadQueuePage.ets', import.meta.url), 'utf8')
+const taskModule = {}
+const taskSource = readFileSync(new URL('../shared/src/main/ets/model/NhDownloadTask.ets', import.meta.url), 'utf8')
+vm.runInNewContext(ts.transpileModule(taskSource, { compilerOptions: {
+  target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, experimentalDecorators: true,
+} }).outputText, { exports: taskModule, ObservedV2: type => type, Trace() {} })
 const names = ['deleteSelected', 'publishSelection', 'selectAll', 'setSelected', 'beginSelection', 'selectionTouch', 'handleSelectionClick', 'applyVisibleBatch']
 const methods = names.map(name => {
   const match = source.match(new RegExp(`^  private (?:async )?${name}\\(`, 'm'))
@@ -23,7 +28,10 @@ function setup() {
   page.errorMessage = ''
   page.titleActions = { selectionMode: true, batchBusy: false }
   page.selectedIds = new Set()
-  page.tasks = [{galleryId:1,status:'paused'}, {galleryId:2,status:'queued'}, {galleryId:3,status:'complete'}]
+  page.tasks = ['paused', 'queued', 'complete'].map((status, index) =>
+    Object.assign(new taskModule.NhDownloadTask(), {
+      galleryId: index + 1, status, pageCount: 2, completedPages: status === 'complete' ? 2 : 0,
+    }))
   page.visibleTasks = () => page.tasks
   page.visiblePausableIds = () => page.tasks.filter(t=>t.status==='queued').map(t=>t.galleryId)
   page.visibleResumableIds = () => page.tasks.filter(t=>t.status==='paused').map(t=>t.galleryId)
@@ -40,6 +48,11 @@ test('selection tracks IDs across regrouping and prunes hidden tasks', () => {
   const {page} = setup()
   page.selectAll()
   assert.equal(page.titleActions.selectedCount,3)
+  assert.equal(page.titleActions.selectedExportable, 1)
+  page.tasks[2].completedPages = 1
+  page.publishSelection()
+  assert.equal(page.titleActions.selectedExportable, 0)
+  page.tasks[2].completedPages = 2
   page.tasks = [page.tasks[2],page.tasks[0]]
   page.publishSelection()
   assert.deepEqual(Array.from(page.selectedIds),[1,3])

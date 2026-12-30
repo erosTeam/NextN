@@ -25,8 +25,13 @@ const parser = compile(fs.readFileSync(path.join(kit, 'reader-ui/src/main/ets/Re
 }, { ObservedV2: value => value, Trace() {} })
 const enums = { NhReaderMode: { PAGED: 'paged', PAGED_RTL: 'paged_rtl', PAGED_VERTICAL: 'paged_vertical', VERTICAL: 'vertical' },
   NhReaderColumnMode: { ODD_LEFT: 'odd_left', EVEN_LEFT: 'even_left' }, NhReaderSpreadLayout: { JOINED: 'joined', SPLIT: 'split' } }
+const model = name => fs.readFileSync(path.join(root, 'shared/src/main/ets/model', name + '.ets'), 'utf8')
+const readerSettings = compile(model('NhReaderSettings'), {
+  './NhReaderTapZone': compile(model('NhReaderTapZone')),
+  './ReaderPageCropBounds': compile(model('ReaderPageCropBounds'), { '@reader-kit/core': core }),
+}, { ObservedV2: value => value, Trace() {} })
 const resolver = compile(fs.readFileSync(path.join(root, 'feature/reader/src/main/ets/lab/NextNReaderInitialPolicy.ets'), 'utf8'), {
-  '@reader-kit/core': core, shared: enums,
+  '@reader-kit/core': core, shared: { ...readerSettings, ...enums },
 }).NextNReaderInitialPolicy
 function request(extra = {}) {
   parser.captureReaderLabWant({ parameters: { readerLabWork: '123', readerLabPage: '7', ...extra } }, true)
