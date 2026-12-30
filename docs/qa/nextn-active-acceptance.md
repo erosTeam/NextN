@@ -1,5 +1,19 @@
 # 当前运行验收
 
+## 历史记录返回后的行内容（2026-12-31，197）
+
+证据根为 `.hvigor/outputs/nextn-201-ui/device197__ALN-AL80/`，竖屏路径在 `not-applicable/portrait-1260x2720/ui/`。201 存量签名不同，未覆盖、未启动，已释租。以下均为 197 实测。
+
+- 原包 `bb64fd79…`。从我的 → 历史记录 → #686370 → 详情 → 查看全部 → 第 5 页返回，`history-repro/immediate.png` 首行仍为 1/11、05:01，`reopen.png` 才变为 5/11、05:05。首行读回第 1 页后，`prebuild/same.png` 仍显示 5/11，冷启显示 1/11。行顺序能变，同 ID 行的内容未更新。
+- 同签覆盖 1.0.9（12）debug，SHA-256 为 `470bec144ce99e77d2c929c8d4534d7abf0adec5b1881ff960119724f489148a`。构建、签名和本地包见 `fix/`，安装结果、包版本及指纹见 `moved/run-metadata.json`。包摘要按安装输入计算，设备端无权直接读取 HAP。
+- 换序。沿原入口，`moved/before.png` 第 2 行 1/11、05:07，`five.png` 读到 5/11，返回和重进的 `immediate.png`、`reopen.png` 及同名布局均为首行 5/11、05:10。
+- 原位。首次 `v-same` 滚动后点击落在“查看全部”上方，未进入阅读器。改用详情首屏的同一按钮，`v-stationary/frames/` 的 f0 为首行 5/11、05:11，f143 为阅读器 1/11。退场快照 f257 仍显示旧值，交还列表的 f258 已是 1/11、05:12。`stationary/immediate` 和 `reopen` 一致，两种路径首行边界均为 [39,397][1221,723]。另见 `v-reorder` 的两次封面进退及重排，`same/confirm`、`cancel`、`scroll`、`return` 的长按删除取消与滚动返回。未实际删除历史。
+- 账户历史、首页子标签和诊断检查通过。`test_gallery_reader_transition_contract.mjs` 仍报 4 项阅读器断言失败，抽取改前 `ee72a749` 的脚本和所读文件复跑，失败输出相同。未修改测试。
+
+原包另验首页胶囊、列表详情往返、历史阅读、预览和全部缩略图、下载封面进详情与行进入阅读，原片及关键帧见 `v-list`、`v-history`、`v-preview`、`v-thumb`、`v-download`。`history-detail` 和 `all-thumbs` 的 HDC 截图临时路径在校验前已清理，回执被拒，保留现场。用默认后端在 `history-repro` 和 `thumb-check` 复核。双栏截图见 `not-applicable/portrait-1260x2720_to_landscape-2720x1260/ui/rotate-grid/`，系统模拟方向 90°、270° 时右栏分别为三列、四列，避开右、左挖孔。未实测物理转动、双指缩放或 ohosTest 进程隔离。普通设置的快速与关闭冷启保持，优雅与同步已读回，网格密度滑块使首页两列变三列再恢复，见 `fast-off`、`columns`。
+
+恢复。修复包冷启后 `final/history` 读回 #686370 为 1/11、#686744 为 2/2。`final/prefs.png`、`density.json` 读回均衡、错峰、胶囊、自动旋转及原列宽 151。未改系统旋转锁。保留普通浏览记录、使用时间和修复包，未清数据。已回桌面，`retire` 读回竖屏 1260×2720、睡眠和原 10000 ms 覆盖值，197 已释租。
+
 ## NextE 至 ec8445fd 的 Koma 同步（2026-12-31，部分验收）
 
 以 f1a67cc5 为基线，分批签名增量构建并同签覆盖。末包为 dca4c076 对应的 debug HAP，SHA-256 为 `bb64fd7945969b22f453f3b6867ef502f26fe8ebffca99e2072a49a19f9f4526`。早期场景使用同轮较早的组合包，不能视为末包全部重跑。原图、布局、录屏和协议回执在 `.hvigor/outputs/nextn-koma/` 下各设备的 `acceptance` 目录。

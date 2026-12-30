@@ -35,46 +35,63 @@ import {
 const HISTORY_PAGE_SIZE: number = 24
 const HISTORY_PREFETCH_DISTANCE: number = 4
 
+// LazyForEach keeps the row for a gallery ID even after a group reload. Keep that
+// identity for transitions and publish fresh repository snapshots to the retained row.
+@ObservedV2
+class HistoryRowState {
+  readonly galleryId: number
+  @Trace record: NhReadingHistoryItem
+
+  constructor(record: NhReadingHistoryItem) {
+    this.galleryId = record.galleryId
+    this.record = record
+  }
+}
+
 /** Stable group-local source; LazyForEach subscribes directly to its listener. */
 class HistoryDayDataSource implements IDataSource {
-  private items: NhReadingHistoryItem[] = []
+  private items: HistoryRowState[] = []
   private listeners: DataChangeListener[] = []
 
   totalCount(): number {
     return this.items.length
   }
 
-  getData(index: number): NhReadingHistoryItem {
+  getData(index: number): HistoryRowState {
     return this.items[index]
   }
 
-  getAll(): NhReadingHistoryItem[] {
+  getAll(): HistoryRowState[] {
     return this.items
   }
 
-  setData(items: NhReadingHistoryItem[]): void {
+  setData(items: HistoryRowState[]): void {
+    if (this.items.length === items.length && items.every((row: HistoryRowState, index: number) =>
+      row === this.items[index])) {
+      return
+    }
     this.items = items
     this.notify([{ type: DataOperationType.RELOAD }])
   }
 
-  appendData(items: NhReadingHistoryItem[]): void {
+  appendData(items: HistoryRowState[]): void {
     if (items.length === 0) {
       return
     }
     const start: number = this.items.length
-    items.forEach((item: NhReadingHistoryItem): void => {
+    items.forEach((item: HistoryRowState): void => {
       this.items.push(item)
     })
     this.notify([{
       type: DataOperationType.ADD,
       index: start,
       count: items.length,
-      key: items.map((item: NhReadingHistoryItem): string => `${item.galleryId}`),
+      key: items.map((item: HistoryRowState): string => `${item.galleryId}`),
     }])
   }
 
   removeGallery(galleryId: number): boolean {
-    const index: number = this.items.findIndex((item: NhReadingHistoryItem): boolean =>
+    const index: number = this.items.findIndex((item: HistoryRowState): boolean =>
       item.galleryId === galleryId,
     )
     if (index < 0) {
@@ -242,7 +259,7 @@ export struct HistoryPage {
     const ui: UIContext = this.getUIContext()
     this.dayGroups().forEach((group: HistoryDayGroup) => {
       this.measureOne(this.historyDayHeaderId(group.dayStart.toString()), this.historyDayKey(group.dayStart.toString()), ui, out)
-      group.dataSource.getAll().forEach((row: NhReadingHistoryItem) => {
+      group.dataSource.getAll().forEach((row: HistoryRowState) => {
         this.measureOne(this.galleryDetailSourceId(row), this.historyRowKey(row.galleryId.toString()), ui, out)
       })
     })
@@ -260,7 +277,7 @@ export struct HistoryPage {
     this.dayGroups().forEach((group: HistoryDayGroup) => {
       order.set(this.historyDayKey(group.dayStart.toString()), rank)
       rank++
-      group.dataSource.getAll().forEach((row: NhReadingHistoryItem) => {
+      group.dataSource.getAll().forEach((row: HistoryRowState) => {
         order.set(this.historyRowKey(row.galleryId.toString()), rank)
         rank++
       })
@@ -314,7 +331,7 @@ export struct HistoryPage {
     return this.getUIContext().getHostContext() as common.UIAbilityContext
   }
 
-  private galleryDetailSourceId(item: NhReadingHistoryItem): string {
+  private galleryDetailSourceId(item: HistoryRowState): string {
     return GalleryDetailTransitionCoordinator.sourceId(
       this.transitionScope,
       'history',
@@ -322,7 +339,7 @@ export struct HistoryPage {
     )
   }
 
-  private galleryDetailSourceCoverId(item: NhReadingHistoryItem): string {
+  private galleryDetailSourceCoverId(item: HistoryRowState): string {
     return GalleryDetailTransitionCoordinator.sourceCoverId(
       this.transitionScope,
       'history',
@@ -334,11 +351,11 @@ export struct HistoryPage {
     return GalleryDetailTransitionCoordinator.sourceSurfaceId(this.transitionScope, 'history')
   }
 
-  private openGalleryDetail(item: NhReadingHistoryItem): void {
+  private openGalleryDetail(item: HistoryRowState): void {
     if (!this.onOpenGallery || item.galleryId <= 0) {
       return
     }
-    const seed: NhGallerySummary = item.toSummary()
+    const seed: NhGallerySummary = item.record.toSummary()
     GalleryDetailTransitionCoordinator.open(
       this.getUIContext(),
       this.galleryDetailSourceId(item),
@@ -349,7 +366,7 @@ export struct HistoryPage {
         }
       },
       this.galleryDetailSourceCoverId(item),
-      item.thumbnailUrl,
+      item.record.thumbnailUrl,
       0,
       ThemeTokens.THUMB_RADIUS,
       this.galleryDetailSourceSurfaceId(),
@@ -756,14 +773,18 @@ export struct HistoryPage {
 
   private resetDayGroups(items: NhReadingHistoryItem[]): void {
     const existingByDay: Map<number, HistoryDayGroup> = new Map<number, HistoryDayGroup>()
+    const existingRows = new Map<number, HistoryRowState>()
     this.loadedDayGroups.forEach((group: HistoryDayGroup): void => {
       existingByDay.set(group.dayStart, group)
+      group.dataSource.getAll().forEach((row: HistoryRowState) => {
+        existingRows.set(row.galleryId, row)
+      })
     })
     const groups: HistoryDayGroup[] = []
-    const rowsByDay: Map<number, NhReadingHistoryItem[]> = new Map<number, NhReadingHistoryItem[]>()
+    const rowsByDay: Map<number, HistoryRowState[]> = new Map<number, HistoryRowState[]>()
     items.forEach((item: NhReadingHistoryItem): void => {
       const dayStart: number = this.localDayStart(item.lastOpenedAt)
-      let rows: NhReadingHistoryItem[] | undefined = rowsByDay.get(dayStart)
+      let rows: HistoryRowState[] | undefined = rowsByDay.get(dayStart)
       if (rows === undefined) {
         rows = []
         rowsByDay.set(dayStart, rows)
@@ -773,7 +794,13 @@ export struct HistoryPage {
         }
         groups.push(group)
       }
-      rows.push(item)
+      let row = existingRows.get(item.galleryId)
+      if (row === undefined) {
+        row = new HistoryRowState(item)
+      } else {
+        row.record = item
+      }
+      rows.push(row)
     })
     groups.forEach((group: HistoryDayGroup): void => {
       group.dataSource.setData(rowsByDay.get(group.dayStart) ?? [])
@@ -793,7 +820,7 @@ export struct HistoryPage {
         group = new HistoryDayGroup(dayStart)
         groups.push(group)
       }
-      group.dataSource.appendData([item])
+      group.dataSource.appendData([new HistoryRowState(item)])
     })
     this.loadedDayGroups = groups
   }
@@ -846,9 +873,9 @@ export struct HistoryPage {
   }
 
   @Builder
-  private HistoryEntry(item: NhReadingHistoryItem) {
+  private HistoryEntry(item: HistoryRowState) {
     HistoryListRow({
-      item: item,
+      item: item.record,
       transitionCoverId: this.galleryDetailSourceCoverId(item),
       onOpenGallery: (galleryId: number): void => {
         this.openGalleryDetail(item)
@@ -857,7 +884,7 @@ export struct HistoryPage {
       .gesture(
         LongPressGesture({ repeat: false, duration: 500 })
           .onAction((): void => {
-            this.confirmRemoveHistory(item)
+            this.confirmRemoveHistory(item.record)
           }),
       )
   }
@@ -868,7 +895,7 @@ export struct HistoryPage {
    * before the user confirms.
    */
   @Builder
-  private HistoryDeleteSwipe(item: NhReadingHistoryItem) {
+  private HistoryDeleteSwipe(item: HistoryRowState) {
     Row() {
       Button() {
         SymbolGlyph($r('sys.symbol.trash'))
@@ -880,7 +907,7 @@ export struct HistoryPage {
       .backgroundColor(Color.Red)
       .accessibilityText(AppStrings.get('history_remove_action'))
       .onClick((): void => {
-        this.confirmRemoveHistory(item)
+        this.confirmRemoveHistory(item.record)
       })
     }
     .height('100%')
@@ -892,7 +919,7 @@ export struct HistoryPage {
   private HistoryDayGroups() {
     ForEach(this.dayGroups(), (group: HistoryDayGroup): void => {
       ListItemGroup({ header: this.HistoryDayHeader(group), space: 0 }) {
-        LazyForEach(group.dataSource, (item: NhReadingHistoryItem): void => {
+        LazyForEach(group.dataSource, (item: HistoryRowState): void => {
           ListItem() {
             GalleryDetailTransitionSourceSlot({
               sourceComponentId: this.galleryDetailSourceId(item),
@@ -910,7 +937,7 @@ export struct HistoryPage {
           .onAppear((): void => {
             this.loadMoreIfNearTail(item.galleryId)
           })
-        }, (item: NhReadingHistoryItem): string => item.galleryId.toString())
+        }, (item: HistoryRowState): string => item.galleryId.toString())
       }
     }, (group: HistoryDayGroup): string => `${group.dayStart}`)
   }
