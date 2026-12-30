@@ -79,7 +79,7 @@ import {
   SnackBarOperationType,
   SnackBarStyleOptions,
 } from '@kit.UIDesignKit'
-import { ComponentContent, curves, FrameCallback, window } from '@kit.ArkUI'
+import { ComponentContent, curves, FrameCallback, UIUtils, window } from '@kit.ArkUI'
 import { image } from '@kit.ImageKit'
 import {
   nextNHdsTitle,
@@ -838,6 +838,7 @@ struct Index {
   }
 
   private openReaderOverlay(params: ReaderRouteParams, animated: boolean = true): void {
+    GalleryDetailTransitionCoordinator.cancelPendingOpen()
     // Adopted ordinary entry: thumbnail flights retain their existing route owner.
     if (params.backend === NextNReaderBackend.SHARED && animated &&
       !this.productionReaderEntryMatches(params) && !this.readerThumbnailTransition.active()) {
@@ -1235,6 +1236,7 @@ struct Index {
     this.syncRootSecondaryBranch(this.stack)
     this.stack.setInterception({
       willShow: (_from, to, _operation, _animated): void => {
+        GalleryDetailTransitionCoordinator.cancelPendingOpen()
         if (this.productionReaderEntryActive()) this.retireProductionReaderEntry()
         this.readerEntryEpoch += 1
         if (this.readerEntryClaim !== null || this.readerEntryTransition?.phase === 'layout') this.closeReaderTrial()
@@ -1309,6 +1311,7 @@ struct Index {
       target = this.activeTab === 1 ? 2 : 3
     }
     this.cancelRandomGalleryRequest()
+    if (this.activeTab !== target) GalleryDetailTransitionCoordinator.cancelPendingOpen()
     this.activeTab = target
     this.titleScroller = this.rootTabScroller(target)
     this.applyHomeTabAutoHide()
@@ -1872,6 +1875,7 @@ struct Index {
     }
     this.settingsNavigation.clearRootLocation()
     this.clearHomeGallerySelection()
+    GalleryDetailTransitionCoordinator.cancelPendingOpen()
     this.activeTab = target
     this.titleScroller = this.rootTabScrollers[2]
     if (this.homeTab.autoHide) {
@@ -3201,6 +3205,18 @@ struct Index {
       .hitTestBehavior(HitTestMode.None)
   }
 
+  private beginGalleryHeading(returning: boolean): void {
+    const heading = this.galleryDetailTransition.heading
+    if (!heading.ready || (returning && heading.active)) return
+    try {
+      UIUtils.applySync((): void => {
+        heading.begin(this.getUIContext(), this.galleryDetailTransition.targetCoverComponentId, returning)
+      })
+    } catch (_error) {
+      heading.active = false
+    }
+  }
+
   private syncGalleryDetailCoverTarget(): boolean {
     return GalleryDetailTransitionCoordinator.syncDetailCoverTarget(this.getUIContext())
   }
@@ -3261,7 +3277,11 @@ struct Index {
       return true
     }
     this.coverPopDispatching = true
-    const prepareAndDispatchPop: () => void = (): void => {
+    const captureAndDispatch: () => void = (): void => {
+      if (route.transitionToken !== this.galleryDetailTransition.routeToken) {
+        this.coverPopDispatching = false
+        return
+      }
       const coverTargetVisible: boolean = this.syncGalleryDetailCoverTarget()
       let detailSnapshot: image.PixelMap | undefined = undefined
       if (coverTargetVisible) {
@@ -3281,6 +3301,15 @@ struct Index {
         this.stack.pop()
         this.coverPopDispatching = false
       }))
+    }
+    const prepareAndDispatchPop = (): void => {
+      this.beginGalleryHeading(true)
+      if (this.galleryDetailTransition.heading.active) {
+        // Snapshot only after the live heading has handed its pixels to the root.
+        this.getUIContext().postFrameCallback(new GalleryDetailPreparedPopFrameCallback(captureAndDispatch))
+      } else {
+        captureAndDispatch()
+      }
     }
     if (!alreadyActive) {
       this.getUIContext().postFrameCallback(new GalleryDetailPreparedPopFrameCallback(prepareAndDispatchPop))
@@ -4366,7 +4395,9 @@ struct Index {
     .height(this.galleryDetailTransition.rootHeight)
     .position({
       x: -this.galleryDetailTransition.clipX,
-      y: -this.galleryDetailTransition.clipY,
+      y: this.galleryDetailTransition.heading.active
+        ? this.galleryDetailTransition.heading.contentOffsetY(this.galleryDetailTransition.clipY)
+        : -this.galleryDetailTransition.clipY,
     })
     .hitTestBehavior(HitTestMode.None)
   }
@@ -4491,10 +4522,7 @@ struct Index {
             )
             this.galleryDetailTransition.useSeamlessFallback()
           }
-          if (this.galleryDetailTransition.heading.ready) {
-            this.galleryDetailTransition.heading.begin(this.getUIContext(),
-              this.galleryDetailTransition.targetCoverComponentId, !isPush)
-          }
+          this.beginGalleryHeading(false)
           const coverExpand: boolean = this.galleryDetailTransition.isCoverExpand()
           this.getUIContext().animateTo({
             duration: duration,
@@ -4541,10 +4569,6 @@ struct Index {
               `gallery=${this.galleryDetailTransition.galleryId} reason=target_not_visible`,
             )
             this.galleryDetailTransition.useCoverFadePopFallback()
-          }
-          if (this.galleryDetailTransition.heading.ready) {
-            this.galleryDetailTransition.heading.begin(this.getUIContext(),
-              this.galleryDetailTransition.targetCoverComponentId, !isPush)
           }
           const coverExpand: boolean = this.galleryDetailTransition.isCoverExpand()
           this.getUIContext().animateTo({
@@ -4615,6 +4639,7 @@ struct Index {
             },
           )
         }
+        this.beginGalleryHeading(true)
         const sourceGeometryNeedsRefresh: boolean =
           GalleryDetailTransitionCoordinator.sourceGeometryNeedsRefresh(this.getUIContext())
         if (sourceGeometryNeedsRefresh) {
@@ -4695,6 +4720,7 @@ struct Index {
   }
 
   private clearGalleryDetailTransitionOwnership(): void {
+    GalleryDetailTransitionCoordinator.cancelPendingOpen()
     this.galleryDetailTransition.reset()
     GalleryDetailTransitionCoordinator.clearRetainedTransitions()
   }

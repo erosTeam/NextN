@@ -241,7 +241,8 @@ export class GalleryHeadingFlight {
 
   begin(ui: UIContext, target: string, returning: boolean): void {
     this.active = false
-    if (!this.omit || !target || !this.text) return
+    if (!this.source || !target || !this.text) return
+    this.omit = this.source
     if (!this.measure(ui, target + '-primary', true) && !this.measure(ui, target + '-secondary', true, true)) return
     if (this.uploader) {
       this.uploader.active = this.uploader.measure(ui, target + '-uploader', true)
@@ -1011,6 +1012,7 @@ export class GalleryDetailTransitionState {
       return
     }
     this.heading.active = false
+    this.heading.omit = ''
     this.phase = GalleryDetailTransitionPhase.OPEN
     if (this.isCoverExpand()) {
       this.radius = 0
@@ -1066,6 +1068,7 @@ export class GalleryDetailTransitionState {
       return
     }
     this.heading.active = false
+    this.heading.omit = ''
     this.phase = GalleryDetailTransitionPhase.OPEN
     this.coverFadePopFallback = false
     this.fallbackCoverOpacity = 0
@@ -1178,6 +1181,7 @@ export class GalleryDetailTransitionState {
     context.coverSnapshot = undefined
     this.eligible = true
     this.heading.active = false
+    this.heading.omit = ''
     this.phase = GalleryDetailTransitionPhase.OPEN
     this.scaleX = 1
     this.scaleY = 1

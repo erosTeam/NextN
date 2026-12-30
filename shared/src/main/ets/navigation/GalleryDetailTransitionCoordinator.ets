@@ -45,6 +45,15 @@ export class GalleryDetailTransitionCoordinator {
   private static retainedTransitions: Map<string, GalleryDetailTransitionContext> =
     new Map<string, GalleryDetailTransitionContext>()
 
+  // A different navigation may win while the card and cover snapshots are pending.
+  // The successful owner clears its preparation before calling openDetail.
+  static cancelPendingOpen(): void {
+    if (!GalleryDetailTransitionCoordinator.openingPreparation) return
+    GalleryDetailTransitionCoordinator.openingPreparation = 0
+    const transition = connectGalleryDetailTransition()
+    if (transition.phase === GalleryDetailTransitionPhase.PREPARING) transition.reset()
+  }
+
   private static allocateRouteToken(galleryId: string): string {
     GalleryDetailTransitionCoordinator.routeSeed += 1
     return `gallery-route-${GalleryDetailTransitionCoordinator.routeSeed}-${galleryId}`
@@ -169,8 +178,19 @@ export class GalleryDetailTransitionCoordinator {
       const rootRect = uiContext.getComponentUtils().getRectangleById('nextn-root-navigation')
       const rootWidth: number = uiContext.px2vp(rootRect.size.width)
       const rootHeight: number = uiContext.px2vp(rootRect.size.height)
-      return Math.abs(rootWidth - transition.rootWidth) > 0.5 ||
-        Math.abs(rootHeight - transition.rootHeight) > 0.5
+      if (Math.abs(rootWidth - transition.rootWidth) > 0.5 ||
+        Math.abs(rootHeight - transition.rootHeight) > 0.5) {
+        return true
+      }
+      const source = uiContext.getComponentUtils().getRectangleById(transition.sourceComponentId)
+      const x: number = uiContext.px2vp(source.windowOffset.x - rootRect.windowOffset.x)
+      const y: number = uiContext.px2vp(source.windowOffset.y - rootRect.windowOffset.y)
+      const width: number = uiContext.px2vp(source.size.width)
+      const height: number = uiContext.px2vp(source.size.height)
+      return width > 0 && height > 0 && (
+        Math.abs(x - transition.handoffX) > 0.5 || Math.abs(y - transition.handoffY) > 0.5 ||
+        Math.abs(width - transition.handoffWidth) > 0.5 || Math.abs(height - transition.handoffHeight) > 0.5
+      )
     } catch (_error) {
       return false
     }
