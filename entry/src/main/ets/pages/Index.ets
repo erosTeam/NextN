@@ -4747,12 +4747,13 @@ struct Index {
         }
         TabContent() {
           DownloadQueuePage({
+            active: this.activeTab === this.physicalTabForLogical(2),
             scroller: this.rootTabScrollers[2],
             onOpenGallery: (galleryId: number, seed?: NhGallerySummary): void => {
               this.pushGallery(galleryId, seed)
             },
-            onOpenReader: (galleryId: number): void => {
-              this.pushReader(galleryId)
+            onOpenReader: (galleryId: number, animated: boolean): void => {
+              this.pushReader(galleryId, -1, animated)
             },
             onDidScroll: (offset: number, state: ScrollState): void => {
               this.onHomeTabDidScroll(this.physicalTabForLogical(2), offset, state)

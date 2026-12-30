@@ -1,7 +1,21 @@
 import { common } from '@kit.AbilityKit'
-import { SymbolGlyphModifier } from '@kit.ArkUI'
+import { image } from '@kit.ImageKit'
+import { FrameCallback, UIUtils, SymbolGlyphModifier } from '@kit.ArkUI'
 import {
   AppPrompt,
+  appMotion,
+  connectMotionSettings,
+  GalleryDetailTransitionCoordinator,
+  GalleryDetailTransitionSourceSlot,
+  GalleryListReorderState,
+  ReorderRect,
+  connectGalleryListReorder,
+  ReaderThumbnailTransitionCoordinator,
+  ReaderThumbnailTransitionState,
+  connectReaderThumbnailTransition,
+  connectNhReadProgress,
+  NhGalleryPage,
+  NhGallerySummary,
   DownloadQueueAction,
   DownloadQueueActionBridge,
   DownloadQueueActionState,
@@ -36,6 +50,23 @@ import {
   downloadTaskGroupTitle,
 } from '../components/DownloadPinnedGroupHeader'
 
+class DownloadReorderFrame extends FrameCallback {
+  private run: () => void
+  constructor(run: () => void) {
+    super()
+    this.run = run
+  }
+  onFrame(_time: number): void { this.run() }
+}
+
+interface DepartingTask {
+  pixels: image.PixelMap
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 // These mirror the local pieces of NextE's DownloadGalleryTaskCard. They stay
 // page-local because the queue model deliberately contains no visual concerns.
 const DOWNLOAD_TASK_PROGRESS_HEIGHT: number = 4
@@ -56,11 +87,13 @@ const DOWNLOAD_TASK_ACTION_BUTTON_SIZE: number = DOWNLOAD_TASK_ACTION_SIZE - The
 @ComponentV2
 struct DownloadTaskCover {
   @Require @Param task: NhDownloadTask
+  @Param coverId: string = ''
   @Event onOpenGallery?: (galleryId: number) => void
 
   build() {
     GalleryThumbnail({
       src: this.task.thumbnailUrl,
+      surfaceId: this.coverId,
       widthValue: DOWNLOAD_TASK_COVER_WIDTH,
       heightValue: DOWNLOAD_TASK_COVER_HEIGHT,
       objectFit: ImageFit.Cover,
@@ -103,8 +136,13 @@ export struct DownloadQueuePage {
   @Local isLoading: boolean = true
   @Local errorMessage: string = ''
   @Param scroller: Scroller = new Scroller()
-  @Event onOpenGallery?: (galleryId: number) => void
-  @Event onOpenReader?: (galleryId: number) => void
+  @Event onOpenGallery?: (galleryId: number, seed?: NhGallerySummary) => void
+  @Event onOpenReader?: (galleryId: number, animated: boolean) => void
+  @Param active: boolean = true
+  @Local private readerTransition: ReaderThumbnailTransitionState = connectReaderThumbnailTransition()
+  private transitionScope: string = GalleryDetailTransitionCoordinator.allocateScope('download')
+  private listReorder: GalleryListReorderState = connectGalleryListReorder()
+  private reorderSeq: number = 0
   @Event onDidScroll?: (offset: number, state: ScrollState) => void
   @Local queue: DownloadQueueState = connectDownloadQueue()
   @Local queueSignal: DownloadQueueSignalState = connectDownloadQueueSignal()
@@ -144,6 +182,8 @@ export struct DownloadQueuePage {
   }
 
   aboutToDisappear(): void {
+    this.reorderSeq++
+    this.releaseDeparture()
     if (this.pinnedGroupSyncTimer >= 0) {
       clearTimeout(this.pinnedGroupSyncTimer)
       this.pinnedGroupSyncTimer = -1
@@ -436,14 +476,45 @@ export struct DownloadQueuePage {
     }
   }
 
+  private taskKey(task: NhDownloadTask): string {
+    return this.transitionScope + '-task-' + task.galleryId
+  }
+
+  private headerKey(group: number): string {
+    return 'header:' + this.transitionScope + ':' + group
+  }
+
+  private openTaskGallery(task: NhDownloadTask): void {
+    if (!this.onOpenGallery) return
+    const seed = new NhGallerySummary()
+    seed.id = task.galleryId
+    seed.mediaId = task.mediaId
+    seed.englishTitle = task.title
+    seed.thumbnailUrl = task.thumbnailUrl
+    seed.pageCount = task.pageCount
+    const key = this.taskKey(task)
+    GalleryDetailTransitionCoordinator.open(this.getUIContext(), key, seed.id.toString(),
+      (): void => { this.onOpenGallery?.(seed.id, seed) },
+      key + '-cover', task.thumbnailUrl, ThemeTokens.RADIUS_CARD, DOWNLOAD_TASK_COVER_RADIUS,
+      this.transitionScope, (): boolean => this.active && this.visibleTasks().some(
+        (row: NhDownloadTask): boolean => row.galleryId === seed.id))
+  }
+
   private openTaskIfComplete(task: NhDownloadTask): void {
     if (!task.isComplete()) {
       return
     }
     if (this.onOpenReader) {
-      this.onOpenReader(task.galleryId)
+      const index = Math.max(0, connectNhReadProgress().index(task.galleryId))
+      const entry = new NhGalleryPage()
+      entry.number = index + 1
+      entry.thumbnailUrl = task.thumbnailUrl
+      ReaderThumbnailTransitionCoordinator.openDirect(this.getUIContext(), this.taskKey(task) + '-reader-cover',
+        '', ReaderThumbnailTransitionCoordinator.DIRECT_KIND_CARD, Color.Transparent, DOWNLOAD_TASK_COVER_RADIUS,
+        0, task.galleryId.toString(), index, entry,
+        (animated: boolean): void => { this.onOpenReader?.(task.galleryId, animated) })
     } else if (this.onOpenGallery) {
-      this.onOpenGallery(task.galleryId)
+      this.openTaskGallery(task)
     }
   }
 
@@ -530,12 +601,162 @@ export struct DownloadQueuePage {
     return AppStrings.get('download_status_queued')
   }
 
+  @Local private departing: DepartingTask[] = []
+  @Local private departureOpacity: number = 1
+  @Local private emptyOpacity: number = 1
+  private departureSerial: number = 0
+
+  private releaseDeparture(): void {
+    this.departureSerial++
+    const old = this.departing
+    this.departing = []
+    this.emptyOpacity = 1
+    this.departureOpacity = 1
+    old.forEach((item: DepartingTask): void => { item.pixels.release().catch(() => {}) })
+  }
+
+  // The model has already committed the removal. Keep only the old painted
+  // rows, under the live list, never a second interactive task or a file URL.
+  private retainDepartures(prior: string[], next: string[]): void {
+    if (connectMotionSettings().layoutMotion === 'off') return
+    const ui = this.getUIContext()
+    const layers: DepartingTask[] = []
+    const keep = new Set<string>(next)
+    for (const key of prior) {
+      if (keep.has(key)) continue
+      try {
+        const id = key
+        const root = ui.getComponentUtils().getRectangleById('nextn-download-queue-root')
+        const row = ui.getComponentUtils().getRectangleById(id)
+        const y = row.windowOffset.y - root.windowOffset.y
+        if (row.size.width <= 0 || row.size.height <= 0 || y + row.size.height <= 0 || y >= root.size.height) continue
+        const pixels = ui.getComponentSnapshot().getSync(id, { waitUntilRenderFinished: true })
+        layers.push({ pixels, x: ui.px2vp(row.windowOffset.x - root.windowOffset.x),
+          y: ui.px2vp(y), width: ui.px2vp(row.size.width), height: ui.px2vp(row.size.height) })
+      } catch (_) {
+        // Virtualized rows outside the laid-out window have no surface.
+      }
+    }
+    this.releaseDeparture()
+    if (!layers.length) return
+    const serial = this.departureSerial
+    this.departing = layers
+    if (!next.length) this.emptyOpacity = 0
+    ui.postFrameCallback(new DownloadReorderFrame((): void => {
+      if (serial !== this.departureSerial) return
+      ui.animateTo({ duration: appMotion().duration(90), curve: Curve.EaseOut,
+        onFinish: (): void => {
+          if (serial === this.departureSerial) this.releaseDeparture()
+        } }, (): void => {
+        this.departureOpacity = 0
+        this.emptyOpacity = 1
+      })
+    }))
+  }
+
+
+  private projectedKeys(groups: NhDownloadTask[][]): string[] {
+    const keys: string[] = []
+    groups.forEach((rows: NhDownloadTask[], group: number): void => {
+      if (rows.length > 0) keys.push(this.headerKey(group))
+      for (const row of rows) keys.push(this.taskKey(row))
+    })
+    return keys
+  }
+
+  private taskRanks(keys: string[]): Map<string, number> {
+    const ranks = new Map<string, number>()
+    let rank = 0
+    for (const key of keys) {
+      ranks.set(key, rank)
+      if (!key.startsWith('header:')) rank++
+    }
+    return ranks
+  }
+
+  private measureVisibleTasks(keys: string[]): Map<string, ReorderRect> {
+    const out: Map<string, ReorderRect> = new Map<string, ReorderRect>()
+    const ui: UIContext = this.getUIContext()
+    for (let i: number = 0; i < keys.length; i++) {
+      const key: string = keys[i]
+      try {
+        const info = ui.getComponentUtils().getRectangleById(key)
+        const width: number = ui.px2vp(info.size.width)
+        const height: number = ui.px2vp(info.size.height)
+        if (width <= 0 || height <= 0) {
+          continue
+        }
+        out.set(key, {
+          x: ui.px2vp(info.windowOffset.x),
+          y: ui.px2vp(info.windowOffset.y),
+        })
+      } catch (_error) {
+        // Not mounted (virtualized off-screen / folded). Skip; it has no measurable origin.
+      }
+    }
+    return out
+  }
+
+  private stageProjection(keys: string[], before: Map<string, ReorderRect>): boolean {
+    const after = this.measureVisibleTasks(keys)
+    if (!after.size) return false
+    const ui = this.getUIContext()
+    this.reorderSeq++
+    const token = this.reorderSeq
+    let start: () => void = (): void => {}
+    const ranks = this.taskRanks(keys)
+    start = this.listReorder.prepare(ui, before, after, (key: string): number => ranks.get(key) ?? 0,
+      undefined, (cancel: () => void): () => void => {
+        let queued = false
+        return (): void => {
+          if (queued) return
+          queued = true
+          ui.postFrameCallback(new DownloadReorderFrame((): void => {
+            if (token === this.reorderSeq && this.active) start()
+            else cancel()
+          }))
+        }
+      })
+    return true
+  }
+
   private rebuildTaskProjection(): void {
-    this.taskGroups = NhDownloadTaskProjection.build(
-      this.tasks,
-      this.titleActions.searchText,
-      this.sortMode,
-    ).groups
+    const groups = NhDownloadTaskProjection.build(this.tasks, this.titleActions.searchText, this.sortMode).groups
+    // A progress publication updates the live labels. Only changed membership
+    // or order should sample components and take ownership of row movement.
+    const motion = this.active && connectMotionSettings().layoutMotion !== 'off'
+    const prior = motion ? this.projectedKeys(this.taskGroups) : []
+    const next = motion ? this.projectedKeys(groups) : []
+    const changed = prior.length > 0 && prior.join('|') !== next.join('|')
+    const before = changed ? this.measureVisibleTasks(prior) : new Map<string, ReorderRect>()
+    if (changed) {
+      this.reorderSeq++
+      this.retainDepartures(prior, next)
+    }
+    const publish = (): void => { this.taskGroups = groups }
+    if (before.size && next.length) {
+      const ui = this.getUIContext()
+      // Native ListItemGroup needs a committed layout before inverse offsets
+      // can be staged. The spring starts only after those offsets are applied.
+      ui.animateTo({ duration: 0 }, (): void => {
+        UIUtils.applySync(publish)
+        UIUtils.flushUIUpdates()
+      })
+      ui.animateTo({ duration: 0 }, (): void => {
+        if (!this.stageProjection(next, before)) {
+          const token = this.reorderSeq
+          ui.postFrameCallback(new DownloadReorderFrame((): void => {
+            if (token === this.reorderSeq && this.active) {
+              const ranks = this.taskRanks(next)
+              this.listReorder.apply(ui, before, this.measureVisibleTasks(next),
+                (key: string): number => ranks.get(key) ?? 0)
+            }
+          }))
+        }
+      })
+    } else {
+      publish()
+    }
     this.reportVisibleEligibility()
     this.publishSelection()
     this.schedulePinnedGroupSync()
@@ -1025,17 +1246,21 @@ export struct DownloadQueuePage {
     Row({ space: ThemeTokens.SPACE_MD }) {
       DownloadTaskCover({
         task: task,
+        coverId: this.taskKey(task) + '-cover',
         onOpenGallery: (galleryId: number): void => {
           if (!this.handleSelectionClick(galleryId) && this.onOpenGallery) {
-            this.onOpenGallery(galleryId)
+            this.openTaskGallery(task)
           }
         },
       })
+        .id(this.taskKey(task) + '-reader-cover')
+        .visibility(this.readerTransition.sourceHidden(this.taskKey(task) + '-reader-cover') ?
+          Visibility.Hidden : Visibility.Visible)
         .onTouch((event: TouchEvent) => this.selectionTouch(event))
         .priorityGesture(GestureGroup(GestureMode.Exclusive,
           LongPressGesture({ repeat: false, duration: 500 }).onAction(() => this.beginSelection(task.galleryId)),
           TapGesture().onAction(() => {
-            if (!this.handleSelectionClick(task.galleryId) && this.onOpenGallery) this.onOpenGallery(task.galleryId)
+            if (!this.handleSelectionClick(task.galleryId) && this.onOpenGallery) this.openTaskGallery(task)
           })
         ))
 
@@ -1090,7 +1315,7 @@ export struct DownloadQueuePage {
     .borderRadius(ThemeTokens.RADIUS_CARD)
     .backgroundColor(ThemeTokens.CARD_BACKGROUND)
     .alignItems(VerticalAlign.Top)
-
+    .id(this.taskKey(task))
   }
 
   @Builder
@@ -1115,6 +1340,8 @@ export struct DownloadQueuePage {
     }
     .width('100%')
     .height(DOWNLOAD_PINNED_GROUP_HEADER_HEIGHT)
+    .id(this.headerKey(group))
+    .attributeModifier(this.listReorder.modifierFor(this.headerKey(group)))
     .padding({ left: ThemeTokens.SPACE_SM, right: ThemeTokens.SPACE_SM })
     .alignItems(VerticalAlign.Center)
   }
@@ -1124,8 +1351,11 @@ export struct DownloadQueuePage {
     ListItemGroup({ header: this.QueueGroupHeader(group), space: ThemeTokens.SPACE_SM - 2 }) {
       ForEach(this.taskGroups[group], (task: NhDownloadTask): void => {
         ListItem() {
-          this.QueueRow(task)
+          GalleryDetailTransitionSourceSlot({ sourceComponentId: this.taskKey(task) }) {
+            this.QueueRow(task)
+          }
         }
+        .attributeModifier(this.listReorder.modifierFor(this.taskKey(task)))
         .clip(false)
       }, (task: NhDownloadTask): string => task.galleryId.toString())
     }
@@ -1209,6 +1439,15 @@ export struct DownloadQueuePage {
 
   build() {
     Stack({ alignContent: Alignment.TopEnd }) {
+      ForEach(this.departing, (item: DepartingTask) => {
+        Image(item.pixels)
+          .syncLoad(true)
+          .width(item.width)
+          .height(item.height)
+          .position({ x: item.x, y: item.y })
+          .opacity(this.departureOpacity)
+          .hitTestBehavior(HitTestMode.None)
+      })
       Column() {
         if (this.isLoading) {
           PageLoadingState({ text: AppStrings.get('download_loading') })
@@ -1227,6 +1466,8 @@ export struct DownloadQueuePage {
       }
       .width('100%')
       .height('100%')
+      .id(this.transitionScope)
+      .opacity(this.emptyOpacity)
       // The page owns the native sort menu and only opens it when the root
       // HDS action bridge requests the command.
       Row()

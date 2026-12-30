@@ -1,6 +1,10 @@
 import { common } from '@kit.AbilityKit'
 import {
   AppPrompt,
+  GalleryListReorderState,
+  connectGalleryListReorder,
+  connectMotionSettings,
+  ReorderRect,
   CollectionFooterState,
   GalleryDetailTransitionCoordinator,
   GalleryDetailTransitionSourceSlot,
@@ -142,6 +146,9 @@ export struct HistoryPage {
   private historyLoaded: boolean = false
   private observedHistoryRevision: number = -1
   private isVisible: boolean = false
+  private listReorder: GalleryListReorderState = connectGalleryListReorder()
+  private reorderBaseline: Map<string, ReorderRect> = new Map<string, ReorderRect>()
+  private reorderSeq: number = 0
   private refreshController: NextNPullRefreshController = new NextNPullRefreshController()
   private dayRolloverTimer: number = -1
   // ListItemGroup rectangles are in List viewport coordinates. This is the
@@ -169,6 +176,8 @@ export struct HistoryPage {
 
   aboutToDisappear(): void {
     this.isVisible = false
+    this.reorderSeq++
+    this.reorderBaseline.clear()
     RootRefreshRegistry.unregister(this.scroller)
     if (this.dayRolloverTimer >= 0) {
       clearTimeout(this.dayRolloverTimer)
@@ -196,8 +205,103 @@ export struct HistoryPage {
     }
   }
 
+  private measureOne(id: string, key: string, ui: UIContext, out: Map<string, ReorderRect>): void {
+    try {
+      const info = ui.getComponentUtils().getRectangleById(id)
+      const width: number = ui.px2vp(info.size.width)
+      const height: number = ui.px2vp(info.size.height)
+      if (width <= 0 || height <= 0) {
+        return
+      }
+      out.set(key, {
+        x: ui.px2vp(info.windowOffset.x),
+        y: ui.px2vp(info.windowOffset.y),
+      })
+    } catch (_error) {
+      // Not mounted (virtualized). Skip; it has no measurable origin.
+    }
+  }
+
+  private historyDayKey(dayKey: string): string {
+    return `${this.transitionScope}:day:${dayKey}`
+  }
+
+  // Reorder pose keys are namespaced with this page's transition scope: the reorder coordinator is
+  // shared across every list in the process, and the same gallery can be mounted here and in the
+  // retained home/favorites pages at once.
+  private historyRowKey(gid: string): string {
+    return `${this.transitionScope}:row:${gid}`
+  }
+
+  private historyDayHeaderId(dayKey: string): string {
+    return this.transitionScope + '-day-' + dayKey
+  }
+
+  private measureVisibleHistory(): Map<string, ReorderRect> {
+    const out: Map<string, ReorderRect> = new Map<string, ReorderRect>()
+    const ui: UIContext = this.getUIContext()
+    this.dayGroups().forEach((group: HistoryDayGroup) => {
+      this.measureOne(this.historyDayHeaderId(group.dayStart.toString()), this.historyDayKey(group.dayStart.toString()), ui, out)
+      group.dataSource.getAll().forEach((row: NhReadingHistoryItem) => {
+        this.measureOne(this.galleryDetailSourceId(row), this.historyRowKey(row.galleryId.toString()), ui, out)
+      })
+    })
+    return out
+  }
+
+  private refreshReorderBaseline(): void {
+    this.reorderBaseline = this.measureVisibleHistory()
+  }
+
+  // New visible order across day groups, used for the staggered start rank only.
+  private reorderRankOf(): (key: string) => number {
+    const order: Map<string, number> = new Map<string, number>()
+    let rank: number = 0
+    this.dayGroups().forEach((group: HistoryDayGroup) => {
+      order.set(this.historyDayKey(group.dayStart.toString()), rank)
+      rank++
+      group.dataSource.getAll().forEach((row: NhReadingHistoryItem) => {
+        order.set(this.historyRowKey(row.galleryId.toString()), rank)
+        rank++
+      })
+    })
+    return (key: string): number => {
+      const r: number | undefined = order.get(key)
+      return r === undefined ? 0 : r
+    }
+  }
+
+  // Compare the geometry stored before the data change with the freshly laid-out geometry: survivors
+  // spring from their old spot to the new one, fresh ids fade in at their landing spot. Deferred one
+  // tick so the new layout has been measured. A first load (no baseline) fades nothing in.
+  private scheduleHistoryReorder(): void {
+    if (connectMotionSettings().layoutMotion === 'off') {
+      this.reorderBaseline.clear()
+      return
+    }
+    const before: Map<string, ReorderRect> = this.reorderBaseline
+    this.reorderSeq = this.reorderSeq + 1
+    const seq: number = this.reorderSeq
+    setTimeout(() => {
+      if (seq !== this.reorderSeq) {
+        return
+      }
+      if (!this.isVisible) {
+        // Reload happened behind another destination: leave the last visible baseline alone; the
+        // next onShown re-measures once the destination is back at rest.
+        return
+      }
+      const after: Map<string, ReorderRect> = this.measureVisibleHistory()
+      if (before.size > 0 && after.size > 0) {
+        this.listReorder.apply(this.getUIContext(), before, after, this.reorderRankOf())
+      }
+      this.reorderBaseline = after
+    }, 0)
+  }
+
   @Monitor('items')
   onHistoryPresentationChanged(): void {
+    this.scheduleHistoryReorder()
     this.schedulePinnedDaySync()
   }
 
@@ -249,7 +353,8 @@ export struct HistoryPage {
       0,
       ThemeTokens.THUMB_RADIUS,
       this.galleryDetailSourceSurfaceId(),
-      (): boolean => this.onOpenGallery !== undefined, seed, 'simple_list',
+      (): boolean => this.isVisible && this.items.some((row: NhReadingHistoryItem): boolean => row.galleryId === seed.id),
+      seed, 'simple_list',
     )
   }
 
@@ -726,6 +831,8 @@ export struct HistoryPage {
   @Builder
   private HistoryDayHeader(group: HistoryDayGroup) {
     Text(this.dayLabel(group.dayStart))
+      .id(this.historyDayHeaderId(group.dayStart.toString()))
+      .attributeModifier(this.listReorder.modifierFor(this.historyDayKey(group.dayStart.toString())))
       .fontSize(ThemeTokens.FONT_SIZE_BODY)
       .fontWeight(FontWeight.Bold)
       .fontColor(ThemeTokens.BRAND)
@@ -794,6 +901,7 @@ export struct HistoryPage {
             }
           }
           .id(this.galleryDetailSourceId(item))
+          .attributeModifier(this.listReorder.modifierFor(this.historyRowKey(item.galleryId.toString())))
           .swipeAction({
             end: () => {
               this.HistoryDeleteSwipe(item)
@@ -885,6 +993,9 @@ export struct HistoryPage {
         },
         onDidScroll: (offset: number, state: ScrollState): void => {
           this.syncPinnedDayHeader()
+          if (state === ScrollState.Idle && connectMotionSettings().layoutMotion !== 'off') {
+            this.refreshReorderBaseline()
+          }
           if (this.onDidScroll) {
             this.onDidScroll(offset, state)
           }
