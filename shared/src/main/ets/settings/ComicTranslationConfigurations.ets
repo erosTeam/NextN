@@ -35,6 +35,9 @@ export const DEFAULT_COMIC_CONFIGURATION_ID: string = 'default'
 export const MAX_COMIC_TRANSLATION_CONFIGURATIONS: number = 16
 export const MAX_COMIC_TRANSLATION_CONFIGURATION_NAME: number = 60
 
+const MAX_CONFIGURATIONS_CHARS: number = 131072
+const MAX_CONFIGURATION_SECRETS_CHARS: number = 262144
+
 export class ComicTranslationConfiguration {
   configurationId: string = DEFAULT_COMIC_CONFIGURATION_ID
   configurationName: string = ''
@@ -125,6 +128,8 @@ export class ComicTranslationConfigurations {
       context,
       TranslationKeys.VISUAL_STORE,
     )
+    // Validate before migration, active-ID repair or any change to live credentials.
+    const secretMap: SecretMap = ComicTranslationConfigurations.readSecrets(store)
     const items: ComicTranslationConfiguration[] = ComicTranslationConfigurations.readItems(store)
     let activeId: string = store.getSync(
       TranslationKeys.COMIC_TRANSLATION_ACTIVE_CONFIGURATION_ID,
@@ -139,9 +144,8 @@ export class ComicTranslationConfigurations {
         )
       const secrets: ComicTranslationConfigurationSecrets =
         await ComicTranslationConfigurations.captureLiveSecrets(context)
-      const secretMap: SecretMap = ComicTranslationConfigurations.readSecrets(store)
       secretMap[initial.configurationId] = secrets
-      ComicTranslationConfigurations.writeAll(store, [initial], initial.configurationId, secretMap)
+      await ComicTranslationConfigurations.writeAll(store, [initial], initial.configurationId, secretMap)
       const snap: ComicTranslationConfigurationsSnapshot =
         new ComicTranslationConfigurationsSnapshot()
       snap.activeId = initial.configurationId
@@ -181,7 +185,7 @@ export class ComicTranslationConfigurations {
       )
       secrets[existing.configurationId] =
         await ComicTranslationConfigurations.captureLiveSecrets(context)
-      ComicTranslationConfigurations.writeAll(store, snap.items, snap.activeId, secrets)
+      await ComicTranslationConfigurations.writeAll(store, snap.items, snap.activeId, secrets)
     })
   }
 
@@ -219,10 +223,7 @@ export class ComicTranslationConfigurations {
           await ComicTranslationConfigurations.captureLiveSecrets(context)
       }
       const target: ComicTranslationConfiguration = snap.items[targetIdx]
-      const targetSecrets: ComicTranslationConfigurationSecrets =
-        secrets[target.configurationId] ?? new ComicTranslationConfigurationSecrets()
-      await ComicTranslationConfigurations.applyToLive(context, target, targetSecrets)
-      ComicTranslationConfigurations.writeAll(store, snap.items, target.configurationId, secrets)
+      await ComicTranslationConfigurations.writeAll(store, snap.items, target.configurationId, secrets, context, target)
       snap.activeId = target.configurationId
       result = snap
     })
@@ -269,8 +270,7 @@ export class ComicTranslationConfigurations {
         new ComicTranslationConfigurationSecrets()
       snap.items.push(fresh)
       secrets[fresh.configurationId] = freshSecrets
-      await ComicTranslationConfigurations.applyToLive(context, fresh, freshSecrets)
-      ComicTranslationConfigurations.writeAll(store, snap.items, fresh.configurationId, secrets)
+      await ComicTranslationConfigurations.writeAll(store, snap.items, fresh.configurationId, secrets, context, fresh)
       snap.activeId = fresh.configurationId
       result = snap
     })
@@ -301,7 +301,7 @@ export class ComicTranslationConfigurations {
         TranslationKeys.VISUAL_STORE,
       )
       const secrets: SecretMap = ComicTranslationConfigurations.readSecrets(store)
-      ComicTranslationConfigurations.writeAll(store, snap.items, snap.activeId, secrets)
+      await ComicTranslationConfigurations.writeAll(store, snap.items, snap.activeId, secrets)
       result = snap
     })
     return result
@@ -338,15 +338,9 @@ export class ComicTranslationConfigurations {
           nextSecrets[keys[i]] = secrets[keys[i]]
         }
       }
-      let nextActiveId: string = snap.activeId
-      if (deletingActive) {
-        const next: ComicTranslationConfiguration = snap.items[0]
-        nextActiveId = next.configurationId
-        const activeSecrets: ComicTranslationConfigurationSecrets =
-          nextSecrets[nextActiveId] ?? new ComicTranslationConfigurationSecrets()
-        await ComicTranslationConfigurations.applyToLive(context, next, activeSecrets)
-      }
-      ComicTranslationConfigurations.writeAll(store, snap.items, nextActiveId, nextSecrets)
+      const nextActiveId: string = deletingActive ? snap.items[0].configurationId : snap.activeId
+      await ComicTranslationConfigurations.writeAll(store, snap.items, nextActiveId, nextSecrets,
+        context, deletingActive ? snap.items[0] : undefined)
       snap.activeId = nextActiveId
       result = snap
     })
@@ -473,7 +467,7 @@ export class ComicTranslationConfigurations {
   private static readItems(store: preferences.Preferences): ComicTranslationConfiguration[] {
     try {
       const raw: string = store.getSync(TranslationKeys.COMIC_TRANSLATION_CONFIGURATIONS, '') as string
-      if (raw.length === 0 || raw.length > 131072) {
+      if (raw.length === 0 || raw.length > MAX_CONFIGURATIONS_CHARS) {
         return []
       }
       const parsed: Object = JSON.parse(raw) as Object
@@ -530,59 +524,89 @@ export class ComicTranslationConfigurations {
   }
 
   private static readSecrets(store: preferences.Preferences): SecretMap {
-    const out: SecretMap = {}
-    try {
-      const raw: string = store.getSync(
-        TranslationKeys.COMIC_TRANSLATION_CONFIGURATION_SECRETS,
-        '',
-      ) as string
-      if (raw.length === 0 || raw.length > 262144) {
-        return out
-      }
-      const parsed: Record<string, ComicTranslationConfigurationSecrets> =
-        JSON.parse(raw) as Record<string, ComicTranslationConfigurationSecrets>
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        return out
-      }
-      const keys: string[] = Object.keys(parsed)
-      for (let i: number = 0; i < keys.length; i++) {
-        const key: string = keys[i]
-        const entry: ComicTranslationConfigurationSecrets | undefined = parsed[key]
-        if (entry === undefined || typeof entry !== 'object') {
-          continue
-        }
-        const value: ComicTranslationConfigurationSecrets =
-          new ComicTranslationConfigurationSecrets()
-        value.toriiApiKey = typeof entry.toriiApiKey === 'string' ? entry.toriiApiKey : ''
-        value.koharuToken = typeof entry.koharuToken === 'string' ? entry.koharuToken : ''
-        value.selfHostedUsername = typeof entry.selfHostedUsername === 'string'
-          ? entry.selfHostedUsername
-          : ''
-        value.selfHostedPassword = typeof entry.selfHostedPassword === 'string'
-          ? entry.selfHostedPassword
-          : ''
-        out[key] = value
-      }
-    } catch (_) {
+    // A plaintext restore or an installation predating multiple profiles has no secret map.
+    const secretKey: string = TranslationKeys.COMIC_TRANSLATION_CONFIGURATION_SECRETS
+    if (!store.hasSync(secretKey)) {
       return {}
     }
-    return out
+    const raw = store.getSync(secretKey, '')
+    if (typeof raw !== 'string' || raw.length > MAX_CONFIGURATION_SECRETS_CHARS) {
+      throw new Error('Comic translation configuration secrets are invalid')
+    }
+    try {
+      const parsed = JSON.parse(raw) as SecretMap
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Invalid map')
+      }
+      const out: SecretMap = {}
+      for (const key of Object.keys(parsed)) {
+        const entry = parsed[key]
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+          typeof entry.toriiApiKey !== 'string' || typeof entry.koharuToken !== 'string' ||
+          typeof entry.selfHostedUsername !== 'string' || typeof entry.selfHostedPassword !== 'string' ||
+          (entry.selfHostedUsername.length === 0) !== (entry.selfHostedPassword.length === 0)) {
+          throw new Error('Invalid entry')
+        }
+        const value = new ComicTranslationConfigurationSecrets()
+        value.toriiApiKey = entry.toriiApiKey
+        value.koharuToken = entry.koharuToken
+        value.selfHostedUsername = entry.selfHostedUsername
+        value.selfHostedPassword = entry.selfHostedPassword
+        out[key] = value
+      }
+      return out
+    } catch (_) {
+      // Never propagate parser diagnostics containing credential text.
+      throw new Error('Comic translation configuration secrets are invalid')
+    }
   }
 
-  private static writeAll(
+  private static async writeAll(
     store: preferences.Preferences,
     items: ComicTranslationConfiguration[],
     activeId: string,
     secrets: SecretMap,
-  ): void {
-    store.putSync(TranslationKeys.COMIC_TRANSLATION_CONFIGURATIONS, JSON.stringify(items))
-    store.putSync(TranslationKeys.COMIC_TRANSLATION_ACTIVE_CONFIGURATION_ID, activeId)
-    if (Object.keys(secrets).length === 0) {
-      store.deleteSync(TranslationKeys.COMIC_TRANSLATION_CONFIGURATION_SECRETS)
-    } else {
-      store.putSync(TranslationKeys.COMIC_TRANSLATION_CONFIGURATION_SECRETS, JSON.stringify(secrets))
+    context?: common.UIAbilityContext,
+    activate?: ComicTranslationConfiguration,
+  ): Promise<void> {
+    const metadata = JSON.stringify(items)
+    const credentials = JSON.stringify(secrets)
+    if (metadata.length > MAX_CONFIGURATIONS_CHARS || credentials.length > MAX_CONFIGURATION_SECRETS_CHARS) {
+      throw new Error('Comic translation configurations are too large')
     }
-    store.flushSync()
+    const keys: string[] = [TranslationKeys.COMIC_TRANSLATION_CONFIGURATIONS,
+      TranslationKeys.COMIC_TRANSLATION_ACTIVE_CONFIGURATION_ID, TranslationKeys.COMIC_TRANSLATION_CONFIGURATION_SECRETS]
+    const previous = keys.map((key: string): string => store.getSync(key, '') as string)
+    const live = context && activate
+      ? await ComicTranslationConfigurations.captureLiveMetadata(context, '', '') : undefined
+    const current = context && activate ? await ComicTranslationConfigurations.captureLiveSecrets(context) : undefined
+    try {
+      if (context && activate) {
+        await ComicTranslationConfigurations.applyToLive(context, activate,
+          secrets[activeId] ?? new ComicTranslationConfigurationSecrets())
+      }
+      store.putSync(keys[0], metadata)
+      store.putSync(keys[1], activeId)
+      if (Object.keys(secrets).length === 0) {
+        store.deleteSync(keys[2])
+      } else {
+        store.putSync(keys[2], credentials)
+      }
+      store.flushSync()
+    } catch (error) {
+      for (let i = 0; i < keys.length; i++) {
+        if (previous[i].length > 0) {
+          store.putSync(keys[i], previous[i])
+        } else {
+          store.deleteSync(keys[i])
+        }
+      }
+      if (context && live && current) {
+        await ComicTranslationConfigurations.applyToLive(context, live, current)
+      }
+      store.flushSync()
+      throw error as Error
+    }
   }
 
   private static indexOfId(items: ComicTranslationConfiguration[], id: string): number {

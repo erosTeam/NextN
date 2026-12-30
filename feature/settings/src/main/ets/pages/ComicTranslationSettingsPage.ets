@@ -181,6 +181,7 @@ export struct ComicTranslationSettingsPage {
         this.refreshToriiCredits()
       }
     } catch (error) {
+      this.visualSettingsLoaded = false
       ComicTranslationDiagnosticLogger.warn(
         'comic-translation',
         'visual_settings_load_failed',
@@ -191,6 +192,10 @@ export struct ComicTranslationSettingsPage {
   }
 
   private async persistVisualSettings(showFailureToast: boolean = true): Promise<boolean> {
+    // A failed load leaves empty drafts. Never persist them over the live credentials.
+    if (!this.visualSettingsLoaded) {
+      return false
+    }
     const snapshot: ComicVisualProviderSettingsSnapshot =
       new ComicVisualProviderSettingsSnapshot()
     snapshot.route = this.visualRoute
@@ -203,6 +208,7 @@ export struct ComicTranslationSettingsPage {
     const credential: ToriiWholePageCredential = new ToriiWholePageCredential()
     credential.toriiApiKey = this.toriiApiKeyDraft.trim()
     try {
+      await ComicTranslationConfigurations.load(this.ctx())
       await ComicVisualProviderSettings.save(this.ctx(), snapshot)
       await ComicVisualProviderSettings.saveKoharuToken(this.ctx(), this.koharuTokenDraft)
       await ToriiWholePageSecretStore.save(this.ctx(), credential)

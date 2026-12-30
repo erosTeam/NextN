@@ -72,9 +72,17 @@ export class BackupService {
         cipherMeta: sealed.cipherMeta,
         ciphertext: sealed.ciphertext,
       }
-      return JSON.stringify(container, null, 2)
+      return BackupService.checkedOutput(JSON.stringify(container, null, 2))
     }
-    return JSON.stringify(envelope, null, 2)
+    return BackupService.checkedOutput(JSON.stringify(envelope, null, 2))
+  }
+
+  private static checkedOutput(raw: string): string {
+    // The picker must never write a file that the importer's UTF-8 limit rejects.
+    if (BackupService.isTooLarge(raw)) {
+      throw new Error('backup file is too large')
+    }
+    return raw
   }
 
   private static async buildEnvelope(

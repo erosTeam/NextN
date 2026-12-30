@@ -223,8 +223,10 @@ export default function textTranslationPromptProfilesTest(): void {
 
       expect(instA.indexOf(styleA) >= 0).assertEqual(true)
       expect(instB.indexOf(styleB) >= 0).assertEqual(true)
-      expect(instA.indexOf('NEXTEATHEX') >= 0).assertEqual(true)
-      expect(instB.indexOf('NEXTEATHEX') >= 0).assertEqual(true)
+      // Follow the marker actually sent by GalleryCommentsPage, including its terminator.
+      const marker: string = CommentTranslationService.protectMentionText('@').replace('0040', '...')
+      expect(instA.indexOf(marker) >= 0).assertEqual(true)
+      expect(instB.indexOf(marker) >= 0).assertEqual(true)
     })
 
     it('resolves an invalid stored selection back to the standard built-in', 0, () => {

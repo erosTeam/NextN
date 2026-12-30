@@ -3095,7 +3095,9 @@ export struct SettingsPage {
         this.toast(AppStrings.get('backup_export_done'))
       })
       .catch((error: Error) => {
-        if (error.message !== 'save cancelled') {
+        if (error.message === 'backup file is too large') {
+          this.toast(AppStrings.get('backup_import_too_large'))
+        } else if (error.message !== 'save cancelled') {
           this.toast(AppStrings.get('backup_export_failed'))
         }
       })

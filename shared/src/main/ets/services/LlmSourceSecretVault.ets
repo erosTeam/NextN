@@ -1,3 +1,5 @@
+import { CodexOAuthTokenSet } from '../model/ComicTranslationProvider'
+import { TranslationKeys } from '../settings/TranslationKeys'
 import { CodexOAuthTokenCodec } from './CodexOAuthTokenCodec'
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
@@ -10,6 +12,7 @@ import {
 } from './LlmSourceProfileContract'
 
 const SECRET_STORE: string = 'nextn_llm_secrets'
+const PENDING_PROFILES_KEY: string = 'pending_profiles_v1'
 const SECRET_ENVELOPE_KEY: string = 'api_keys_v1'
 const KEY_ALIAS: string = 'com.erosteam.nextn.llm-source-secrets.v1'
 const ASSOCIATED_DATA: string = 'com.erosteam.nextn.llm-source-secrets'
@@ -39,6 +42,81 @@ class RawLlmSecretEnvelope {
 export class LlmSourceSecretVault {
   private static writeTail: Promise<void> = Promise.resolve()
   private static keyReadyTask: Promise<void> | null = null
+
+  // The undo record lives beside the sealed values, outside portable backup. A process
+  // stop between stores leaves the *old* envelope and its matching metadata here.
+  static recoverProfiles(context: common.UIAbilityContext, profiles: preferences.Preferences): Promise<void> {
+    return LlmSourceSecretVault.enqueue(async (): Promise<void> => {
+      const store = await preferences.getPreferences(context, SECRET_STORE)
+      if (store.hasSync(PENDING_PROFILES_KEY)) {
+        const previous = store.getSync(PENDING_PROFILES_KEY, '') as string
+        LlmSourceSecretVault.writeProfiles(profiles, previous)
+        store.deleteSync(PENDING_PROFILES_KEY)
+        store.flushSync()
+      }
+    })
+  }
+
+  private static writeProfiles(store: preferences.Preferences, encoded: string): void {
+    if (encoded.length > 0) {
+      store.putSync(TranslationKeys.LLM_SOURCE_PROFILES, encoded)
+    } else {
+      store.deleteSync(TranslationKeys.LLM_SOURCE_PROFILES)
+    }
+    store.flushSync()
+  }
+
+  // undefined retains the active credential (e.g. rename after OAuth refresh).
+  // An empty key or null explicitly clears it. Never split replacement and cleanup.
+  static commitProfile(context: common.UIAbilityContext, profiles: preferences.Preferences,
+    encoded: string, id: string, apiKey: string | undefined, tokens: CodexOAuthTokenSet | null | undefined,
+  ): Promise<void> {
+    const key: string = LlmSourceSecretVault.sourceId(id)
+    const oauthKey: string = CODEX_PREFIX + key
+    return LlmSourceSecretVault.enqueue(async (): Promise<void> => {
+      const store = await preferences.getPreferences(context, SECRET_STORE)
+      const values = await LlmSourceSecretVault.readValues(context)
+      const oldApi: string = values.get(key) ?? ''
+      const oldOAuth: string = values.get(oauthKey) ?? ''
+      const api: string = apiKey === undefined ? oldApi : apiKey === '' ? '' : LlmSourceSecretVault.apiKey(apiKey)
+      const oauth: string = tokens === undefined ? oldOAuth : tokens === null ? '' : CodexOAuthTokenCodec.serialize(tokens)
+      const previous = profiles.getSync(TranslationKeys.LLM_SOURCE_PROFILES, '') as string
+      const oldEnvelope = store.getSync(SECRET_ENVELOPE_KEY, '') as string
+      const changed: boolean = oldApi !== api || oldOAuth !== oauth
+      let sealed: string = oldEnvelope
+      if (changed) {
+        values.delete(key)
+        values.delete(oauthKey)
+        if (api.length > 0) values.set(key, api)
+        if (oauth.length > 0) values.set(oauthKey, oauth)
+        sealed = await LlmSourceSecretVault.sealValues(values)
+      }
+      try {
+        if (changed) {
+          store.putSync(PENDING_PROFILES_KEY, previous)
+          store.flushSync()
+        }
+        LlmSourceSecretVault.writeProfiles(profiles, encoded)
+        if (changed) {
+          // Commit both credentials and retire the undo record in one Preferences flush.
+          LlmSourceSecretVault.putEnvelope(store, sealed)
+          store.deleteSync(PENDING_PROFILES_KEY)
+          store.flushSync()
+        }
+      } catch (error) {
+        if (changed) {
+          LlmSourceSecretVault.putEnvelope(store, oldEnvelope)
+          store.putSync(PENDING_PROFILES_KEY, previous)
+        }
+        LlmSourceSecretVault.writeProfiles(profiles, previous)
+        if (changed) {
+          store.deleteSync(PENDING_PROFILES_KEY)
+          store.flushSync()
+        }
+        throw error as Error
+      }
+    })
+  }
 
   static async readOAuth(context: common.UIAbilityContext, id: string): Promise<string> {
     await LlmSourceSecretVault.writeTail
@@ -183,10 +261,21 @@ export class LlmSourceSecretVault {
   ): Promise<void> {
     const store: preferences.Preferences =
       await preferences.getPreferences(context, SECRET_STORE)
-    if (values.size === 0) {
+    LlmSourceSecretVault.putEnvelope(store, await LlmSourceSecretVault.sealValues(values))
+    store.flushSync()
+  }
+
+  private static putEnvelope(store: preferences.Preferences, serialized: string): void {
+    if (serialized.length === 0) {
       store.deleteSync(SECRET_ENVELOPE_KEY)
-      store.flushSync()
-      return
+    } else {
+      store.putSync(SECRET_ENVELOPE_KEY, serialized)
+    }
+  }
+
+  private static async sealValues(values: Map<string, string>): Promise<string> {
+    if (values.size === 0) {
+      return ''
     }
     const envelope: LlmSecretEnvelope =
       await LlmSourceSecretVault.encrypt(LlmSourceSecretVault.encodeValues(values))
@@ -194,8 +283,7 @@ export class LlmSourceSecretVault {
     if (serialized.length > MAX_SECRET_MAP_CHARS) {
       throw new Error('LLM secret envelope is too large')
     }
-    store.putSync(SECRET_ENVELOPE_KEY, serialized)
-    store.flushSync()
+    return serialized
   }
 
   private static decodeEnvelope(raw: string): LlmSecretEnvelope {
