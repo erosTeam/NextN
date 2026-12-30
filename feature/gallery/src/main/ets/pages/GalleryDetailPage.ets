@@ -3480,9 +3480,6 @@ export struct GalleryDetailPage {
             .color(ThemeTokens.BRAND)
         }
         .width('100%')
-        .onScrollIndex((first: number, _last: number, center: number): void => {
-          this.previewAnchorIndex = first === 0 ? 0 : Math.max(0, center)
-        })
         .height(GALLERY_COMPACT_PREVIEW_IMAGE_HEIGHT + ThemeTokens.FONT_SIZE_TINY + ThemeTokens.SPACE_XS)
         .justifyContent(FlexAlign.Center)
         .alignItems(HorizontalAlign.Center)
@@ -3750,7 +3747,7 @@ export struct GalleryDetailPage {
         .clip(true)
         .onSizeChange((_oldSize: SizeOptions, size: SizeOptions) => {
           this.detailBackdropHeight = Number(size.height)
-          this.updateDetailBackdropScroll(this.scroller.currentOffset().yOffset)
+          this.updateDetailBackdropScroll(currentScrollOffsetY(this.scroller))
         })
         .translate({ y: -this.detailBackdropScroll })
         .scale({

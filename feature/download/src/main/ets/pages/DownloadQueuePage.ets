@@ -1371,6 +1371,7 @@ export struct DownloadQueuePage {
         ? this.searchFieldReserve() + ThemeTokens.SPACE_SM
         : 0,
       bottomPadding: ThemeTokens.ROOT_FLOATING_TAB_RESERVE,
+      floatingBottomClearance: ThemeTokens.ROOT_FLOATING_TAB_RESERVE,
       onDidScroll: (offset: number, state: ScrollState): void => {
         this.syncPinnedGroupHeader()
         if (this.onDidScroll) {

@@ -12,7 +12,7 @@ import { connectGalleryListReorder, ReorderRect } from '../state/GalleryListReor
 import { MotionPolicy, appMotion } from '../state/MotionSettings'
 import { CaptionField, FeedAnchor, FeedBox, feedInk, FeedPlane, feedCardWidth, feedRowColumnCount, FeedWork, feedAt, feedAnchor, feedInterpolate, feedOrigins, feedOutside, feedSameSlot } from '../state/GalleryFeedPlane'
 import { galleryCompactCoverRatio, galleryClampedCoverRatio, galleryColumnCount, clampGalleryColumnWidth } from '../utils/GalleryColumns'
-import { isUserScrollSource } from '../utils/ScrollUserInput'
+import { currentScrollOffsetY, isUserScrollSource } from '../utils/ScrollUserInput'
 import { FeedCell, GalleryFeedCard, GalleryFeedLayout, measureFeedCaption, measureTitleRuns, TitleRunPairCache } from './GalleryFeedCard'
 import { FeedCaptionExit, FeedRigPalette, FeedRigTextMetrics, parseRgbaColor, RgbaColor } from './GalleryFeedMotionRig'
 import {
@@ -1554,7 +1554,7 @@ export struct GalleryFeedCanvas {
 
   private scroll(state: ScrollState): void {
     if (!this.mounted || this.updating) return
-    const y = this.scroller.currentOffset().yOffset
+    const y = currentScrollOffsetY(this.scroller)
     if (y !== this.scrollY) {
       this.stopPendingReorder()
       // Relayout records its scrollTo target before the native callback.

@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit'
 import {
   AppStrings,
+  currentScrollOffsetY,
   NextNModalScaffold,
   NhBrowsePresentation,
   NhGalleryPage,
@@ -25,7 +26,7 @@ const THUMB_WINDOW_BUFFER_ROWS: number = 2
 const THUMB_FOOTER_RESERVE_H: number = 0
 
 interface WindowThumbEntry {
-  image: NhGallerySummaryImage
+  image: NhGalleryPage
   index: number
 }
 
@@ -174,7 +175,6 @@ export struct GalleryThumbnailGridContent {
 
   private setPages(pages: NhGalleryPage[]): void {
     // The source-array index is the Reader's canonical zero-based page index.
-
     this.itemCount = pages.length
     if (pages.length === 0) {
       this.jumpSheetShown = false
@@ -239,7 +239,6 @@ export struct GalleryThumbnailGridContent {
 
   @Local private layout: LayoutSafeAreaState = connectLayoutSafeArea();
   @Local private listMode: BrowsePresentationState = connectBrowsePresentation();
-  @Local private thumbnailReloadToken: number = 0;
   @Local private measuredWidth: number = 0;
   @Local private leftCutout: number = 0;
   @Local private rightCutout: number = 0;
@@ -310,7 +309,7 @@ export struct GalleryThumbnailGridContent {
     return this.layoutCols > 0 ? this.layoutCols : this.currentColumns()
   }
 
-  private tileMotionId(img: NhGallerySummaryImage): string {
+  private tileMotionId(img: NhGalleryPage): string {
     return `all-thumbs-motion-${this.transitionScope}-${img.number}`
   }
 
@@ -417,7 +416,7 @@ export struct GalleryThumbnailGridContent {
 
   private onViewportScrolled(): void {
     if (this.updatingViewport) return
-    const offset = Math.max(0, this.scroller.currentOffset().yOffset)
+    const offset = Math.max(0, currentScrollOffsetY(this.scroller))
     const userScroll = this.pendingUserScroll
     this.pendingUserScroll = false
     const ui = this.getUIContext()
@@ -502,7 +501,6 @@ export struct GalleryThumbnailGridContent {
   }
 
   private windowedEntries(includeRetained: boolean = true): WindowThumbEntry[] {
-    // Reading vm.itemCount subscribes @ComponentV2 to page loads/appends cleanly.
     const count: number = this.itemCount
     if (count <= 0) {
       return []
@@ -516,7 +514,7 @@ export struct GalleryThumbnailGridContent {
       start = Math.min(start, targetRange[0])
       end = Math.max(end, targetRange[1])
     }
-    const items: NhGallerySummaryImage[] = this.pages
+    const items: NhGalleryPage[] = this.pages
     const safeEnd: number = Math.min(end, items.length - 1)
     const out: WindowThumbEntry[] = []
     for (let i: number = start; i <= safeEnd; i++) {
@@ -583,13 +581,13 @@ export struct GalleryThumbnailGridContent {
       const baseRange: number[] = this.visibleRange(count, baseCols, this.scrollY, this.viewportHeight)
       const targetRange: number[] = this.visibleRange(count, cols, targetScrollY, this.viewportHeight)
       const startIdx: number = Math.min(baseRange[0], targetRange[0])
-      const items: NhGallerySummaryImage[] = this.pages
+      const items: NhGalleryPage[] = this.pages
       const endIdx: number = Math.min(Math.max(baseRange[1], targetRange[1]), items.length - 1)
       const ids: string[] = []
       const baseRects: Map<string, ThumbnailGridRect> = new Map()
       const targetRects: Map<string, ThumbnailGridRect> = new Map()
       for (let i: number = startIdx; i <= endIdx; i++) {
-        const img: NhGallerySummaryImage = items[i]
+        const img: NhGalleryPage = items[i]
         const id: string = this.tileMotionId(img)
         ids.push(id)
         const baseR: ThumbnailGridRect = this.cellRect(i, baseCols)

@@ -109,7 +109,7 @@ export const GALLERY_COVER_RATIO_MAX: number = 1.35
 
 export function galleryClampedCoverRatio(imgWidth: number, imgHeight: number): number {
   if (imgWidth <= 0 || imgHeight <= 0) {
-    return ThemeConstants.GALLERY_GRID_COVER_RATIO
+    return ThemeTokens.GALLERY_GRID_COVER_RATIO
   }
   const ratio: number = imgWidth / imgHeight
   if (ratio < GALLERY_COVER_RATIO_MIN) {
@@ -124,7 +124,7 @@ export function galleryClampedCoverRatio(imgWidth: number, imgHeight: number): n
 /** Unclamped source w/h ratio used by the compact waterfall card (falls back to the grid ratio). */
 export function galleryCompactCoverRatio(imgWidth: number, imgHeight: number): number {
   if (imgWidth <= 0 || imgHeight <= 0) {
-    return ThemeConstants.GALLERY_GRID_COVER_RATIO
+    return ThemeTokens.GALLERY_GRID_COVER_RATIO
   }
   return imgWidth / imgHeight
 }

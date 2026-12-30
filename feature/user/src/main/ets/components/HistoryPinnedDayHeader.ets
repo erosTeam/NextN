@@ -1,3 +1,4 @@
+import { ContentSidePadding, CutoutRect, viewportFromArea, LayoutSafeAreaState, connectLayoutSafeArea } from 'shared'
 import { AppStorageV2 } from '@kit.ArkUI'
 import { AppStrings, ThemeTokens } from 'shared'
 
@@ -73,6 +74,14 @@ export function connectHistoryPinnedDayHeader(): HistoryPinnedDayHeaderState {
 export struct HistoryPinnedDayHeader {
   @Param state: HistoryPinnedDayHeaderState = new HistoryPinnedDayHeaderState()
 
+  @Local private viewport: CutoutRect | undefined = undefined
+  @Local private layout: LayoutSafeAreaState = connectLayoutSafeArea()
+
+  private captionSides(): ContentSidePadding {
+    const inset = ThemeTokens.SPACE_MD + ThemeTokens.SPACE_SM
+    return this.viewport ? this.layout.sidePadding(inset, this.viewport) : { left: inset, right: inset }
+  }
+
   build() {
     Column() {
       if (this.state.visible) {
@@ -84,16 +93,14 @@ export struct HistoryPinnedDayHeader {
         }
         .width('100%')
         .height('100%')
-        .padding({
-          left: ThemeTokens.SPACE_MD + ThemeTokens.SPACE_SM,
-          right: ThemeTokens.SPACE_MD + ThemeTokens.SPACE_SM,
-        })
+        .padding(this.captionSides())
         .alignItems(VerticalAlign.Center)
       }
     }
     .width('100%')
     .height(HISTORY_PINNED_DAY_HEADER_HEIGHT)
     .onAreaChange((_oldValue: Area, newValue: Area): void => {
+      this.viewport = viewportFromArea(newValue)
       this.state.pinSurfaceTopY = newValue.globalPosition.y as number
     })
   }

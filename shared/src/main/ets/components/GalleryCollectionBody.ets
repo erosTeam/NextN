@@ -443,6 +443,7 @@ export struct GalleryCollectionBody {
         horizontalPadding: ThemeTokens.GALLERY_GRID_GAP,
         topPadding: this.effectiveTopPadding(),
         bottomPadding: this.bottomPadding,
+        floatingBottomClearance: this.bottomPadding === ThemeTokens.ROOT_FLOATING_TAB_RESERVE ? this.bottomPadding : 0,
         contentItemCount: this.contentItemCount(),
         fullRowContentIndexes: this.fullRowContentIndexes(),
         backToTop: this.backToTop,
@@ -481,6 +482,7 @@ export struct GalleryCollectionBody {
         horizontalPadding: ThemeTokens.GALLERY_GRID_GAP,
         topPadding: this.effectiveTopPadding(),
         bottomPadding: this.bottomPadding,
+        floatingBottomClearance: this.bottomPadding === ThemeTokens.ROOT_FLOATING_TAB_RESERVE ? this.bottomPadding : 0,
         contentItemCount: this.contentItemCount(),
         fullRowContentIndexes: this.fullRowContentIndexes(),
         backToTop: this.backToTop,
@@ -519,6 +521,7 @@ export struct GalleryCollectionBody {
         horizontalPadding: ThemeTokens.GALLERY_GRID_GAP,
         topPadding: this.effectiveTopPadding(),
         bottomPadding: this.bottomPadding,
+        floatingBottomClearance: this.bottomPadding === ThemeTokens.ROOT_FLOATING_TAB_RESERVE ? this.bottomPadding : 0,
         contentItemCount: this.contentItemCount(),
         fullRowContentIndexes: this.fullRowContentIndexes(),
         backToTop: this.backToTop,
@@ -557,6 +560,7 @@ export struct GalleryCollectionBody {
         horizontalPadding: ThemeTokens.GALLERY_GRID_GAP,
         topPadding: this.effectiveTopPadding(),
         bottomPadding: this.bottomPadding,
+        floatingBottomClearance: this.bottomPadding === ThemeTokens.ROOT_FLOATING_TAB_RESERVE ? this.bottomPadding : 0,
         contentItemCount: this.contentItemCount(),
         fullRowContentIndexes: this.fullRowContentIndexes(),
         backToTop: this.backToTop,
@@ -593,6 +597,7 @@ export struct GalleryCollectionBody {
           : 0,
         topPadding: this.effectiveTopPadding(),
         bottomPadding: this.bottomPadding,
+        floatingBottomClearance: this.bottomPadding === ThemeTokens.ROOT_FLOATING_TAB_RESERVE ? this.bottomPadding : 0,
         itemCount: this.contentItemCount(),
         normalizeContentIndexes: true,
         backToTop: this.backToTop,
@@ -645,6 +650,7 @@ export struct GalleryCollectionBody {
             controller: this.controller, refreshEnabled: this.refreshEnabled,
             selectedGalleryId: this.selectedGalleryId, active: this.active,
             backToTop: this.backToTop, topPadding: this.effectiveTopPadding(), bottomPadding: this.bottomPadding,
+            floatingBottomClearance: this.bottomPadding === ThemeTokens.ROOT_FLOATING_TAB_RESERVE ? this.bottomPadding : 0,
             populationVersion: (): number => this.feed.revision,
             populationScope: (): string => this.transitionScope,
             footerContent: (): void => { this.CollectionFooter() },
@@ -660,7 +666,9 @@ export struct GalleryCollectionBody {
             onDidScroll: (offset: number, state: ScrollState): void => { this.onDidScroll?.(offset, state) },
             onUserScroll: (): void => { this.onUserScroll?.() },
             open: (row: NhGallerySummary, mode: string, current: () => boolean): void => {
-              if (current() && mode === this.effectivePresentation()) this.openGallery(row.id, row, (): boolean => current() && mode === this.effectivePresentation())
+              if (current() && mode === this.effectivePresentation()) {
+                this.openGallery(row.id, row, (): boolean => current() && mode === this.effectivePresentation())
+              }
             },
           })
         } else {

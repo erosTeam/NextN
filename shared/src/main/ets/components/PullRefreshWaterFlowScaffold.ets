@@ -1,3 +1,4 @@
+import { ContentSidePadding, CutoutRect, viewportFromArea } from '../utils/ContentCutout'
 import { common } from '@kit.AbilityKit'
 import { display } from '@kit.ArkUI'
 import { ThemeTokens } from '../theme/ThemeTokens'
@@ -59,6 +60,14 @@ export struct PullRefreshWaterFlowScaffold {
   @Param backToTop: boolean = true
   @Param controller: NextNPullRefreshController = new NextNPullRefreshController()
   @Param refreshEnabled: boolean = true
+  @Local private contentViewport: CutoutRect | undefined = undefined
+  @Param floatingBottomClearance: number = 0
+
+  private contentSides(): ContentSidePadding {
+    return this.contentViewport ? this.layout.sidePadding(this.horizontalPadding, this.contentViewport,
+      true, this.floatingBottomClearance) : { left: this.horizontalPadding, right: this.horizontalPadding }
+  }
+
   @Local measuredWidth: number = 0
   @Local scrollEnabled: boolean = true
   @Event onRefresh?: () => Promise<void>
@@ -122,7 +131,7 @@ export struct PullRefreshWaterFlowScaffold {
       .enableScrollInteraction(this.scrollEnabled)
       .width('100%')
       .height('100%')
-      .padding({ left: this.horizontalPadding, right: this.horizontalPadding })
+      .padding(this.contentSides())
       // PullRefresh owns the edge offset, so native spring remains disabled.
       .edgeEffect(EdgeEffect.None)
       .clip(false)
@@ -142,6 +151,7 @@ export struct PullRefreshWaterFlowScaffold {
           }),
       )
       .onAreaChange((_oldValue: Area, newValue: Area): void => {
+        this.contentViewport = viewportFromArea(newValue)
         const width: number = Number.parseFloat(`${newValue.width}`)
         if (width > 0 && Math.abs(width - this.measuredWidth) > 0.5) {
           this.measuredWidth = width
@@ -248,7 +258,7 @@ export struct PullRefreshWaterFlowScaffold {
       this.effectiveMeasuredWidth(),
       this.effectiveMinColumnWidth(),
       this.gap,
-      this.horizontalPadding,
+      (this.contentSides().left + this.contentSides().right) / 2,
     )
   }
 
@@ -265,7 +275,7 @@ export struct PullRefreshWaterFlowScaffold {
   private logColumnResolution(stage: string): void {
     const width: number = this.effectiveMeasuredWidth()
     const minWidth: number = this.effectiveMinColumnWidth()
-    const columns: number = galleryColumnCount(width, minWidth, this.gap, this.horizontalPadding)
+    const columns: number = galleryColumnCount(width, minWidth, this.gap, (this.contentSides().left + this.contentSides().right) / 2)
     DiagnosticLogger.info(
       'gallery-layout',
       'waterflow_columns_resolved',
@@ -307,7 +317,7 @@ export struct PullRefreshWaterFlowScaffold {
       this.measuredWidth,
       this.effectiveMinColumnWidth(),
       this.gap,
-      this.horizontalPadding,
+      (this.contentSides().left + this.contentSides().right) / 2,
     )
   }
 
@@ -333,7 +343,7 @@ export struct PullRefreshWaterFlowScaffold {
       this.pinchStartColumns,
       desired,
       this.gap,
-      this.horizontalPadding,
+      (this.contentSides().left + this.contentSides().right) / 2,
     )
     if (next === this.effectiveMinColumnWidth()) {
       return
