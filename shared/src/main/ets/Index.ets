@@ -885,3 +885,7 @@ export { ReaderSettingsTabs } from './components/ReaderSettingsTabs'
 export { ReaderDisplaySettingsContent } from './components/ReaderDisplaySettingsContent'
 export { ReaderDisplayState, connectReaderDisplay, readerImageEffects } from './state/ReaderDisplayState'
 export { ReaderBrightnessController } from './model/ReaderBrightnessController'
+
+export { AnimationSpeed, MotionSettingsState, connectMotionSettings, MotionPolicy, appMotion, AppMotionProfile } from './state/MotionSettings'
+export { MotionSettings } from './settings/MotionSettings'
+export { TestLayoutIsolation } from './settings/TestLayoutIsolation'

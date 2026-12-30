@@ -6,6 +6,7 @@ import { webview } from '@kit.ArkWeb'
 import {
   BrowsePresentationService,
   CatalogPreferencesService,
+  MotionSettings,
   CoverBackgroundSettings,
   GalleryTitleSettings,
   GalleryDetailTransitionSettings,
@@ -208,6 +209,7 @@ export default class EntryAbility extends UIAbility {
       HomeTabSettings.restore(this.context),
       // Restore the optional NextE-style letterbox treatment before gallery
       // cards first mount. It is an appearance preference only.
+      MotionSettings.restore(this.context),
       CoverBackgroundSettings.restore(this.context),
       // Detail title ordering is restored before a Gallery destination can
       // render. It only reorders fields already included in the v2 response.
