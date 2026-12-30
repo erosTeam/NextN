@@ -536,6 +536,7 @@ export struct HomeSearchSubtabPage {
 
   build() {
     GalleryCollectionBody({
+      active: this.isActive(),
       galleries: this.galleries,
       selectedGalleryId: this.homeGallerySelection.selectedGalleryId,
       presentationOverride: this.profile()?.presentationOverride() ?? null,

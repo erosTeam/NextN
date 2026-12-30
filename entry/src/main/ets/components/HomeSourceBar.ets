@@ -11,6 +11,13 @@ import {
   NhSearchOptions,
   SafeModeState,
   SubTabBar,
+  SubTabCapsuleSurface,
+  ImmersiveMaterialSettingsState,
+  connectImmersiveMaterialSettings,
+  CutoutRect,
+  LayoutSafeAreaState,
+  connectLayoutSafeArea,
+  viewportFromArea,
   SubTabStyleSettings,
   SubTabStyleState,
   connectSubTabStyle,
@@ -78,10 +85,19 @@ export struct HomeSourceBar {
     return this.themeDisplay.effectiveDark ? color : color
   }
 
+  @Local private viewport: CutoutRect | undefined = undefined
+  @Local private layout: LayoutSafeAreaState = connectLayoutSafeArea()
+  @Local private immersiveMaterial: ImmersiveMaterialSettingsState = connectImmersiveMaterialSettings()
+
+  private isCapsule(): boolean {
+    return SubTabStyleSettings.isCapsule(this.tabStyle.style)
+  }
+
   build() {
     Row() {
       SubTabBar({
         tabs: this.tabs(),
+        fadeCapsuleEdges: !this.safeMode.restricted(),
         visualIndex: this.visual.value,
         selectedIndex: this.selectedIndex(),
         onSelect: (index: number): void => {
@@ -101,8 +117,12 @@ export struct HomeSourceBar {
         }
         .width(28)
         .height(28)
-        .margin({ left: ThemeTokens.SPACE_XS, right: ThemeTokens.SPACE_SM })
-        .backgroundColor(Color.Transparent)
+        .margin({
+          left: this.isCapsule() ? 0 : ThemeTokens.SPACE_XS,
+          right: this.isCapsule() ? ThemeTokens.SPACE_MD : ThemeTokens.SPACE_SM,
+        })
+        .attributeModifier(new SubTabCapsuleSurface(this.isCapsule(), this.immersiveMaterial.level))
+        .backgroundColor(this.isCapsule() ? this.themeTracked(SubTabCapsuleSurface.fill()) : Color.Transparent)
         .alignSelf(SubTabStyleSettings.isCapsule(this.tabStyle.style) ? ItemAlign.Center : ItemAlign.Start)
         .offset({ y: SubTabStyleSettings.isCapsule(this.tabStyle.style) ? 0 : -2 })
         .onClick((): void => {
@@ -112,6 +132,8 @@ export struct HomeSourceBar {
     }
     .width('100%')
     .height('100%')
+    .padding(this.viewport ? this.layout.sidePadding(0, this.viewport, false) : { left: 0, right: 0 })
+    .onAreaChange((_old: Area, area: Area): void => { this.viewport = viewportFromArea(area) })
     .alignItems(VerticalAlign.Center)
   }
 }

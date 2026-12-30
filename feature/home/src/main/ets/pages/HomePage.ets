@@ -715,6 +715,7 @@ export struct LatestSourcePage {
 
   build() {
     GalleryCollectionBody({
+      active: this.isActive(),
       galleries: this.galleries,
       selectedGalleryId: this.homeGallerySelection.selectedGalleryId,
       presentationOverride: this.homeSubtabs.find(this.sourceKey)?.presentationOverride() ?? null,

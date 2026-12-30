@@ -1,6 +1,304 @@
+import { text as graphicsText } from '@kit.ArkGraphics2D'
+import { NhGallerySummary } from '../model/NhGallery'
+import { ThemeTokens } from '../theme/ThemeTokens'
 import { AppStorageV2 } from '@kit.ArkUI'
 import { image } from '@kit.ImageKit'
 import { GalleryDetailTransitionMode } from './GalleryDetailTransitionSettingsState'
+
+/** Runtime-only state for the optional gallery card -> GalleryDetail transition. */
+interface HeadingTail {
+  end: number
+  x: number
+}
+
+export class GalleryHeadingRun {
+  sourceOnly: boolean = false
+  targetOnly: boolean = false
+
+  // Use the actual final line, including native word breaking before
+  // ellipsis. Fitting glyph advances to column width admits extra punctuation.
+  static tail(ui: UIContext, controller: TextController): HeadingTail {
+    const layout = controller.getLayoutManager()
+    const n = layout.getLineCount()
+    const last = layout.getLineMetrics(n - 1)
+    // The ellipsis is a replacement glyph. Subtracting its advance
+    // again loses the last visible punctuation on both transitions.
+    const x = last.left + last.width
+    let y = last.height / 2
+    for (let i = 0; i < n - 1; i++) y += layout.getLineMetrics(i).height
+    const end = layout.getGlyphPositionAtCoordinate(x, y).position
+    return { end, x: ui.px2vp(x) }
+  }
+
+  value: string
+  sx: number
+  sy: number
+  tx: number
+  ty: number
+
+  static left(ui: UIContext, controller: TextController, start: number, end: number): number {
+    const boxes = controller.getLayoutManager().getRectsForRange({ start, end },
+      graphicsText.RectWidthStyle.TIGHT, graphicsText.RectHeightStyle.TIGHT)
+    return boxes.length > 0 ? ui.px2vp(boxes[0].rect.left) : -1
+  }
+
+  static cuts(value: string, a: number[], b: number[]): number[] {
+    return a.concat(b, [value.length]).sort((i: number, j: number) => i - j)
+  }
+
+  constructor(value: string, sx: number, sy: number, tx: number, ty: number) {
+    this.value = value
+    this.sx = sx
+    this.sy = sy
+    this.tx = tx
+    this.ty = ty
+  }
+}
+
+// Full, unellipsized field identity belongs to the route. Each endpoint
+// still lays out its own Text, including the Japanese-primary detail case.
+@ObservedV2
+export class GalleryHeadingFlight {
+  // A matching uploader uses its own measured endpoints on the same route clock.
+  @Trace uploader?: GalleryHeadingFlight
+  @Trace meta?: NhGallerySummary
+  @Trace metaOffset: number = 0
+  @Trace text: string = ''
+  english: string = ''
+  japanese: string = ''
+  @Trace source: string = ''
+  mode: string = ''
+  @Trace omit: string = ''
+  @Trace target: string = ''
+  @Trace active: boolean = false
+  @Trace x: number = 0
+  @Trace y: number = 0
+  @Trace width: number = 0
+  @Trace size: number = 0
+  @Trace line: number = 0
+  @Trace lines: number = 2
+  @Trace wrapped: string = ''
+  @Trace runs: GalleryHeadingRun[] = []
+  @Trace atDetail: boolean = false
+  private sourceBreaks: number[] = []
+  private targetBreaks: number[] = []
+  // Only mounted Text nodes own layout. Resolve their current IDs at
+  // measurement time, since a feed cell can be reused for another work.
+  static readonly layouts: Map<TextController, () => string> = new Map<TextController, () => string>()
+
+  private breaks(id: string): number[] {
+    const starts: number[] = []
+    try {
+      GalleryHeadingFlight.layouts.forEach((name: () => string, controller: TextController) => {
+        if (name() !== id) return
+        const layout = controller.getLayoutManager()
+        for (let i = 1; i < layout.getLineCount(); i++) starts.push(layout.getLineMetrics(i).startIndex)
+      })
+    } catch (_) {
+      return []
+    }
+    return starts
+  }
+
+  // PREPARING already owns the visible text before the detail node mounts.
+  // Keep the source layout in that first draw. Once both layouts exist,
+  // keep explicit breaks only for identical, untruncated paragraphs.
+  sourceLines(ui: UIContext): string {
+    if (!this.sourceBreaks.length || this.text.includes('\n') || !this.fits(ui, false)) return ''
+    let start = 0
+    const rows: string[] = []
+    for (const index of this.sourceBreaks) {
+      if (index <= start || index >= this.text.length) return ''
+      rows.push(this.text.slice(start, index))
+      start = index
+    }
+    rows.push(this.text.slice(start))
+    return rows.join('\n')
+  }
+
+  private runLeft(ui: UIContext, id: string, start: number, end: number): number {
+    let left = -1
+    GalleryHeadingFlight.layouts.forEach((name: () => string, controller: TextController) => {
+      if (name() !== id) return
+      left = GalleryHeadingRun.left(ui, controller, start, end)
+    })
+    return left
+  }
+
+  private measuredTail(ui: UIContext, detail: boolean): HeadingTail {
+    if (this.fits(ui, detail)) return { end: this.text.length, x: 0 }
+    const id = detail ? this.target : this.source
+    for (const entry of GalleryHeadingFlight.layouts) {
+      if (entry[1]() === id) return GalleryHeadingRun.tail(ui, entry[0])
+    }
+    return { end: 0, x: 0 }
+  }
+
+  // Shared glyphs travel once. Only the suffix outside one of the
+  // native ellipsis boundaries belongs exclusively to the other end.
+  private measuredRuns(ui: UIContext): GalleryHeadingRun[] {
+    if (!this.source || !this.target || this.text.includes('\n')) return []
+    const result: GalleryHeadingRun[] = []
+    const sh = this.mode === 'simple_list' ? ThemeTokens.LINE_HEIGHT_BODY :
+      this.mode === 'list' ? ThemeTokens.LINE_HEIGHT_TITLE : this.sourceLine
+    const th = this.sub ? ThemeTokens.LINE_HEIGHT_BODY : ThemeTokens.LINE_HEIGHT_TITLE
+    try {
+      const a = this.measuredTail(ui, false)
+      const b = this.measuredTail(ui, true)
+      if (a.end <= 0 || b.end <= 0 || a.end > this.text.length || b.end > this.text.length) return []
+      if (a.end === this.text.length && b.end === a.end && this.sourceBreaks.join(',') === this.targetBreaks.join(',')) return []
+      const cuts = GalleryHeadingRun.cuts(this.text, this.sourceBreaks.concat([a.end]), this.targetBreaks.concat([b.end]))
+      const add = (text: string, sx: number, sy: number, tx: number, ty: number): void => {
+        const run = new GalleryHeadingRun(text, sx < 0 ? tx : sx, sx < 0 ? ty : sy, tx < 0 ? sx : tx, tx < 0 ? sy : ty)
+        run.sourceOnly = tx < 0
+        run.targetOnly = sx < 0
+        result.push(run)
+      }
+      let start = 0
+      for (const end of cuts) {
+        if (end === start) continue
+        if (start >= Math.max(a.end, b.end)) break
+        if (end > this.text.length || end < start) return []
+        const sx = start < a.end ? this.runLeft(ui, this.source, start, end) : -1
+        const tx = start < b.end ? this.runLeft(ui, this.target, start, end) : -1
+        if ((start < a.end && sx < 0) || (start < b.end && tx < 0)) return []
+        const sy = sh * this.sourceBreaks.filter((n: number) => n <= start).length
+        const ty = th * this.targetBreaks.filter((n: number) => n <= start).length
+        add(this.text.slice(start, end), sx, sy, tx, ty)
+        start = end
+      }
+      if (a.end < this.text.length || b.end < this.text.length) {
+        add('…', a.end < this.text.length ? a.x : -1, sh * this.sourceBreaks.length,
+          b.end < this.text.length ? b.x : -1, th * this.targetBreaks.length)
+      }
+    } catch (_) {
+      return []
+    }
+    return result
+  }
+
+  private retainLines(ui: UIContext): void {
+    this.runs = this.measuredRuns(ui)
+    this.wrapped = this.sourceBreaks.join(',') === this.targetBreaks.join(',') && this.fits(ui, true)
+      ? this.sourceLines(ui) : ''
+  }
+  @Trace secondary: boolean = false
+  @Trace bold: boolean = false
+  @Trace onCover: boolean = false
+  @Trace ready: boolean = false
+  private sx: number = 0
+  private sy: number = 0
+  private sw: number = 0
+  private sourceLine: number = 0
+  private tx: number = 0
+  private ty: number = 0
+  private tw: number = 0
+  private rows: number = 0
+  private sub: boolean = false
+
+  measure(ui: UIContext, id: string, detail: boolean, secondary: boolean = false): boolean {
+    try {
+      const geometry = ui.getComponentUtils()
+      const rect = geometry.getRectangleById(id)
+      const root = geometry.getRectangleById('nextn-root-navigation')
+      const x = rect.windowOffset.x - root.windowOffset.x
+      const y = rect.windowOffset.y - root.windowOffset.y
+      if (rect.size.width <= 0 || rect.size.height <= 0 || y < -1 || x < -1 ||
+        x + rect.size.width > root.size.width + 1 || y + rect.size.height > root.size.height + 1) return false
+      if (detail) {
+        this.tx = ui.px2vp(x)
+        this.ty = ui.px2vp(y)
+        this.tw = ui.px2vp(rect.size.width)
+        this.sub = secondary
+        this.rows = secondary ? 2 : Math.max(1, Math.round(ui.px2vp(rect.size.height) / ThemeTokens.LINE_HEIGHT_TITLE))
+        this.target = id
+        this.targetBreaks = this.breaks(id)
+      } else {
+        this.sx = ui.px2vp(x)
+        this.sy = ui.px2vp(y)
+        // The source uploader is intrinsic 10fp text, not a column. Animating
+        // that tight width while the glyphs are still 12fp adds a transient
+        // ellipsis on POP. Measure the actual shared column on both passes.
+        const column = id.endsWith('-uploader')
+          ? geometry.getRectangleById(id.slice(0, -9) + '-heading') : rect
+        // A natural line is not zero. Interpolating to zero collapses
+        // the uploader during the last frames before the live row takes over.
+        this.sourceLine = id.endsWith('-uploader') ? ui.px2vp(rect.size.height) :
+          ui.px2vp(Number(ui.getMeasureUtils().measureTextSize({
+            textContent: '0', fontSize: ThemeTokens.FONT_SIZE_BODY,
+          }).height))
+        if (this.sourceLine <= 0) return false
+        this.sourceBreaks = this.breaks(id)
+        this.sw = ui.px2vp(column.windowOffset.x + column.size.width - rect.windowOffset.x)
+        if (this.sw <= 0) return false
+        if (this.active && this.target) this.retainLines(ui)
+      }
+      return true
+    } catch (_) {
+      return false
+    }
+  }
+
+  begin(ui: UIContext, target: string, returning: boolean): void {
+    this.active = false
+    if (!this.omit || !target || !this.text) return
+    if (!this.measure(ui, target + '-primary', true) && !this.measure(ui, target + '-secondary', true, true)) return
+    if (this.uploader) {
+      this.uploader.active = this.uploader.measure(ui, target + '-uploader', true)
+    }
+    this.place(returning)
+    // ArkUI switches maxLines discretely but interpolates the column
+    // width and type size. Do not truncate an otherwise complete title
+    // just because a wrap moved before the animated width caught up.
+    this.retainLines(ui)
+    this.active = true
+  }
+
+  private fits(ui: UIContext, detail: boolean): boolean {
+    const width = detail ? this.tw : this.sw
+    const size = detail ? (this.sub ? ThemeTokens.FONT_SIZE_CAPTION : ThemeTokens.FONT_SIZE_TITLE) :
+      (this.mode === 'simple_list' ? ThemeTokens.FONT_SIZE_META : ThemeTokens.FONT_SIZE_BODY)
+    const weight = (detail ? !this.sub : this.mode === 'waterfall_compact') ? FontWeight.Medium : FontWeight.Normal
+    const lines = detail ? this.rows : (this.mode === 'waterfall' ? 3 : 2)
+    const measure = ui.getMeasureUtils()
+    const full = measure.measureTextSize({ textContent: this.text, fontSize: size, fontWeight: weight,
+      constraintWidth: width })
+    const limited = measure.measureTextSize({ textContent: this.text, fontSize: size, fontWeight: weight,
+      constraintWidth: width, maxLines: lines })
+    return Number(full.height) > 0 && Number(full.height) === Number(limited.height)
+  }
+
+  // Either matching title flies in root coordinates. Its sibling belongs to the
+  // same text group, so the page must carry their measured baseline separation.
+  contentOffsetY(windowY: number): number {
+    return this.active ? this.y - this.ty - windowY : 0
+  }
+
+  place(detail: boolean): void {
+    this.atDetail = detail
+    const simple = this.mode === 'simple_list'
+    if (this.uploader && (!detail || this.uploader.active)) this.uploader.place(detail)
+    this.x = detail ? this.tx : this.sx
+    this.y = detail ? this.ty : this.sy
+    this.width = detail ? this.tw : this.sw
+    if (this.source.endsWith('-uploader')) {
+      this.secondary = true
+      this.bold = detail
+      this.size = simple && !detail ? ThemeTokens.FONT_SIZE_TINY : ThemeTokens.FONT_SIZE_CAPTION
+      this.line = detail ? ThemeTokens.LINE_HEIGHT_BODY : this.sourceLine
+      this.lines = 1
+      return
+    }
+    this.secondary = detail && this.sub
+    this.onCover = !detail && this.mode === 'waterfall_compact'
+    this.bold = detail ? !this.sub : this.onCover
+    this.size = detail ? (this.sub ? ThemeTokens.FONT_SIZE_CAPTION : ThemeTokens.FONT_SIZE_TITLE) :
+      (simple ? ThemeTokens.FONT_SIZE_META : ThemeTokens.FONT_SIZE_BODY)
+    this.line = detail ? (this.sub ? ThemeTokens.LINE_HEIGHT_BODY : ThemeTokens.LINE_HEIGHT_TITLE) :
+      (simple ? ThemeTokens.LINE_HEIGHT_BODY : this.mode === 'list' ? ThemeTokens.LINE_HEIGHT_TITLE : this.sourceLine)
+    this.lines = detail ? this.rows : (this.mode === 'waterfall' ? 3 : 2)
+  }
+}
 
 /** Runtime-only state for the optional gallery card -> GalleryDetail transition. */
 export enum GalleryDetailTransitionPhase {
@@ -73,6 +371,7 @@ export class GalleryDetailTransitionContext {
 
 @ObservedV2
 export class GalleryDetailTransitionState {
+  @Trace heading: GalleryHeadingFlight = new GalleryHeadingFlight()
   @Trace eligible: boolean = false
   @Trace phase: GalleryDetailTransitionPhase = GalleryDetailTransitionPhase.IDLE
   @Trace routeToken: string = ''

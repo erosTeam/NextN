@@ -1,3 +1,6 @@
+import { GalleryFeedCanvas } from './GalleryFeedCanvas'
+import { GalleryFeedLayout } from './GalleryFeedCard'
+import { isGalleryFeedMode } from '../state/BrowsePresentationState'
 import { AppStrings } from '../i18n/AppStrings'
 import { NhBrowsePresentation } from '../model/NhBrowsePresentation'
 import { NhGallerySummary } from '../model/NhGallery'
@@ -34,6 +37,24 @@ import { PullRefreshWaterFlowScaffold } from './PullRefreshWaterFlowScaffold'
 export struct GalleryCollectionBody {
   @Require @Param galleries: NhGallerySummary[]
   /** Home sources may pin a renderer; all other collection callers follow the shared setting. */
+  @Param active: boolean = true
+  @Local private feed: GalleryFeedLayout = new GalleryFeedLayout()
+
+  aboutToAppear(): void {
+    this.feed.mode = this.effectivePresentation()
+    this.feed.replace(this.galleries)
+  }
+
+  @Monitor('galleries', 'galleries.length')
+  feedRowsChanged(): void {
+    this.feed.replace(this.galleries)
+  }
+
+  @Monitor('presentationOverride', 'browsePresentation.mode')
+  feedModeChanged(): void {
+    this.feed.mode = this.effectivePresentation()
+  }
+
   @Param presentationOverride: NhBrowsePresentation | null = null
   /** A Home split peer may mark one loaded card; all other callers leave this at zero. */
   @Param selectedGalleryId: number = 0
@@ -617,7 +638,33 @@ export struct GalleryCollectionBody {
       } else if (this.galleries.length === 0) {
         PageEmptyState({ message: this.emptyMessage })
       } else {
-        this.CollectionContent()
+        if (this.normalizedLeadingItemCount() === 0 && isGalleryFeedMode(this.effectivePresentation())) {
+          GalleryFeedCanvas({
+            feed: this.feed, scope: this.transitionScope, scroller: this.scroller,
+            controller: this.controller, refreshEnabled: this.refreshEnabled,
+            selectedGalleryId: this.selectedGalleryId, active: this.active,
+            backToTop: this.backToTop, topPadding: this.effectiveTopPadding(), bottomPadding: this.bottomPadding,
+            populationVersion: (): number => this.feed.revision,
+            populationScope: (): string => this.transitionScope,
+            footerContent: (): void => { this.CollectionFooter() },
+            onRefresh: async (): Promise<void> => { await this.refreshCollection() },
+            onBottomRefresh: async (): Promise<void> => { this.requestLoadMore() },
+            canStartBottomRefresh: (): boolean => this.canLoadMore && !this.isLoadingMore &&
+              !this.isRefreshing && this.loadMoreErrorMessage.length === 0,
+            onLoad: (): void => { this.requestLoadMore() },
+            onScrollIndex: (start: number, end: number): void => {
+              this.onListVisibleRange(end)
+              this.onListPrefetchRange(start, end)
+            },
+            onDidScroll: (offset: number, state: ScrollState): void => { this.onDidScroll?.(offset, state) },
+            onUserScroll: (): void => { this.onUserScroll?.() },
+            open: (row: NhGallerySummary, mode: string, current: () => boolean): void => {
+              if (current() && mode === this.effectivePresentation()) this.openGallery(row.id, row)
+            },
+          })
+        } else {
+          this.CollectionContent()
+        }
       }
     }
     .width('100%')

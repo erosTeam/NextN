@@ -4049,6 +4049,14 @@
       "value": "{0}，{1}"
     },
     {
+      "name": "column_density_more",
+      "value": "显示更多内容"
+    },
+    {
+      "name": "column_density_fewer",
+      "value": "显示更少内容"
+    },
+    {
       "name": "settings_browse_column_width",
       "value": "网格密度"
     },

@@ -1,3 +1,5 @@
+import { FeedCardRig } from './GalleryFeedMotionRig'
+import { GalleryHeadingFlight, connectGalleryDetailTransition, GalleryDetailTransitionState } from '../state/GalleryDetailTransitionState'
 import { NhGallerySummary, NhTag } from '../model/NhGallery'
 import { ThemeTokens } from '../theme/ThemeTokens'
 import { AppStrings } from '../i18n/AppStrings'
@@ -61,6 +63,18 @@ export function galleryWaterfallReuseId(gallery: NhGallerySummary): string {
 export struct GalleryWaterfallCard {
   @Require @Param gallery: NhGallerySummary
   @Param selected: boolean = false
+  @Param captionOnly: boolean = false
+  @Param titleMoving: boolean = false
+  @Param rigFields: FeedCardRig | undefined = undefined
+  @Param reorderKey: string = ''
+  @Local titleRoute: GalleryDetailTransitionState = connectGalleryDetailTransition()
+  private headingController: TextController = new TextController()
+  private headingId(): string {
+    if (!this.transitionCoverId) return ''
+    const flight = this.titleRoute.heading
+    const id = this.transitionCoverId + '-heading'
+    return flight.source === id && flight.text !== this.gallery.displayTitle() ? '' : id
+  }
   @Param transitionCoverId: string = ''
   @Local hasThumbnailError: boolean = false
   @Local coverBackground: CoverBackgroundState = connectCoverBackground()
@@ -124,6 +138,7 @@ export struct GalleryWaterfallCard {
   }
 
   private resolveLetterboxColor(): void {
+    if (this.captionOnly) return
     if (!this.shouldUseGradientLetterboxBackground()) {
       return
     }
@@ -211,6 +226,8 @@ export struct GalleryWaterfallCard {
     if (this.tagAt(index) !== undefined) {
       Column() {
         Text(this.tagLabelAt(index))
+        .id(this.reorderKey ? this.reorderKey + ':chip' + index : '')
+        .attributeModifier(this.rigFields?.tags[index])
           .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
           .fontColor(this.tagForegroundAt(index))
           .backgroundColor(this.tagBackgroundAt(index))
@@ -264,6 +281,8 @@ export struct GalleryWaterfallCard {
   private CoverMeta() {
     if (this.gallery.pageCount > 0) {
       Text(`${this.gallery.pageCount}P`)
+          .id(this.reorderKey ? this.reorderKey + ':pages' : '')
+          .attributeModifier(this.rigFields?.pages)
         .fontSize(ThemeTokens.FONT_SIZE_TINY)
         .fontWeight(FontWeight.Medium)
         .fontColor(ThemeTokens.TEXT_ON_BRAND)
@@ -334,7 +353,15 @@ export struct GalleryWaterfallCard {
   @Builder
   private Metadata() {
     Column({ space: ThemeTokens.SPACE_XS }) {
-      Text(this.gallery.displayTitle())
+      Text(this.gallery.displayTitle(), { controller: this.headingController })
+        .onAppear((): void => {
+          if (this.transitionCoverId) GalleryHeadingFlight.layouts.set(this.headingController, (): string => this.headingId())
+        })
+        .onDisAppear((): void => { GalleryHeadingFlight.layouts.delete(this.headingController) })
+        .id(this.headingId() || (this.reorderKey ? this.reorderKey + ':title' : ''))
+        .visibility(this.titleMoving || (this.titleRoute.heading.omit.length > 0 &&
+          this.titleRoute.heading.omit === this.headingId()) ? Visibility.Hidden : Visibility.Visible)
+        .attributeModifier(this.rigFields?.title)
         .fontSize(ThemeTokens.FONT_SIZE_BODY)
         .fontWeight(FontWeight.Medium)
         .fontColor(ThemeTokens.TEXT_PRIMARY)
@@ -344,6 +371,8 @@ export struct GalleryWaterfallCard {
         .width('100%')
       if (this.gallery.japaneseTitle.length > 0 && this.gallery.japaneseTitle !== this.gallery.displayTitle()) {
         Text(this.gallery.japaneseTitle)
+          .id(this.reorderKey ? this.reorderKey + ':note' : '')
+          .attributeModifier(this.rigFields?.note)
           .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
           .fontColor(ThemeTokens.TEXT_SECONDARY)
           .maxLines(1)
@@ -358,6 +387,15 @@ export struct GalleryWaterfallCard {
   }
 
   build() {
+    if (this.captionOnly) {
+      this.Metadata()
+    } else {
+      this.StandaloneCard()
+    }
+  }
+
+  @Builder
+  private StandaloneCard() {
     Column() {
       this.Cover()
       this.Metadata()

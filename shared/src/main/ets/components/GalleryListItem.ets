@@ -1,3 +1,5 @@
+import { FeedCardRig } from './GalleryFeedMotionRig'
+import { GalleryHeadingFlight, connectGalleryDetailTransition, GalleryDetailTransitionState } from '../state/GalleryDetailTransitionState'
 import { NhGallerySummary } from '../model/NhGallery'
 import { ThemeTokens } from '../theme/ThemeTokens'
 import { AppStrings } from '../i18n/AppStrings'
@@ -30,6 +32,18 @@ export function galleryListItemReuseId(gallery: NhGallerySummary): string {
 export struct GalleryListItem {
   @Require @Param gallery: NhGallerySummary
   @Param selected: boolean = false
+  @Param captionOnly: boolean = false
+  @Param titleMoving: boolean = false
+  @Param rigFields: FeedCardRig | undefined = undefined
+  @Param reorderKey: string = ''
+  @Local titleRoute: GalleryDetailTransitionState = connectGalleryDetailTransition()
+  private headingController: TextController = new TextController()
+  private headingId(): string {
+    if (!this.transitionCoverId) return ''
+    const flight = this.titleRoute.heading
+    const id = this.transitionCoverId + '-heading'
+    return flight.source === id && flight.text !== this.gallery.displayTitle() ? '' : id
+  }
   @Param transitionCoverId: string = ''
   @Local hasThumbnailError: boolean = false
   @Local coverBackground: CoverBackgroundState = connectCoverBackground()
@@ -107,6 +121,7 @@ export struct GalleryListItem {
   }
 
   private resolveLetterboxColor(): void {
+    if (this.captionOnly) return
     if (!this.shouldUseGradientLetterboxBackground()) {
       return
     }
@@ -189,52 +204,80 @@ export struct GalleryListItem {
     .clip(true)
   }
 
+  @Builder
+  private RowCaption() {
+    Column({ space: ThemeTokens.SPACE_XS }) {
+      Text(this.gallery.displayTitle(), { controller: this.headingController })
+        .onAppear((): void => {
+          if (this.transitionCoverId) GalleryHeadingFlight.layouts.set(this.headingController, (): string => this.headingId())
+        })
+        .onDisAppear((): void => { GalleryHeadingFlight.layouts.delete(this.headingController) })
+        .id(this.headingId() || (this.reorderKey ? this.reorderKey + ':title' : ''))
+        .visibility(this.titleMoving || (this.titleRoute.heading.omit.length > 0 &&
+          this.titleRoute.heading.omit === this.headingId()) ? Visibility.Hidden : Visibility.Visible)
+        .attributeModifier(this.rigFields?.title)
+        .fontSize(ThemeTokens.FONT_SIZE_META)
+        .fontWeight(FontWeight.Regular)
+        .fontColor(ThemeTokens.TEXT_PRIMARY)
+        .lineHeight(ThemeTokens.LINE_HEIGHT_BODY)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+      if (this.gallery.japaneseTitle.length > 0 && this.gallery.japaneseTitle !== this.gallery.displayTitle()) {
+        Text(this.gallery.japaneseTitle)
+          .id(this.reorderKey ? this.reorderKey + ':note' : '')
+          .attributeModifier(this.rigFields?.note)
+          .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+          .fontColor(ThemeTokens.TEXT_SECONDARY)
+          .lineHeight(ThemeTokens.LINE_HEIGHT_BODY)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+      Blank()
+      // Keep the final metadata row in the same simple-list grammar as
+      // NextE: optional language at the leading edge, pages at the end.
+      // The language comes from ErosN's stable v2 tag-id mapping, so this
+      // does not trigger an extra catalog request for every rendered row.
+      Row({ space: ThemeTokens.SPACE_XS }) {
+        if (this.gallery.languageCode().length > 0) {
+          Text(this.gallery.languageCode())
+          .id(this.reorderKey ? this.reorderKey + ':language' : '')
+          .attributeModifier(this.rigFields?.language)
+            .fontSize(ThemeTokens.FONT_SIZE_TINY)
+            .fontColor(ThemeTokens.TEXT_TERTIARY)
+            .margin({ right: ThemeTokens.SPACE_XS })
+        }
+        Blank()
+        Text(`${this.gallery.pageCount}P`)
+          .id(this.reorderKey ? this.reorderKey + ':pages' : '')
+          .attributeModifier(this.rigFields?.pages)
+          .fontSize(ThemeTokens.FONT_SIZE_TINY)
+          .fontColor(ThemeTokens.TEXT_SECONDARY)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+    }
+    .layoutWeight(1)
+    .height(ThemeTokens.COVER_HEIGHT)
+    .alignItems(HorizontalAlign.Start)
+  }
+
   build() {
+    if (this.captionOnly) {
+      this.RowCaption()
+    } else {
+      this.StandaloneCard()
+    }
+  }
+
+  @Builder
+  private StandaloneCard() {
     // Keep NextE's compact simple-row grammar fixed at 72×102: tags belong to
     // the distinct LIST and Waterfall contracts, not this metadata row.
     Row({ space: ThemeTokens.SPACE_SM }) {
       this.Cover()
-      Column({ space: ThemeTokens.SPACE_XS }) {
-        Text(this.gallery.displayTitle())
-          .fontSize(ThemeTokens.FONT_SIZE_META)
-          .fontWeight(FontWeight.Regular)
-          .fontColor(ThemeTokens.TEXT_PRIMARY)
-          .lineHeight(ThemeTokens.LINE_HEIGHT_BODY)
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-        if (this.gallery.japaneseTitle.length > 0 && this.gallery.japaneseTitle !== this.gallery.displayTitle()) {
-          Text(this.gallery.japaneseTitle)
-            .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-            .fontColor(ThemeTokens.TEXT_SECONDARY)
-            .lineHeight(ThemeTokens.LINE_HEIGHT_BODY)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-        }
-        Blank()
-        // Keep the final metadata row in the same simple-list grammar as
-        // NextE: optional language at the leading edge, pages at the end.
-        // The language comes from ErosN's stable v2 tag-id mapping, so this
-        // does not trigger an extra catalog request for every rendered row.
-        Row({ space: ThemeTokens.SPACE_XS }) {
-          if (this.gallery.languageCode().length > 0) {
-            Text(this.gallery.languageCode())
-              .fontSize(ThemeTokens.FONT_SIZE_TINY)
-              .fontColor(ThemeTokens.TEXT_TERTIARY)
-              .margin({ right: ThemeTokens.SPACE_XS })
-          }
-          Blank()
-          Text(`${this.gallery.pageCount}P`)
-            .fontSize(ThemeTokens.FONT_SIZE_TINY)
-            .fontColor(ThemeTokens.TEXT_SECONDARY)
-        }
-        .width('100%')
-        .alignItems(VerticalAlign.Center)
-      }
-      .layoutWeight(1)
-      .height(ThemeTokens.COVER_HEIGHT)
-      .alignItems(HorizontalAlign.Start)
+      this.RowCaption()
     }
     .width('100%')
     .padding({

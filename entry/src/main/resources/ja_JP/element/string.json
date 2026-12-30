@@ -4045,6 +4045,14 @@
       "value": "{0}、{1}"
     },
     {
+      "name": "column_density_more",
+      "value": "表示を増やす"
+    },
+    {
+      "name": "column_density_fewer",
+      "value": "表示を減らす"
+    },
+    {
       "name": "settings_browse_column_width",
       "value": "グリッド密度"
     },

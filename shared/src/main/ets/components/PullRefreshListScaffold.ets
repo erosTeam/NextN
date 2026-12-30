@@ -1,3 +1,4 @@
+import { CutoutRect, viewportFromArea, ContentSidePadding } from '../utils/ContentCutout'
 import { ThemeTokens } from '../theme/ThemeTokens'
 import { NextNPullRefresh, NextNPullRefreshController } from './PullRefresh'
 import { connectLayoutSafeArea, LayoutSafeAreaState } from '../state/LayoutSafeAreaState'
@@ -13,6 +14,14 @@ import { currentScrollOffsetY, isUserScrollSource } from '../utils/ScrollUserInp
 @ComponentV2
 export struct PullRefreshListScaffold {
   @BuilderParam content: () => void
+  @Local private contentViewport: CutoutRect | undefined = undefined
+  @Param floatingBottomClearance: number = 0
+
+  private contentSides(): ContentSidePadding {
+    return this.contentViewport ? this.layout.sidePadding(this.horizontalPadding, this.contentViewport,
+      true, this.floatingBottomClearance) : { left: this.horizontalPadding, right: this.horizontalPadding }
+  }
+
   layout: LayoutSafeAreaState = connectLayoutSafeArea()
   @Param scroller: Scroller = new Scroller()
   @Param listSpace: number = ThemeTokens.SPACE_SM - 2
@@ -105,7 +114,7 @@ export struct PullRefreshListScaffold {
       .scrollBar(BarState.Off)
       .width('100%')
       .height('100%')
-      .padding({ left: this.horizontalPadding, right: this.horizontalPadding })
+      .padding(this.contentSides())
       // Active pull owns the physical edge offset. When disabled, retain the
       // SecondaryListScaffold spring contract for callers that opt into it.
       .edgeEffect(
@@ -145,12 +154,13 @@ export struct PullRefreshListScaffold {
         }
       })
       .onAreaChange((_oldValue: Area, newValue: Area): void => {
+        this.contentViewport = viewportFromArea(newValue)
         this.measuredWidth = Number.parseFloat(`${newValue.width}`)
         if (this.onListAreaChange) {
           this.onListAreaChange(newValue)
         }
         if (this.onContentWidth) {
-          const contentWidth: number = this.measuredWidth - 2 * this.horizontalPadding
+          const contentWidth: number = this.measuredWidth - this.contentSides().left - this.contentSides().right
           this.onContentWidth(contentWidth > 0 ? contentWidth : 0)
         }
       })

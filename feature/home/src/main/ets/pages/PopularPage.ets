@@ -236,6 +236,7 @@ export struct PopularPage {
 
   build() {
     GalleryCollectionBody({
+      active: this.isActive(),
       galleries: this.galleries,
       // Only the retained Home source receives its own NextE-style profile
       // override. The legacy pushed route remains a global Browse consumer.

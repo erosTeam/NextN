@@ -78,3 +78,18 @@ export function connectBrowsePresentation(): BrowsePresentationState {
     (): BrowsePresentationState => new BrowsePresentationState(),
   )!
 }
+
+export { NhBrowsePresentation as ListMode }
+
+export function isGalleryFeedMode(mode: string): boolean {
+  return mode === NhBrowsePresentation.LIST || mode === NhBrowsePresentation.SIMPLE_LIST || mode === NhBrowsePresentation.COVER_GRID ||
+    mode === NhBrowsePresentation.WATERFALL || mode === NhBrowsePresentation.WATERFALL_COMPACT || mode === NhBrowsePresentation.COVER_WALL
+}
+
+export function isFeedRow(mode: string): boolean {
+  return mode === NhBrowsePresentation.LIST || mode === NhBrowsePresentation.SIMPLE_LIST
+}
+
+export function isFeedOverlay(mode: string): boolean {
+  return mode === NhBrowsePresentation.WATERFALL_COMPACT || mode === NhBrowsePresentation.COVER_WALL
+}

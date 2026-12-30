@@ -4049,6 +4049,14 @@
       "value": "{0}, {1}"
     },
     {
+      "name": "column_density_more",
+      "value": "Show more"
+    },
+    {
+      "name": "column_density_fewer",
+      "value": "Show less"
+    },
+    {
       "name": "settings_browse_column_width",
       "value": "Grid density"
     },
