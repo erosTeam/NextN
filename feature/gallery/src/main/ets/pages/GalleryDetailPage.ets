@@ -851,6 +851,31 @@ export struct GalleryDetailPage {
     if (initialPageIndex >= this.detail.pages.length) {
       return
     }
+    if (initialPageIndex < 0) {
+      // The image describes only the animation. Reader still resolves its marker with -1.
+      const index = this.liveResumePageIndex()
+      ReaderThumbnailTransitionCoordinator.openDirect(
+        this.getUIContext(), this.readSourceSnapshotId(), this.readSourceLabelId(),
+        ReaderThumbnailTransitionCoordinator.DIRECT_KIND_BUTTON,
+        ThemeTokens.BRAND, ThemeTokens.ACTION_HEIGHT / 2, this.readFabUsesHdsMaterial() ? ThemeTokens.SPACE_LG : 0,
+        this.detail.id.toString(), index, this.detail.pages[index],
+        (useSystem: boolean): void => this.dispatchReader(-1, useSystem),
+      )
+      return
+    }
+    this.dispatchReader(initialPageIndex, animated)
+  }
+
+  private readSourceSnapshotId(): string {
+    return this.readerTransitionScope + '-read'
+  }
+
+  private readSourceLabelId(): string {
+    return this.readerTransitionScope + '-read-label'
+  }
+
+  private dispatchReader(initialPageIndex: number, animated: boolean): void {
+    if (!this.onOpenReader) return
     this.readerOverlay.stageDetailSeed(this.detail)
     try {
       this.onOpenReader(this.detail.id, initialPageIndex, animated)
@@ -3471,11 +3496,16 @@ export struct GalleryDetailPage {
   @Builder
   private ReadFab() {
     if (this.canOpenReader()) {
-      if (!this.readFabUsesHdsMaterial()) {
-        this.ReadFabFilled()
-      } else {
-        this.ReadFabHds()
+      Stack() {
+        if (!this.readFabUsesHdsMaterial()) {
+          this.ReadFabFilled()
+        } else {
+          this.ReadFabHds()
+        }
       }
+      .id(this.readSourceSnapshotId())
+      .visibility(this.readerThumbnailTransition.sourceHidden(this.readSourceSnapshotId()) ?
+        Visibility.Hidden : Visibility.Visible)
     }
   }
 
@@ -3494,6 +3524,7 @@ export struct GalleryDetailPage {
       .height(ThemeTokens.ACTION_HEIGHT)
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
+      .id(this.readSourceLabelId())
     }
     .height(ThemeTokens.ACTION_HEIGHT)
     .padding({ left: ThemeTokens.SPACE_LG, right: ThemeTokens.SPACE_LG })
@@ -3532,6 +3563,8 @@ export struct GalleryDetailPage {
       .height(ThemeTokens.ACTION_HEIGHT)
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
+      .id(this.readSourceLabelId())
+      .opacity(this.readerThumbnailTransition.sourceButtonInkHidden(this.readSourceLabelId()) ? 0 : 1)
       .translate({ y: -ThemeTokens.SPACE_XS })
     }
   }
@@ -3599,6 +3632,9 @@ export struct GalleryDetailPage {
         readButtonContent: (): void => { this.ReadFab() },
         favoriteButtonContent: (): void => { this.FavoriteFab() },
         readLabel: this.readActionLabel(true),
+        readSourceId: this.readSourceSnapshotId(),
+        readLabelId: this.readSourceLabelId(),
+        readHidden: this.readerThumbnailTransition.sourceHidden(this.readSourceSnapshotId()),
         onRead: (): void => { this.openReader(-1) },
       })
     }

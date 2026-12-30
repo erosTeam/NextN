@@ -21,6 +21,9 @@ export struct GalleryDetailActionRail {
   @Param usesHdsMaterial: boolean = true;
   @BuilderParam readButtonContent: () => void
   @BuilderParam favoriteButtonContent: () => void
+  @Param readSourceId: string = '';
+  @Param readLabelId: string = '';
+  @Param readHidden: boolean = false;
   @Param readLabel: string = AppStrings.get('gallery_action_read');
   @Event onRead: () => void = () => {};
   @Local layoutStyle: FabLayoutStyleState = connectFabLayoutStyle();
@@ -61,6 +64,9 @@ export struct GalleryDetailActionRail {
           bottomLimit: this.bottomLimit(),
           usesHdsMaterial: this.usesHdsMaterial,
           readLabel: this.readLabel,
+          readSourceId: this.readSourceId,
+          readLabelId: this.readLabelId,
+          readHidden: this.readHidden,
           onRead: () => { this.onRead() },
           favoriteButtonContent: () => { this.favoriteButtonContent() },
         })
@@ -96,6 +102,9 @@ struct GalleryCenteredActionRail {
   @Param topLimit: number = 0;
   @Param bottomLimit: number = 0;
   @Param usesHdsMaterial: boolean = true;
+  @Param readSourceId: string = '';
+  @Param readLabelId: string = '';
+  @Param readHidden: boolean = false;
   @Param readLabel: string = AppStrings.get('gallery_action_read');
   @Event onRead: () => void = () => {};
   @BuilderParam favoriteButtonContent: () => void
@@ -229,9 +238,12 @@ struct GalleryCenteredActionRail {
       Row() {
         GalleryVerticalReadButton({
           label: this.readLabel,
+          labelId: this.readLabelId,
           usesHdsMaterial: this.usesHdsMaterial,
           action: () => { this.onRead() },
         })
+        .id(this.readSourceId)
+        .visibility(this.readHidden ? Visibility.Hidden : Visibility.Visible)
       }
         .id('gallery-detail-read-action')
         .height(verticalReadHeight(this.getUIContext(), this.readLabel) + this.activityInset() * 2)

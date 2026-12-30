@@ -1,6 +1,6 @@
 import { UIContext } from '@kit.ArkUI'
 import { HdsTabsController } from '@kit.UIDesignKit'
-import { AppStrings, NextNHdsCapsuleBarButton, ThemeTokens } from 'shared'
+import { connectReaderThumbnailTransition, ReaderThumbnailTransitionState, AppStrings, NextNHdsCapsuleBarButton, ThemeTokens } from 'shared'
 
 export const VERTICAL_READ_WIDTH: number = ThemeTokens.ACTION_HEIGHT
 const TEXT_WIDTH: number = VERTICAL_READ_WIDTH - ThemeTokens.SPACE_XS * 2
@@ -29,6 +29,8 @@ export function verticalReadHeight(uiContext: UIContext, label: string): number 
 /** Fixed thickness in both materials. Text wraps vertically at its original size, including resume pages. */
 @ComponentV2
 export struct GalleryVerticalReadButton {
+  @Local readerTransition: ReaderThumbnailTransitionState = connectReaderThumbnailTransition()
+  @Param labelId: string = ''
   @Param label: string = AppStrings.get('gallery_action_read');
   @Param usesHdsMaterial: boolean = true;
   @Event action: () => void = () => {};
@@ -51,6 +53,8 @@ export struct GalleryVerticalReadButton {
     .width(VERTICAL_READ_WIDTH)
     .height(verticalReadHeight(this.getUIContext(), this.label))
     .justifyContent(FlexAlign.Center)
+    .id(this.labelId)
+    .opacity(this.readerTransition.sourceButtonInkHidden(this.labelId) ? 0 : 1)
   }
 
   build() {

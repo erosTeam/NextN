@@ -473,7 +473,11 @@ export struct NextNReaderLabPage {
         ReaderThumbnailTransitionCoordinator.startOpening(this.getUIContext(), this.request.work, arrived ?? undefined)
       },
       (commitReveal: () => void, finished: () => void): void => {
-        this.getUIContext().animateTo({ duration: 140, curve: Curve.Linear, onFinish: finished }, commitReveal)
+        if (this.rootOwnedEntryTarget) {
+          ReaderThumbnailTransitionCoordinator.revealRootOwnedOriginal(this.getUIContext(), commitReveal, finished)
+        } else {
+          this.getUIContext().animateTo({ duration: 140, curve: Curve.Linear, onFinish: finished }, commitReveal)
+        }
       },
       (page: number): void => {
         ReaderThumbnailTransitionCoordinator.notifyReaderImageReady(this.getUIContext(), this.request.work, page)
@@ -960,6 +964,26 @@ export struct NextNReaderLabPage {
   }
 
   private observeReaderPosition(position: ReaderObservedPosition): void {
+    const sourceIndex = position.anchor.sourceIndexHint
+    const flight = this.readerThumbnailTransition
+    if (flight.directSurfaceKind === 'card' && flight.galleryId === this.request.work &&
+      (flight.waitingReader() || flight.opening())) {
+      const frame = this.session?.snapshot().frames.find((part: ReaderPagedFrame): boolean =>
+        part.part.sourceIndex === sourceIndex && part.asset.kind === 'original')
+      if (frame !== undefined) {
+        const context = this.getUIContext()
+        try {
+          const id = `rkit-entry-content-${this.entryTransition?.entryId ?? 0}-${frame.slotId}-${frame.asset.assetRequestId}`
+          const rect = context.getComponentUtils().getRectangleById(id)
+          const root = context.getComponentUtils().getRectangleById('reader-overlay-navigation')
+          flight.fitCardPage(context.px2vp(rect.windowOffset.x - root.windowOffset.x),
+            context.px2vp(rect.windowOffset.y - root.windowOffset.y),
+            context.px2vp(rect.size.width), context.px2vp(rect.size.height))
+        } catch (_) {
+          // An unmounted leaf keeps the ordinary composed handoff.
+        }
+      }
+    }
     // Content handoff is independent of whether this page's progress was saved.
     if (!this.rootOwnedEntryTarget || this.entryTransition === null || !this.entryTransition.pending()) {
       ReaderThumbnailTransitionCoordinator.notifyReaderImageReady(
