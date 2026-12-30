@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import assert from 'node:assert/strict'
+import { compile, hostFixture, load, transitionState, ui } from './test_reader_host_actions.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,34 +13,6 @@ function ok(name, condition) {
   if (!condition) {
     console.error(`[FAIL] ${name}`)
     failures += 1
-  }
-}
-
-function snapshotCrop(component, intrinsicAspectRatio) {
-  const displayWidth = component.width / component.height > intrinsicAspectRatio
-    ? component.height * intrinsicAspectRatio
-    : component.width
-  const displayHeight = displayWidth / intrinsicAspectRatio
-  const left = Math.max(0, Math.floor((component.width - displayWidth) / 2))
-  const top = Math.max(0, Math.floor((component.height - displayHeight) / 2))
-  const right = Math.min(component.width, Math.ceil(left + displayWidth))
-  const bottom = Math.min(component.height, Math.ceil(top + displayHeight))
-  return {
-    left,
-    top,
-    right,
-    bottom,
-    windowX: component.windowX + left,
-    windowY: component.windowY + top,
-  }
-}
-
-function proxyStart(region, proxyHost) {
-  return {
-    x: region.windowX - proxyHost.windowX,
-    y: region.windowY - proxyHost.windowY,
-    width: region.right - region.left,
-    height: region.bottom - region.top,
   }
 }
 
@@ -170,19 +144,6 @@ ok('Reader close reveals the retained Gallery surface below a root-owned image p
     /this\.state\.rootProxyVisible\(\)/.test(index) &&
     /this\.state\.readerSnapshot/.test(index) &&
     /this\.state\.closeTargetSnapshot/.test(index))
-const letterboxedCloseRegion = snapshotCrop({ windowX: 420, windowY: 300, width: 900, height: 1000 }, 2)
-const letterboxedCloseStart = proxyStart(letterboxedCloseRegion, { windowX: 130, windowY: 80 })
-ok('Reader close starts from the captured content crop under letterboxing and a non-zero root offset',
-  letterboxedCloseRegion.left === 0 && letterboxedCloseRegion.top === 275 &&
-    letterboxedCloseRegion.right === 900 && letterboxedCloseRegion.bottom === 725 &&
-    letterboxedCloseStart.x === 290 && letterboxedCloseStart.y === 495 &&
-    letterboxedCloseStart.width === 900 && letterboxedCloseStart.height === 450 &&
-    /class ReaderSnapshotRegion/.test(readerCoordinator) &&
-    /private static readerSnapshotRegion\(/.test(readerCoordinator) &&
-    /region: \{ left: region\.left, right: region\.right, top: region\.top, bottom: region\.bottom \}/.test(readerCoordinator) &&
-    /readerCapture\.region\.windowX - rootRect\.windowOffset\.x/.test(readerCoordinator) &&
-    /readerCapture\.region\.right - readerCapture\.region\.left/.test(readerCoordinator) &&
-    /readerStartWidth > 0 && readerStartHeight > 0/.test(readerState))
 ok('Reader full-image decode does not block its background or navigation surface with a transition-only loader',
   !/ReaderOpeningLoadingOverlay/.test(reader) &&
     /readerOpeningProxyVisible/.test(reader) &&
@@ -200,26 +161,179 @@ ok('Reader fades the decoded image over an opaque opening thumbnail before relea
     (readerCoordinator.match(
       /ReaderThumbnailTransitionCoordinator\.startOpeningHandoff\(uiContext, transition\)/g,
     ) ?? []).length === 2)
-ok('root-owned entry never exposes the live pager or decode feedback before image handoff',
-  /contentOpacity: this\.readerThumbnailTransition\.readerImageOpacity\(this\.request\.pageIndex \+ 1\)/.test(sharedReaderLab) &&
-    !/contentOpacity: this\.rootOwnedEntryTarget/.test(sharedReaderLab) &&
-    !/contentOpacity: this\.rootEntryHandoff\.revealStartedForEntry/.test(sharedReaderLab))
-ok('Reader return tracks the current page and captures that page for the visible thumbnail target',
-  /readerThumbnailTransition\.updateCurrent/.test(reader) &&
-    /readerPageSnapshotId\(pageIndex\)/.test(reader) &&
-    /sourceId\(\s*transition\.sourceScope,\s*currentIndex/.test(readerCoordinator))
-ok('Reader fullscreen close waits for the retained target to settle without requiring it to move',
-  /normalCloseReadyFor\(galleryId: string\)/.test(readerState) &&
-    /this\.phase === ReaderThumbnailTransitionPhase\.OPEN/.test(readerState) &&
-    /statusBarLayoutReady/.test(readerCoordinator) &&
-    /currentStableFrames >= READER_TARGET_LAYOUT_STABLE_FRAMES/.test(readerCoordinator) &&
-    /waitForTargetLayoutCommit\(/.test(readerCoordinator) &&
-    !/requireLayoutChange/.test(readerCoordinator) &&
-    !/initialLayoutKey/.test(readerCoordinator) &&
-    /prepareReaderDestinationClose\(galleryId: number, context: ReaderCloseContext \| null = null/.test(index) &&
-    /normalCloseReadyFor\(readerGalleryId\)/.test(index) &&
-    /requireVisibleStatusBarInset/.test(index) &&
-    !/requireTargetLayoutChange/.test(index))
+// The flight hides the whole pager, including decode feedback. After arrival the shared
+// entry keeps only the original hidden, so feedback can continue over the preview.
+const { ReaderThumbnailTransitionState, ReaderThumbnailTransitionPhase: Phase } = transitionState(readerState)
+const state = new ReaderThumbnailTransitionState()
+const pages = [1, 2].map(number => ({ number, width: 900, height: 450, copy() { return { ...this } } }))
+state.armReturn('grid', 'grid-page-0', '42', 0, pages[0], 1200, 2000)
+const { ReaderEntryTransition, ReaderEntryTarget, ReaderEntryRect } = compile(ui('ReaderEntryTransition'))
+const { ReaderRootEntryHandoff } = compile(ui('ReaderRootEntryHandoff'))
+const { ReaderDisplayPart } = load('ReaderDisplayMap')
+const { ReaderUnitKey } = load('ReaderContent')
+const unit = new ReaderUnitKey('nh', '42', '42')
+const part = new ReaderDisplayPart(unit, 'first', 0)
+const entry = new ReaderEntryTransition(1, part)
+const target = new ReaderEntryTarget(part)
+const revision = { navigationRevision: 1, selectionId: 1, topologyRevision: 1 }
+const asset = { requestId: 3, assetRequestId: 3, kind: 'original', phase: 'displayed', retainedUri: '' }
+const selected = { slotId: 7, part, asset }
+entry.update({ ...revision, phase: 'ready', frames: [selected] })
+Object.assign(target, revision, { slotId: 7, requestId: 3, assetRequestId: 3,
+  geometryReady: true, contentRect: new ReaderEntryRect(0, 0, 900, 450) })
+entry.publishTarget(target)
+let arrive, reveal, finish, notified
+const lab = hostFixture(sharedReaderLab, ['openingContentOpacity', 'syncRootOwnedEntryTarget', 'hostRouteActive'],
+  ['contentOpacity', 'entryTransition'])
+Object.assign(lab, {
+  request: { pageIndex: 0 }, readerThumbnailTransition: state, entryTransition: entry,
+  rootOwnedEntryTarget: true, embedded: true, externalRouteActive: true, labVisibility: { foreground: true },
+  rootEntryHandoff: new ReaderRootEntryHandoff(),
+  rootEntryHandoffHost: () => ({
+    authorizeDeparture: () => true, setOpeningTarget: () => true,
+    startOpening(callback) { arrive = callback },
+    revealOriginal(commit, done) { reveal = commit; finish = done },
+    notifyReaderImageReady(page) { notified = page },
+  }),
+})
+function selectedOpacity() {
+  const { contentOpacity, entryTransition } = lab.inputs()
+  return contentOpacity * (entryTransition?.opacity(part) ?? 1)
+}
+state.phase = Phase.OPENING
+lab.syncRootOwnedEntryTarget()
+assert.equal(lab.inputs().contentOpacity, 0, 'live pager during flight')
+state.phase = Phase.OPEN_PROXY_HANDOFF
+assert.equal(lab.inputs().contentOpacity, 0, 'live pager before arrival')
+arrive()
+state.phase = Phase.WAITING_READER_CONTENT
+lab.syncRootOwnedEntryTarget()
+assert.equal(reveal, undefined)
+assert.equal(selectedOpacity(), 0, 'awaiting decode')
+target.decodedReady = true
+entry.publishTarget(target)
+lab.syncRootOwnedEntryTarget()
+assert.equal(selectedOpacity(), 0, 'awaiting reveal commit')
+assert.equal(lab.inputs().entryTransition.hidesOriginal(selected), true)
+reveal()
+assert.equal(selectedOpacity(), 1)
+assert.equal(lab.inputs().entryTransition.hidesOriginal(selected), false)
+assert.equal(notified, undefined)
+finish()
+assert.equal(notified, 1)
+
+// Stub only ArkUI measurements, frames and capture. Give the entry, current thumbnail,
+// legacy surface and root different rectangles so the wrong owner cannot pass.
+const frames = [], captures = []
+const safeArea = { topAvoidHeight: 0 }
+const rect = (x, y, width, height) => ({ windowOffset: { x, y }, size: { width, height } })
+const current = rect(220, 330, 120, 60)
+const rectangles = {
+  'nextn-root-navigation': rect(130, 80, 1200, 2000),
+  'legacy-reader-surface': rect(20, 40, 1100, 1800),
+  'grid-page-0': rect(15, 25, 120, 60),
+  'grid-page-1': current, 'grid-page-1-content': current,
+  'live-second': rect(420, 300, 900, 1000),
+  'legacy-route-7-page-1': rect(420, 300, 900, 1000),
+}
+const context = {
+  px2vp: px => px,
+  getComponentUtils: () => ({ getRectangleById: id => rectangles[id] }),
+  getComponentSnapshot: () => ({ getSync(id, options) { captures.push(id); return { id, ...options } } }),
+  postFrameCallback(callback) { frames.push(callback) },
+}
+const { ReaderThumbnailTransitionCoordinator } = compile(readerCoordinator, {
+  '@kit.ArkUI': { FrameCallback: class {}, curves: { cubicBezierCurve() {} } },
+  '../diagnostics/DiagnosticLogger': { DiagnosticLogger: { info() {} } },
+  '../state/LayoutSafeAreaState': { connectLayoutSafeArea: () => safeArea },
+  '../state/MotionSettings': {}, '../state/GalleryDetailTransitionSettingsState': {},
+  '../state/ReaderThumbnailTransitionState': { connectReaderThumbnailTransition: () => state },
+  '../theme/ThemeTokens': { ThemeTokens: { THUMB_RADIUS: 6 } }, '../utils/ScreenCorners': {},
+})
+const shell = hostFixture(index, ['prepareReaderDestinationClose', 'finishSharedReaderDestinationClose'], [],
+  { ReaderThumbnailTransitionCoordinator, readerSourceStatusBarVisible: () => true })
+let restored
+Object.assign(shell, {
+  readerThumbnailTransition: state, getUIContext: () => context,
+  readerPresentationPending: true, readerPresentationFullscreen: false, readerPresentationChromeVisible: false,
+  clearRecordedReaderPresentation() { this.readerPresentationPending = false },
+  restoreAppStatusBar: () => new Promise(resolve => { restored = resolve }),
+})
+async function prepare(closeContext = null) {
+  const result = {}
+  restored = undefined
+  shell.prepareReaderDestinationClose(42, closeContext, pages[1]).then(value => { result.ready = value })
+  assert.equal(frames.length, 0, 'layout must wait for status bar restoration')
+  restored()
+  await new Promise(resolve => setImmediate(resolve))
+  return result
+}
+const close = { unit, part: { sourceIndex: 1 }, captureComponentId: 'live-second', contentAspectRatio: 2 }
+assert.equal((await prepare()).ready, true, 'opening can reverse without layout wait')
+state.phase = Phase.OPEN
+state.reportSourceVisibility('grid-page-0', true)
+assert.equal((await prepare(close)).ready, false, 'only the entry thumbnail is visible')
+assert.equal(state.currentIndex, 1)
+async function frame() {
+  assert.equal(frames.length, 1, 'expected another layout frame')
+  frames.shift().onIdle(0)
+  await new Promise(resolve => setImmediate(resolve))
+}
+state.reportSourceVisibility('grid-page-1', true)
+state.phase = Phase.PREPARING_CLOSE
+assert.equal((await prepare(close)).ready, false, 'a second close cannot start')
+state.phase = Phase.OPEN
+const moving = await prepare(close)
+current.windowOffset.y = 310
+await frame()
+current.windowOffset.y = 330
+await frame()
+assert.equal(moving.ready, undefined, 'changed geometry restarts the wait')
+await frame()
+assert.equal(moving.ready, true, 'non-fullscreen needs no inset')
+
+shell.readerPresentationPending = true
+shell.readerPresentationFullscreen = true
+const result = await prepare(close)
+await frame()
+await frame()
+assert.equal(result.ready, undefined, 'no restored inset yet')
+safeArea.topAvoidHeight = 36
+await frame()
+assert.equal(result.ready, undefined, 'only one stable frame')
+await frame()
+assert.equal(result.ready, true, 'unchanged retained target must settle')
+shell.finishSharedReaderDestinationClose({ galleryId: 42 }, close, pages[1], result.ready)
+assert.deepEqual(captures, ['live-second', 'grid-page-1-content'])
+assert.deepEqual({ ...state.readerSnapshot.region }, { left: 0, top: 275, right: 900, bottom: 725 })
+assert.deepEqual([state.proxyX, state.proxyY, state.proxyWidth, state.proxyHeight], [290, 495, 900, 450])
+assert.deepEqual([state.closeTargetX, state.closeTargetY], [90, 250])
+assert.equal(state.sourceComponentId, 'grid-page-1')
+
+// If the captured rectangle becomes unusable, never collapse the proxy to zero.
+for (const [width, height] of [[0, 450], [900, 0]]) {
+  const fallback = new ReaderThumbnailTransitionState()
+  fallback.prepareClose('grid-page-1', 1, pages[1], 1200, 2000, 90, 250, 120, 60, 6,
+    state.readerSnapshot, 2, 290, 495, width, height, state.closeTargetSnapshot)
+  assert.deepEqual([fallback.proxyWidth, fallback.proxyHeight], [1200, 600])
+}
+
+// Legacy publishes its own visible index and captures the route-scoped page on return.
+const legacy = hostFixture(reader, ['onReaderSourceIndexChanged', 'startReaderCloseTransition',
+  'currentTransitionPage', 'readerPageSnapshotId'], [], { ReaderThumbnailTransitionCoordinator })
+Object.assign(legacy, {
+  readerThumbnailTransition: state, getUIContext: () => context, galleryId: 42, detail: { pages },
+  readerSnapshotScope: 'legacy', readerRouteEpoch: 7, visiblePageIndex: 0, zoomedPageIndex: -1,
+  readerNavigationIndex: index => index, isDoublePageActive: () => false, isReaderImageLoaded: () => true,
+  clearReaderTemporaryEnhancementOverride() {}, scrollThumbnailStripTo() {}, scheduleReaderPreload() {},
+  scheduleReaderTranslationAuto() {}, awaitAutoReadForVisiblePage() {},
+})
+state.armReturn('grid', 'grid-page-0', '42', 0, pages[0], 1100, 1800)
+state.rootCloseProxy = false
+legacy.onReaderSourceIndexChanged(1)
+legacy.startReaderCloseTransition()
+assert.deepEqual(captures.slice(2), ['legacy-route-7-page-1', 'grid-page-1-content'])
+assert.deepEqual([state.proxyX, state.proxyY], [400, 535])
 
 ok('Shared Reader bridges host transition coordinator on open and closes from observed reader-kit frame',
   /ReaderThumbnailTransitionCoordinator\.open\(/.test(index) &&

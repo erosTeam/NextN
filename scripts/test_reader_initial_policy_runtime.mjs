@@ -1,24 +1,11 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import vm from 'node:vm'
-import { createRequire } from 'node:module'
+import { compile, load, transitionState, ts } from './test_reader_host_actions.mjs'
 import { fileURLToPath } from 'node:url'
-const require = createRequire(import.meta.url)
-const ts = require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript')
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const kit = path.resolve(root, 'third_party/reader-kit')
-const load = require(path.join(kit, 'tests/load-core.cjs'))
 const core = load('ReaderDisplayMap')
-function compile(source, deps = {}, globals = {}) {
-  const out = {}
-  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
-    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, experimentalDecorators: true,
-  } }).outputText, { exports: out, require: name => {
-    assert.ok(name in deps, name); return deps[name]
-  }, console: { warn() {}, info() {} }, ...globals })
-  return out
-}
 let launchState
 const parser = compile(fs.readFileSync(path.join(kit, 'reader-ui/src/main/ets/ReaderLabLaunch.ets'), 'utf8'), {
   '@kit.ArkUI': { AppStorageV2: { connect: (_type, create) => launchState ??= create() } },
@@ -68,8 +55,25 @@ const transitionStateSource = fs.readFileSync(path.join(root,
   'shared/src/main/ets/state/ReaderThumbnailTransitionState.ets'), 'utf8')
 assert.match(pageSource,
   /canvasBackdropOpacity: this\.readerThumbnailTransition\.backdropOpacity,[\s\S]*?bodyOpacity: this\.readerThumbnailTransition\.readerBodyOpacity\(\),[\s\S]*?input: this\.input, mediaActions: this\.mediaActions/)
-assert.match(transitionStateSource,
-  /readerBodyOpacity\(\): number \{\s*return this\.closingProxyVisible\(\) \? 0 : 1/)
+// NextE ec8445fd: a root snapshot owns ordinary closes. The composed read button
+// needs the live body until arrival, and legacy has its own proxy.
+const { ReaderThumbnailTransitionState, ReaderThumbnailTransitionPhase: Phase } = transitionState(transitionStateSource)
+const transition = new ReaderThumbnailTransitionState()
+for (const [phase, rootCloseProxy, kind, artwork, arrived, expected] of [
+  [Phase.OPEN, true, '', false, false, 1],
+  [Phase.PREPARING_CLOSE, true, '', false, false, 0],
+  [Phase.CLOSING, true, '', false, false, 0],
+  [Phase.CLOSE_HANDOFF, true, '', false, false, 0],
+  [Phase.CLOSING, false, '', false, false, 1],
+  [Phase.CLOSING, true, 'button', false, false, 0],
+  [Phase.CLOSING, true, 'button', true, false, 1],
+  [Phase.CLOSING, true, 'button', true, true, 0],
+  [Phase.CLOSE_HANDOFF, true, 'button', true, false, 0],
+]) {
+  Object.assign(transition, { phase, rootCloseProxy, directSurfaceKind: kind,
+    closeButtonArtwork: artwork ? {} : undefined, buttonArrived: arrived })
+  assert.equal(transition.readerBodyOpacity(), expected, phase + '/' + kind)
+}
 const hostRequestSource = fs.readFileSync(path.join(root,
   'feature/reader/src/main/ets/lab/NextNReaderHostRequest.ets'), 'utf8')
 const productionRequestSource = hostRequestSource.slice(hostRequestSource.indexOf('export class NextNProductionReaderRequest'))
@@ -91,15 +95,20 @@ for (const [extra, expectedLayout, expectedDirection, expectedAxis] of [
   assert.equal(p.layout, expectedLayout); assert.equal(p.direction, expectedDirection); assert.equal(p.pagingAxis, expectedAxis)
 }
 const tree = ts.createSourceFile('page.ts', pageSource.replace('export struct NextNReaderLabPage', 'export class NextNReaderLabPage'), ts.ScriptTarget.Latest, true)
-const cls = tree.statements.find(ts.isClassDeclaration)
-const methods = ['initializeSession', 'closeTrial', 'finishProgressWrites', 'hostRouteActive', 'initialCropBorders']
+const cls = tree.statements.find(n => ts.isClassDeclaration(n) && n.name.text === 'NextNReaderLabPage')
+const sessionClass = tree.statements.find(n => ts.isClassDeclaration(n) && n.name.text === 'NextNBookmarkSession').getText(tree)
+const methods = ['ownsTrialWindow', 'loadPageBookmarks', 'initializeSession', 'closeTrial',
+  'finishProgressWrites', 'hostRouteActive', 'initialCropBorders']
   .map(name => cls.members.find(m => m.name?.getText(tree) === name).getText(tree)).join('\n')
+function presentation(mode = 'paged') {
+  return { snapshot: () => ({ mode, doublePageEnabled: true, spreadLayoutMode: 'split' }) }
+}
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 const flush = () => new Promise(resolve => setImmediate(resolve))
 function fixture() {
   const restore = deferred(), column = deferred(), events = []
   const Host = compile(`export class Host { ${methods} }`, {}, {
-    ReaderPresentationService: { restore: () => restore.promise, snapshot: () => ({ mode: 'paged', doublePageEnabled: true }) },
+    ReaderPresentationService: { restore: () => restore.promise },
     ReaderSelfHostedRehearsal: { consumeSuperResolutionRecording: () => false },
     ReaderSettingsRepository: { columnMode: (_context, id) => { assert.equal(id, 123); events.push('column'); return column.promise } },
     NextNReaderInitialPolicy: resolver,
@@ -107,7 +116,8 @@ function fixture() {
   }).Host
   const host = new Host()
   const labRequest = request()
-  Object.assign(host, { request: labRequest, labRequest, volumeDisposed: false, closeRequested: false, hostClosing: false,
+  Object.assign(host, { readerPresentation: presentation(), request: labRequest, labRequest,
+    volumeDisposed: false, closeRequested: false, hostClosing: false,
     presentationReady: false, managesTrialWindow: false, progressFlush: null, progressEpoch: 1,
     progressPersistence: { restore: (_work, pageIndex) => Promise.resolve(pageIndex) },
     progressWrites: { seal() {}, flush: () => Promise.resolve(true) },
@@ -191,6 +201,7 @@ const NonDebugHost = compile(`export class Host { ${appear} }`, {}, {
   connectNextNReaderLabContextProbe: () => assert.fail('non-debug handoff'),
 }).Host
 const nonDebugHost = new NonDebugHost()
+nonDebugHost.readerDisplay = { load() {} }
 nonDebugHost.getUIContext = () => ({ getHostContext: () => productionContext })
 nonDebugHost.request = { productionSources: false }
 nonDebugHost.notifyEntrySettled = () => {}
@@ -203,7 +214,7 @@ for (const [readingChrome, thumbnailEntry] of [[true, false], [true, true], [fal
     setPolicy(policy) { this.policy = policy; events.push('policy') }
     setRetainedDecisionDiagnostic() {}
   }
-  const Host = compile(`export class Host { ${appear} }`, {}, {
+  const Host = compile(`${sessionClass} export class Host { ${appear} ${methods} }`, {}, {
     connectNextNReaderLabContextProbe: probeModule.connectNextNReaderLabContextProbe,
     connectNextNReaderObservedProgressProbe: () => ({ deliver() {} }),
     NextNReaderProgressPersistence: class { save() { return Promise.resolve() } },
@@ -218,7 +229,8 @@ for (const [readingChrome, thumbnailEntry] of [[true, false], [true, true], [fal
   const host = new Host()
   const labRequest = { ...request(), readingChrome, thumbnailEntry,
     entryLayout: 'spread', entryDirection: 'rtl' }
-  Object.assign(host, { request: labRequest, labRequest, managesTrialWindow: false,
+  Object.assign(host, { readerDisplay: { load() {} }, rootEntryHandoff: { reset() {} },
+    request: labRequest, labRequest, managesTrialWindow: false,
     progressWrites: { open: () => 1 },
     notifyEntrySettled: () => {},
     getUIContext: () => ({ getHostContext: () => ({ applicationInfo: { debug: true } }) }),
@@ -240,7 +252,7 @@ for (const [readingChrome, thumbnailEntry] of [[true, false], [true, true], [fal
   }
 }
 const cropMethod = cls.members.find(m => m.name?.getText(tree) === 'initialCropBorders').getText(tree)
-const CropHost = compile(`export class Host { ${cropMethod} }`, {}, { NhReaderMode: enums.NhReaderMode }).Host
+const CropHost = compile(`export class Host { ${cropMethod} }`, {}, { ...readerSettings, NhReaderMode: enums.NhReaderMode }).Host
 for (const [request, labRequest, presentation, expected] of [
   [{ productionSources: true }, { cropBorders: true },
     { mode: 'vertical', cropBordersContinuous: true, cropBordersPaged: true }, true],
@@ -277,7 +289,7 @@ for (const [mode, extra, expected] of [
     setPolicy(p) { this.policy = p; events.push('policy') }
     setRetainedDecisionDiagnostic() {}
   }
-  const Host = compile(`export class Host { ${appear} ${methods} }`, {}, {
+  const Host = compile(`${sessionClass} export class Host { ${appear} ${methods} }`, {}, {
     connectNextNReaderLabContextProbe: probeModule.connectNextNReaderLabContextProbe,
     connectNextNReaderObservedProgressProbe: () => ({ deliver() {} }),
     NextNReaderProgressPersistence: class {
@@ -291,8 +303,7 @@ for (const [mode, extra, expected] of [
     ReaderUnitKey: Stub, ReaderPagedSession: Session,
     ReaderLabAssetProbe: Stub, ReaderTrialOriginalProbe: { consume: () => 0 },
     ReaderSelfHostedRehearsal: { consumeSuperResolutionRecording: () => false },
-    ReaderPresentationService: { restore: () => { events.push('restore'); return restore.promise },
-      snapshot: () => ({ mode, doublePageEnabled: true, spreadLayoutMode: 'split' }) },
+    ReaderPresentationService: { restore: () => { events.push('restore'); return restore.promise } },
     ReaderSettingsRepository: { columnMode: () => { events.push('column'); return column.promise } },
     NextNReaderInitialPolicy: resolver,
     ReaderCloseContext: { from: () => null },
@@ -300,7 +311,8 @@ for (const [mode, extra, expected] of [
   const host = new Host(), r = request({ readerLabChrome: true, readerLabThumbnailEntry: true, ...extra })
   // Index replaces the requested page with the actual clicked source before mounting.
   r.pageIndex = 2
-  Object.assign(host, { request: r, labRequest: r, closeRequested: false, hostClosing: false, managesTrialWindow: false,
+  Object.assign(host, { readerDisplay: { load() {} }, rootEntryHandoff: { reset() {} }, readerPresentation: presentation(mode),
+    request: r, labRequest: r, closeRequested: false, hostClosing: false, managesTrialWindow: false,
     progressFlush: null, progressWrites: { open: () => 1, seal() {}, flush: () => Promise.resolve(true) },
     notifyEntrySettled: () => {},
     getUIContext: () => ({ getHostContext: () => debugContext }),

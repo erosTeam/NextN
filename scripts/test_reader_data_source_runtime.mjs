@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import vm from 'node:vm'
-import { createRequire } from 'node:module'
+import { compile, hostFixture, load } from './test_reader_host_actions.mjs'
 import { fileURLToPath } from 'node:url'
 
-const require = createRequire(import.meta.url)
-const ts = require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript')
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 class Cancellation {
@@ -48,22 +45,11 @@ const shared = {
   NhGalleryPage: class {},
 }
 
-const output = ts.transpileModule(
-  fs.readFileSync(path.join(root, 'feature/reader/src/main/ets/lab/NextNReaderDataSource.ets'), 'utf8'),
-  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } },
-).outputText
-const exports = {}
-vm.runInNewContext(output, {
-  exports,
-  require(name) {
-    if (name === '@kit.AbilityKit') return { common: {} }
-    if (name === '@reader-kit/core') return { ReaderCancellation: Cancellation }
-    if (name === 'shared') return shared
-    assert.fail(`unexpected module ${name}`)
-  },
+const dataSource = compile(fs.readFileSync(path.join(root,
+  'feature/reader/src/main/ets/lab/NextNReaderDataSource.ets'), 'utf8'), {
+  '@kit.AbilityKit': {}, '@reader-kit/core': { ReaderCancellation: Cancellation }, shared,
 })
-
-const { NextNProductionReaderDataSource: Production, NextNNetworkReaderDataSource: Network } = exports
+const { NextNProductionReaderDataSource: Production, NextNNetworkReaderDataSource: Network } = dataSource
 const context = { name: 'ctx' }
 
 downloaded = detail(42, 'download')
@@ -133,10 +119,47 @@ const pageSource = fs.readFileSync(
   path.join(root, 'feature/reader/src/main/ets/lab/NextNReaderLabPage.ets'),
   'utf8',
 )
-// The shared session still receives the catalog and the host adapter. The asset
-// provider is hoisted to a local binding, so match the argument roles rather than
-// the previous inline nesting.
-assert.match(pageSource, /new ReaderPagedSession\(catalog,[\s\S]*?,\s*adapter\)/)
-assert.match(pageSource, /preloadDepth: this\.readerPresentation\.preloadPages/)
+// Exercise the production catalog and adapter through the session created by the host.
+// Keep image decoding out of the fixture so only preloading can request the second local URI.
+const core = load('ReaderSession')
+const { ReaderPagedSession } = load('ReaderPagedSession')
+const adapter = compile(adapterSource, {
+  '@kit.ArkData': {}, '@kit.CoreFileKit': {}, '@kit.ShareKit': {}, '@reader-kit/ui': {},
+  '@reader-kit/core': core, shared, './NextNReaderFailure': {}, './NextNReaderDataSource': dataSource,
+})
+class Stub {}
+const host = hostFixture(pageSource, ['aboutToAppear', 'ownsTrialWindow'], ['preloadDepth'], {
+  ...adapter, ...dataSource, ...core, ReaderPagedSession,
+  connectReaderOverlayNavigation: () => ({ consumeDetailSeed: () => null }),
+  connectNextNReaderLabContextProbe: () => ({ deliver() {} }),
+  connectNextNReaderTranslationProbe: () => ({ bindAction() {} }),
+  ReaderKeepScreenOn: Stub, ReaderMediaActions: Stub, ReaderSystemImageSaveHost: Stub,
+  NextNReaderProgressPersistence: Stub, NextNReaderImageShareHost: Stub, NextNReaderSuperResolutionProvider: Stub,
+  NextNReaderTranslationProvider: class {
+    async load(page) { return new core.ReaderAsset('file:///image/' + page.key) }
+  },
+}, 'ReaderSurface', ['NextNBookmarkSession'])
+Object.assign(host, {
+  request: { productionSources: true, work: '42', readingChrome: true }, labRequest: null, entryTransition: null,
+  getUIContext: () => ({ getHostContext: () => ({ ...context, applicationInfo: { debug: false } }) }),
+  readerDisplay: { load() {} }, readerPresentation: { preloadPages: 0 }, rootEntryHandoff: { reset() {} },
+  notifyEntrySettled() {}, restoreComicVisualRouteIdentity() {}, progressWrites: { open: () => 1 },
+  initializeSession(_context, session) { this.session = session },
+})
+shared.DownloadQueueService.localReaderDetail = async () => downloaded
+calls.length = 0
+host.aboutToAppear()
+const { session } = host
+assert.ok(session instanceof ReaderPagedSession)
+assert.equal(host.inputs().preloadDepth, 0)
+host.readerPresentation.preloadPages = 1
+session.setNeighborPreload(false)
+session.setPreloadDepth(host.inputs().preloadDepth)
+await session.open(host.unitKey)
+await new Promise(resolve => setImmediate(resolve))
+assert.equal(session.snapshot().unit.pageCount, 2)
+assert.equal(host.adapter.progressDetail('42'), downloaded)
+assert.deepEqual(calls, ['local:ctx:42:1:png'])
+session.close()
 
 console.log('PASS production Reader data source, local-page precedence and shared preload wiring')
