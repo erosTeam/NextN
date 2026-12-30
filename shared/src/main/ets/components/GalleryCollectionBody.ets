@@ -166,7 +166,7 @@ export struct GalleryCollectionBody {
     }
   }
 
-  private openGallery(galleryId: number, seed?: NhGallerySummary): void {
+  private openGallery(galleryId: number, seed?: NhGallerySummary, current: () => boolean = (): boolean => true): void {
     if (galleryId <= 0 || !this.onOpenGallery) {
       return
     }
@@ -188,6 +188,7 @@ export struct GalleryCollectionBody {
       this.galleryDetailSourceCardRadius(),
       this.galleryDetailSourceCoverRadius(),
       this.galleryDetailSourceSurfaceId(),
+      current, seed, this.effectivePresentation(),
     )
   }
 
@@ -659,7 +660,7 @@ export struct GalleryCollectionBody {
             onDidScroll: (offset: number, state: ScrollState): void => { this.onDidScroll?.(offset, state) },
             onUserScroll: (): void => { this.onUserScroll?.() },
             open: (row: NhGallerySummary, mode: string, current: () => boolean): void => {
-              if (current() && mode === this.effectivePresentation()) this.openGallery(row.id, row)
+              if (current() && mode === this.effectivePresentation()) this.openGallery(row.id, row, (): boolean => current() && mode === this.effectivePresentation())
             },
           })
         } else {

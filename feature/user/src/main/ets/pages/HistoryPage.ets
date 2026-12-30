@@ -249,6 +249,7 @@ export struct HistoryPage {
       0,
       ThemeTokens.THUMB_RADIUS,
       this.galleryDetailSourceSurfaceId(),
+      (): boolean => this.onOpenGallery !== undefined, seed, 'simple_list',
     )
   }
 

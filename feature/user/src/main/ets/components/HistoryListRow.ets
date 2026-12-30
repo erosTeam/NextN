@@ -1,4 +1,4 @@
-import { AppStrings, GalleryThumbnail, NhReadingHistoryItem, ThemeTokens } from 'shared'
+import { GalleryHeadingFlight, connectGalleryDetailTransition, GalleryDetailTransitionState, AppStrings, GalleryThumbnail, NhReadingHistoryItem, ThemeTokens } from 'shared'
 
 const HISTORY_THUMB_WIDTH: number = 60
 const HISTORY_THUMB_HEIGHT: number = 84
@@ -11,6 +11,14 @@ const HISTORY_THUMB_HEIGHT: number = 84
 @ComponentV2
 export struct HistoryListRow {
   @Require @Param item: NhReadingHistoryItem
+  @Local titleRoute: GalleryDetailTransitionState = connectGalleryDetailTransition()
+  private headingController: TextController = new TextController()
+  private headingId(): string {
+    if (!this.transitionCoverId) return ''
+    const flight = this.titleRoute.heading
+    const id = this.transitionCoverId + '-heading'
+    return flight.source === id && flight.text !== this.title() ? '' : id
+  }
   @Param transitionCoverId: string = ''
   @Event onOpenGallery?: (galleryId: number) => void
 
@@ -61,7 +69,12 @@ export struct HistoryListRow {
       // the simple-list information-column rhythm rather than stacking it
       // immediately below a short title.
       Column({ space: ThemeTokens.SPACE_XS }) {
-        Text(this.title())
+        Text(this.title(), { controller: this.headingController })
+          .id(this.headingId())
+          .onAppear((): void => { GalleryHeadingFlight.layouts.set(this.headingController, (): string => this.headingId()) })
+          .onDisAppear((): void => { GalleryHeadingFlight.layouts.delete(this.headingController) })
+          .visibility(this.titleRoute.heading.omit && this.titleRoute.heading.omit === this.headingId()
+            ? Visibility.Hidden : Visibility.Visible)
           .fontSize(ThemeTokens.FONT_SIZE_META)
           .fontWeight(FontWeight.Regular)
           .fontColor(ThemeTokens.TEXT_PRIMARY)

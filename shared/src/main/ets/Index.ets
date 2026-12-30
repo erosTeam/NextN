@@ -893,3 +893,6 @@ export { ContentSidePadding, CutoutRect, WindowCutoutLayout, CUTOUT_BOUNDARY_TOL
 export { SubTabCapsuleSurface } from './components/SubTabBar'
 export { GalleryHeadingRun, GalleryHeadingFlight } from './state/GalleryDetailTransitionState'
 export { GalleryListReorderState, ReorderRect, connectGalleryListReorder } from './state/GalleryListReorderState'
+export { ImageKnifeProRuntime } from './services/ImageKnifeProRuntime'
+export { ThumbnailGridMotionController, ThumbnailGridRect, computeThumbGridRect, computeThumbGridTotalHeight,
+  THUMBNAIL_DEFAULT_LABEL_H } from './state/ThumbnailGridMotion'

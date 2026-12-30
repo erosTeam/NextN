@@ -144,6 +144,9 @@ import {
   NhGallerySummary,
   GalleryDetailTransitionPhase,
   GalleryDetailTransitionState,
+  GalleryHeadingFlight,
+  GalleryHeadingRun,
+  appMotion,
   GalleryDetailTransitionCoordinator,
   ReaderThumbnailTransitionState,
   ReaderThumbnailTransitionCoordinator,
@@ -3073,6 +3076,39 @@ struct Index {
     .bindToScrollable([this.popularScroller])
   }
 
+  @Builder
+  private GalleryHeading(flight: GalleryHeadingFlight) {
+    if (flight.runs.length > 0) {
+      ForEach(flight.runs, (part: GalleryHeadingRun) => {
+        this.HeadingText(flight, part)
+      })
+    } else {
+      this.HeadingText(flight, undefined)
+    }
+  }
+
+  @Builder
+  private HeadingText(flight: GalleryHeadingFlight, run: GalleryHeadingRun | undefined) {
+    Text(run ? run.value : flight.wrapped || flight.text)
+      .fontSize(flight.size)
+      .fontWeight(flight.bold ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(flight.onCover ? ThemeTokens.TEXT_ON_BRAND :
+        flight.secondary ? $r('sys.color.font_secondary') : $r('sys.color.font_primary'))
+      .lineHeight(flight.line || undefined)
+      .maxLines(run ? 1 : flight.lines)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .width(run || flight.wrapped ? undefined : flight.width)
+      .position({ x: flight.x + (run ? (flight.atDetail ? run.tx : run.sx) : 0),
+        y: flight.y + (run ? (flight.atDetail ? run.ty : run.sy) : 0) })
+      .opacity(run && (flight.atDetail ? run.sourceOnly : run.targetOnly) ? 0 :
+        (flight.active && this.galleryDetailTransition.heading.active) ||
+        this.galleryDetailTransition.phase === GalleryDetailTransitionPhase.PREPARING ?
+        1 : this.galleryDetailTransition.cardOpacity)
+      .zIndex(5)
+      .accessibilityLevel('no')
+      .hitTestBehavior(HitTestMode.None)
+  }
+
   private syncGalleryDetailCoverTarget(): boolean {
     return GalleryDetailTransitionCoordinator.syncDetailCoverTarget(this.getUIContext())
   }
@@ -4309,9 +4345,10 @@ struct Index {
       return undefined
     }
     this.galleryDetailTransitionSerial += 1
+    const duration: number = appMotion().duration(GALLERY_DETAIL_TRANSITION_DURATION_MS)
     const transitionSerial: number = this.galleryDetailTransitionSerial
     return {
-      timeout: GALLERY_DETAIL_TRANSITION_DURATION_MS * 12,
+      timeout: duration * 12,
       transition: (proxy: NavigationTransitionProxy): void => {
         if (isPush) {
           if (this.galleryDetailTransition.isCoverExpand() && !this.syncGalleryDetailCoverTarget()) {
@@ -4322,9 +4359,13 @@ struct Index {
             )
             this.galleryDetailTransition.useSeamlessFallback()
           }
+          if (this.galleryDetailTransition.heading.ready) {
+            this.galleryDetailTransition.heading.begin(this.getUIContext(),
+              this.galleryDetailTransition.targetCoverComponentId, !isPush)
+          }
           const coverExpand: boolean = this.galleryDetailTransition.isCoverExpand()
           this.getUIContext().animateTo({
-            duration: GALLERY_DETAIL_TRANSITION_DURATION_MS,
+            duration: duration,
             curve: GALLERY_DETAIL_OPEN_CURVE,
             onFinish: (): void => {
               if (transitionSerial === this.galleryDetailTransitionSerial) {
@@ -4336,8 +4377,8 @@ struct Index {
           })
           if (!coverExpand) {
             this.getUIContext().animateTo({
-              delay: GALLERY_DETAIL_TRANSITION_DURATION_MS * GALLERY_DETAIL_OPEN_CARD_EXIT_START_TIME,
-              duration: GALLERY_DETAIL_TRANSITION_DURATION_MS * (
+              delay: duration * GALLERY_DETAIL_OPEN_CARD_EXIT_START_TIME,
+              duration: duration * (
                 GALLERY_DETAIL_OPEN_CARD_EXIT_END_TIME - GALLERY_DETAIL_OPEN_CARD_EXIT_START_TIME
               ),
               curve: Curve.Linear,
@@ -4346,8 +4387,8 @@ struct Index {
             })
           } else {
             this.getUIContext().animateTo({
-              delay: GALLERY_DETAIL_TRANSITION_DURATION_MS * GALLERY_DETAIL_COVER_OPEN_CARD_EXIT_START_TIME,
-              duration: GALLERY_DETAIL_TRANSITION_DURATION_MS * (
+              delay: duration * GALLERY_DETAIL_COVER_OPEN_CARD_EXIT_START_TIME,
+              duration: duration * (
                 GALLERY_DETAIL_COVER_OPEN_CARD_EXIT_END_TIME - GALLERY_DETAIL_COVER_OPEN_CARD_EXIT_START_TIME
               ),
               curve: Curve.Linear,
@@ -4369,9 +4410,13 @@ struct Index {
             )
             this.galleryDetailTransition.useCoverFadePopFallback()
           }
+          if (this.galleryDetailTransition.heading.ready) {
+            this.galleryDetailTransition.heading.begin(this.getUIContext(),
+              this.galleryDetailTransition.targetCoverComponentId, !isPush)
+          }
           const coverExpand: boolean = this.galleryDetailTransition.isCoverExpand()
           this.getUIContext().animateTo({
-            duration: GALLERY_DETAIL_TRANSITION_DURATION_MS,
+            duration: duration,
             curve: GALLERY_DETAIL_CLOSE_CURVE,
             onFinish: (): void => {
               if (transitionSerial === this.galleryDetailTransitionSerial) {
@@ -4383,8 +4428,8 @@ struct Index {
           })
           if (!coverExpand) {
             this.getUIContext().animateTo({
-              delay: GALLERY_DETAIL_TRANSITION_DURATION_MS * GALLERY_DETAIL_CLOSE_CARD_ENTRY_START_TIME,
-              duration: GALLERY_DETAIL_TRANSITION_DURATION_MS * (
+              delay: duration * GALLERY_DETAIL_CLOSE_CARD_ENTRY_START_TIME,
+              duration: duration * (
                 GALLERY_DETAIL_CLOSE_CARD_ENTRY_END_TIME - GALLERY_DETAIL_CLOSE_CARD_ENTRY_START_TIME
               ),
               curve: Curve.Linear,
@@ -4393,8 +4438,8 @@ struct Index {
             })
           } else {
             this.getUIContext().animateTo({
-              delay: GALLERY_DETAIL_TRANSITION_DURATION_MS * GALLERY_DETAIL_COVER_CLOSE_CARD_ENTRY_START_TIME,
-              duration: GALLERY_DETAIL_TRANSITION_DURATION_MS * (
+              delay: duration * GALLERY_DETAIL_COVER_CLOSE_CARD_ENTRY_START_TIME,
+              duration: duration * (
                 GALLERY_DETAIL_COVER_CLOSE_CARD_ENTRY_END_TIME -
                   GALLERY_DETAIL_COVER_CLOSE_CARD_ENTRY_START_TIME
               ),
@@ -4727,7 +4772,9 @@ struct Index {
       )
       .position({
         x: this.coverExpandSurfaceActive() ? -this.galleryDetailTransition.clipX : 0,
-        y: this.coverExpandSurfaceActive() ? -this.galleryDetailTransition.clipY : 0,
+        y: !this.coverExpandSurfaceActive() ? 0 : this.galleryDetailTransition.heading.active
+          ? this.galleryDetailTransition.heading.contentOffsetY(this.galleryDetailTransition.clipY)
+          : -this.galleryDetailTransition.clipY,
       })
       .backgroundColor(this.galleryDetailTransition.eligible ? Color.Transparent : ThemeTokens.SURFACE)
       .id('nextn-root-navigation')
@@ -4760,7 +4807,9 @@ struct Index {
             .syncLoad(true)
             .position({
               x: -this.galleryDetailTransition.clipX,
-              y: -this.galleryDetailTransition.clipY,
+              y: this.galleryDetailTransition.heading.active
+                ? this.galleryDetailTransition.heading.contentOffsetY(this.galleryDetailTransition.clipY)
+                : -this.galleryDetailTransition.clipY,
             })
             .hitTestBehavior(HitTestMode.None)
         }
@@ -4902,6 +4951,14 @@ struct Index {
           .opacity(this.galleryDetailTransition.fallbackCoverOpacity)
           .zIndex(3)
           .hitTestBehavior(HitTestMode.None)
+      }
+
+      if (this.galleryDetailTransition.heading.ready && (this.galleryDetailTransition.heading.active ||
+        this.galleryDetailTransition.phase === GalleryDetailTransitionPhase.PREPARING ||
+        this.galleryDetailTransition.phase === GalleryDetailTransitionPhase.OPENING ||
+        this.galleryDetailTransition.phase === GalleryDetailTransitionPhase.CLOSING ||
+        this.galleryDetailTransition.phase === GalleryDetailTransitionPhase.POST_POP_HANDOFF)) {
+        this.GalleryHeading(this.galleryDetailTransition.heading)
       }
 
       // Both backends are admitted by the same checked HDS push, so the shared

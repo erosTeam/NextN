@@ -41,6 +41,8 @@ export struct PullRefreshListScaffold {
   /** Lets gallery-list callers receive indexes without the two shared reserves. */
   @Param normalizeContentIndexes: boolean = false
   @Param indicatorTop: number = -1
+  @Local private nativeEdges: number = EffectEdge.START | EffectEdge.END
+  @Event onTopPullOffsetChange?: (offset: number) => void
   @Local scrollEnabled: boolean = true
   @Local measuredWidth: number = 0
   @Event onRefresh?: () => Promise<void>
@@ -79,6 +81,8 @@ export struct PullRefreshListScaffold {
         }
         return false
       },
+      onTopPullOffsetChange: (offset: number): void => { this.onTopPullOffsetChange?.(offset) },
+      onNativeSpringEdgesChange: (edges: number): void => { this.nativeEdges = edges },
       onScrollEnableChange: (enabled: boolean): void => {
         this.scrollEnabled = enabled
         if (this.onScrollEnableChange) {
@@ -118,10 +122,8 @@ export struct PullRefreshListScaffold {
       // Active pull owns the physical edge offset. When disabled, retain the
       // SecondaryListScaffold spring contract for callers that opt into it.
       .edgeEffect(
-        this.refreshEnabled
-          ? EdgeEffect.None
-          : (this.alwaysEnableEdgeSpring ? EdgeEffect.Spring : EdgeEffect.None),
-        { alwaysEnabled: !this.refreshEnabled && this.alwaysEnableEdgeSpring },
+        this.nativeEdges && (this.refreshEnabled || this.alwaysEnableEdgeSpring) ? EdgeEffect.Spring : EdgeEffect.None,
+        { alwaysEnabled: this.refreshEnabled || this.alwaysEnableEdgeSpring, effectEdge: this.nativeEdges || EffectEdge.END },
       )
       .clip(false)
       .onWillScroll((_scrollOffset: number, _scrollState: ScrollState, source: ScrollSource): void => {

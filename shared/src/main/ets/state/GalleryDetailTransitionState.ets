@@ -315,6 +315,7 @@ export enum GalleryDetailTransitionPhase {
  * PixelMaps move between this holder and the active render state; they are never copied or double-released.
  */
 export class GalleryDetailTransitionContext {
+  heading: GalleryHeadingFlight = new GalleryHeadingFlight()
   routeToken: string = ''
   mode: string = GalleryDetailTransitionMode.SEAMLESS
   galleryId: string = ''
@@ -471,7 +472,7 @@ export class GalleryDetailTransitionState {
   ): void {
     this.routeToken = routeToken
     this.mode = mode
-    this.sourceComponentId = preserveSourceCoverBackground ? '' : componentId
+    this.sourceComponentId = preserveSourceCoverBackground || this.heading.omit ? '' : componentId
     this.sourceCoverComponentId = sourceCoverComponentId
     this.sourceSurfaceComponentId = sourceSurfaceComponentId
     this.preserveSourceCoverBackground = preserveSourceCoverBackground
@@ -514,7 +515,7 @@ export class GalleryDetailTransitionState {
     componentId: string,
     replacement: image.PixelMap | undefined,
   ): void {
-    if (!this.preserveSourceCoverBackground || this.phase !== GalleryDetailTransitionPhase.PREPARING) {
+    if ((!this.preserveSourceCoverBackground && !this.heading.omit) || this.phase !== GalleryDetailTransitionPhase.PREPARING) {
       if (replacement !== undefined) {
         replacement.release().catch((_error: Error) => {})
       }
@@ -523,10 +524,13 @@ export class GalleryDetailTransitionState {
     if (replacement !== undefined) {
       const previous: image.PixelMap | undefined = this.cardSnapshot
       this.cardSnapshot = replacement
+      this.heading.ready = this.heading.omit.length > 0
+      if (this.heading.ready) this.heading.place(false)
       if (previous !== undefined) {
         previous.release().catch((_error: Error) => {})
       }
     } else {
+      this.heading = new GalleryHeadingFlight()
       this.preserveSourceCoverBackground = false
     }
     this.sourceComponentId = componentId
@@ -913,6 +917,7 @@ export class GalleryDetailTransitionState {
   }
 
   expandWindow(): void {
+    if (this.heading.active) this.heading.place(true)
     if (this.isCoverExpand()) {
       this.clipX = 0
       this.clipY = 0
@@ -976,6 +981,7 @@ export class GalleryDetailTransitionState {
   }
 
   collapseWindow(radius: number): void {
+    if (this.heading.active) this.heading.place(false)
     if (this.isCoverExpand()) {
       this.clipX = this.handoffX
       this.clipY = this.handoffY
@@ -1004,6 +1010,7 @@ export class GalleryDetailTransitionState {
       this.reset()
       return
     }
+    this.heading.active = false
     this.phase = GalleryDetailTransitionPhase.OPEN
     if (this.isCoverExpand()) {
       this.radius = 0
@@ -1058,6 +1065,7 @@ export class GalleryDetailTransitionState {
       this.reset()
       return
     }
+    this.heading.active = false
     this.phase = GalleryDetailTransitionPhase.OPEN
     this.coverFadePopFallback = false
     this.fallbackCoverOpacity = 0
@@ -1085,6 +1093,7 @@ export class GalleryDetailTransitionState {
       return null
     }
     const context = new GalleryDetailTransitionContext()
+    context.heading = this.heading
     context.routeToken = this.routeToken
     context.mode = this.mode
     context.galleryId = this.galleryId
@@ -1129,6 +1138,7 @@ export class GalleryDetailTransitionState {
   /** Activate one Gallery route instance's retained return transition. */
   restoreOpenTransitionContext(context: GalleryDetailTransitionContext): void {
     this.reset()
+    this.heading = context.heading
     this.routeToken = context.routeToken
     this.mode = context.mode
     this.galleryId = context.galleryId
@@ -1167,6 +1177,7 @@ export class GalleryDetailTransitionState {
     context.cardSnapshot = undefined
     context.coverSnapshot = undefined
     this.eligible = true
+    this.heading.active = false
     this.phase = GalleryDetailTransitionPhase.OPEN
     this.scaleX = 1
     this.scaleY = 1
@@ -1188,6 +1199,7 @@ export class GalleryDetailTransitionState {
   }
 
   reset(): void {
+    this.heading = new GalleryHeadingFlight()
     this.eligible = false
     this.phase = GalleryDetailTransitionPhase.IDLE
     this.routeToken = ''

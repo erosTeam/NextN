@@ -1,3 +1,4 @@
+import { connectLayoutSafeArea, ContentSidePadding, CutoutRect, LayoutSafeAreaState, viewportFromArea, appMotion } from 'shared'
 import {
   ActionHandEdgeState,
   connectActionHandEdge,
@@ -7,6 +8,17 @@ import {
 /** Owns FAB measurements and motion without invalidating the gallery detail body. */
 @ComponentV2
 export struct GalleryActionFabRail {
+  @Local private layout: LayoutSafeAreaState = connectLayoutSafeArea()
+  @Local private railViewport: CutoutRect | undefined = undefined
+  private railSides(): ContentSidePadding {
+    const viewport = this.railViewport
+    const inset = this.railInset()
+    if (!viewport) return { left: inset, right: inset }
+    // HDS activity padding sits outside the visible buttons.
+    const activity = this.activityInset()
+    return this.layout.sidePadding(inset, { left: viewport.left, width: viewport.width,
+      top: viewport.top + activity, height: viewport.height - 2 * activity }, false)
+  }
   @Param hasReadAction: boolean = true;
   @Param availableWidth: number = 0;
   @Param usesHdsMaterial: boolean = true;
@@ -67,7 +79,7 @@ export struct GalleryActionFabRail {
   }
 
   private groupX(): number {
-    const inner: number = this.availableWidth - this.railInset() * 2
+    const inner: number = this.availableWidth - this.railSides().left - this.railSides().right
     const width: number = this.favoriteWidth + (this.hasReadAction
       ? this.readWidth + ThemeTokens.SPACE_SM - this.activityInset() * 2 : 0)
     return Math.max(0, inner - width) * (1 - this.edgeProgress)
@@ -87,7 +99,7 @@ export struct GalleryActionFabRail {
   private movementAnimation(): AnimateParam {
     const revision: number = this.movementRevision
     return {
-      duration: this.shouldAnimate ? ThemeTokens.REFRESH_ANIMATION_DURATION : 0,
+      duration: this.shouldAnimate ? appMotion().duration(ThemeTokens.REFRESH_ANIMATION_DURATION) : 0,
       curve: Curve.EaseOut,
       expectedFrameRateRange: { min: 60, max: 120, expected: 120 },
       onFinish: () => {
@@ -130,7 +142,8 @@ export struct GalleryActionFabRail {
     }
     .width('100%')
     .height(this.outerHeight())
-    .padding({ left: this.railInset(), right: this.railInset() })
+    .onAreaChange((_old: Area, area: Area): void => { this.railViewport = viewportFromArea(area) })
+    .padding({ left: this.railSides().left, right: this.railSides().right })
     .hitTestBehavior(HitTestMode.Transparent)
     .clip(false)
     .position({ left: 0, bottom: this.railInset() })
