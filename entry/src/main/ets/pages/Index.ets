@@ -53,6 +53,8 @@ import {
   TextTranslationPromptProfileDetailPage,
   ComicTranslationSettingsPage,
   LlmSourceDetailPage,
+  LlmModelPickerPage,
+  LlmSourceModelsPage,
   LlmSourceManagerPage,
   MangaRenderingServiceSettingsPage,
   ContentFiltersPage,
@@ -63,7 +65,6 @@ import {
   SyncSettingsPage,
   TagTranslationSettingsPage,
   ToriiWholePageLiveEvaluationPage,
-  ToriiWholePageLiveEvaluationRouteParams,
   WebDavSyncSettingsPage,
 } from 'settings'
 import { common } from '@kit.AbilityKit'
@@ -121,7 +122,6 @@ import {
   TabletLayoutSettings,
   TabletLayoutState,
   ThemeDisplayState,
-  ToriiWholePageLiveEvaluationReport,
   connectGalleryDirectLaunch,
   connectAccountList,
   connectAccountSession,
@@ -205,6 +205,8 @@ const ROUTE_HISTORY: string = 'history'
 const ROUTE_READER_SETTINGS: string = 'readerSettings'
 const ROUTE_READER_SUPER_RESOLUTION_MODELS: string = 'readerSuperResolutionModels'
 const ROUTE_LLM_SOURCE_MANAGER: string = 'llmSourceManager'
+const ROUTE_LLM_MODEL_PICKER: string = 'llmModelPicker'
+const ROUTE_LLM_SOURCE_MODELS: string = 'llmSourceModels'
 const ROUTE_LLM_SOURCE_DETAIL: string = 'llmSourceDetail'
 const ROUTE_MANGA_RENDERING_SERVICE: string = 'mangaRenderingService'
 const ROUTE_DOWNLOAD_SETTINGS: string = 'downloadSettings'
@@ -334,14 +336,6 @@ class TextTranslationPromptProfileDetailRouteParams {
 
   constructor(promptProfileId: string = '') {
     this.promptProfileId = promptProfileId
-  }
-}
-
-class LlmSourceDetailRouteParams {
-  sourceProfileId: string = ''
-
-  constructor(sourceProfileId: string = '') {
-    this.sourceProfileId = sourceProfileId
   }
 }
 
@@ -1025,16 +1019,13 @@ struct Index {
   private browseDensitySettingsScroller: Scroller = new Scroller()
   private readerSettingsScroller: Scroller = new Scroller()
   private readerSuperResolutionModelsScroller: Scroller = new Scroller()
-  private translationSourceScroller: Scroller = new Scroller()
   private mangaRenderingServiceScroller: Scroller = new Scroller()
   private downloadSettingsScroller: Scroller = new Scroller()
   private cacheSettingsScroller: Scroller = new Scroller()
   private advancedSettingsScroller: Scroller = new Scroller()
   private tagTranslationSettingsScroller: Scroller = new Scroller()
-  private commentTranslationSettingsScroller: Scroller = new Scroller()
   private promptProfilesScroller: Scroller = new Scroller()
   private promptProfileDetailScroller: Scroller = new Scroller()
-  private comicTranslationSettingsScroller: Scroller = new Scroller()
   private aboutScroller: Scroller = new Scroller()
   private historyScroller: Scroller = new Scroller()
   private syncSettingsScroller: Scroller = new Scroller()
@@ -1937,28 +1928,11 @@ struct Index {
     this.stack.pushPathByName(ROUTE_LLM_SOURCE_MANAGER, new LlmSourceManagerRouteParams())
   }
 
-  private pushLlmSourceDetail(sourceProfileId: string): void {
-    if (this.safeMode.restricted()) {
-      return
-    }
-    this.stack.pushPathByName(
-      ROUTE_LLM_SOURCE_DETAIL,
-      new LlmSourceDetailRouteParams(sourceProfileId),
-    )
-  }
-
   private pushTagTranslationSettings(): void {
     if (this.safeMode.restricted()) {
       return
     }
     this.stack.pushPathByName(ROUTE_TAG_TRANSLATION_SETTINGS, '')
-  }
-
-  private pushTextTranslationPromptProfiles(): void {
-    if (this.safeMode.restricted()) {
-      return
-    }
-    this.stack.pushPathByName(ROUTE_TEXT_TRANSLATION_PROMPT_PROFILES, '')
   }
 
   private pushTextTranslationPromptProfileDetail(promptProfileId: string): void {
@@ -1983,13 +1957,6 @@ struct Index {
       return
     }
     this.stack.pushPathByName(ROUTE_COMIC_TRANSLATION_SETTINGS, '')
-  }
-
-  private pushMangaRenderingService(): void {
-    if (this.safeMode.restricted()) {
-      return
-    }
-    this.stack.pushPathByName(ROUTE_MANGA_RENDERING_SERVICE, '')
   }
 
   private pushDownloadSettings(): void {
@@ -3041,25 +3008,11 @@ struct Index {
     return new ReaderRouteParams()
   }
 
-  private llmSourceManagerParams(param: Object): LlmSourceManagerRouteParams {
-    if (param instanceof LlmSourceManagerRouteParams) {
-      return param
-    }
-    return new LlmSourceManagerRouteParams()
-  }
-
   private textTranslationPromptProfileDetailParams(param: Object): TextTranslationPromptProfileDetailRouteParams {
     if (param instanceof TextTranslationPromptProfileDetailRouteParams) {
       return new TextTranslationPromptProfileDetailRouteParams(param.promptProfileId)
     }
     return new TextTranslationPromptProfileDetailRouteParams()
-  }
-
-  private llmSourceDetailParams(param: Object): LlmSourceDetailRouteParams {
-    if (param instanceof LlmSourceDetailRouteParams) {
-      return new LlmSourceDetailRouteParams(param.sourceProfileId)
-    }
-    return new LlmSourceDetailRouteParams()
   }
 
   private thumbnailParams(param: Object): ThumbnailRouteParams {
@@ -3774,37 +3727,6 @@ struct Index {
   }
 
   @Builder
-  private llmSourceManagerDestination(param: Object) {
-    HdsNavDestination() {
-      LlmSourceManagerPage({
-        scroller: this.translationSourceScroller,
-        onOpenSource: (sourceProfileId: string): void => {
-          this.pushLlmSourceDetail(sourceProfileId)
-        },
-      })
-    }
-    .titleBar(nextNHdsTitle(AppStrings.get('llm_sources_title')))
-    .hideBackButton(this.rootDestinationBackButtonHidden(ROUTE_LLM_SOURCE_MANAGER))
-    .bindToScrollable([this.translationSourceScroller])
-  }
-
-  @Builder
-  private llmSourceDetailDestination(param: Object) {
-    HdsNavDestination() {
-      LlmSourceDetailPage({
-        scroller: this.translationSourceScroller,
-        requestedSourceProfileId: this.llmSourceDetailParams(param).sourceProfileId,
-        onDeleted: (): void => {
-          this.stack.pop()
-        },
-      })
-    }
-    .titleBar(nextNHdsTitle(AppStrings.get('llm_source_detail_title')))
-    .hideBackButton(this.rootDestinationBackButtonHidden(ROUTE_LLM_SOURCE_DETAIL))
-    .bindToScrollable([this.translationSourceScroller])
-  }
-
-  @Builder
   private mangaRenderingServiceDestination() {
     HdsNavDestination() {
       MangaRenderingServiceSettingsPage({ scroller: this.mangaRenderingServiceScroller })
@@ -3945,48 +3867,6 @@ struct Index {
   }
 
     @Builder
-  private commentTranslationSettingsDestination() {
-    HdsNavDestination() {
-      CommentTranslationSettingsPage({
-        scroller: this.commentTranslationSettingsScroller,
-        onOpenTranslationSource: (consumerId: string): void => {
-          this.pushLlmSourceManager()
-        },
-        onOpenPromptProfiles: (): void => {
-          this.pushTextTranslationPromptProfiles()
-        },
-      })
-    }
-    .titleBar(nextNHdsTitle(AppStrings.get('settings_comment_translation')))
-    .hideBackButton(this.rootDestinationBackButtonHidden(ROUTE_COMMENT_TRANSLATION_SETTINGS))
-    .bindToScrollable([this.commentTranslationSettingsScroller])
-  }
-
-  @Builder
-  private comicTranslationSettingsDestination() {
-    HdsNavDestination() {
-      ComicTranslationSettingsPage({
-        scroller: this.comicTranslationSettingsScroller,
-        onOpenTranslationSource: (consumerId: string): void => {
-          this.pushLlmSourceManager()
-        },
-        onOpenMangaRenderingService: (): void => {
-          this.pushMangaRenderingService()
-        },
-        onOpenToriiLiveEvaluation: (report: ToriiWholePageLiveEvaluationReport): void => {
-          const params: ToriiWholePageLiveEvaluationRouteParams =
-            new ToriiWholePageLiveEvaluationRouteParams()
-          params.report = report
-          this.stack.pushPathByName(ROUTE_TORII_WHOLE_PAGE_LIVE_EVALUATION, params)
-        },
-      })
-    }
-    .titleBar(nextNHdsTitle(AppStrings.get('settings_reader_comic_translation')))
-    .hideBackButton(this.rootDestinationBackButtonHidden(ROUTE_COMIC_TRANSLATION_SETTINGS))
-    .bindToScrollable([this.comicTranslationSettingsScroller])
-  }
-
-  @Builder
   private toriiWholePageLiveEvaluationDestination(_param: Object) {
     ToriiWholePageLiveEvaluationPage({
       hideBackButton: this.rootDestinationBackButtonHidden(ROUTE_TORII_WHOLE_PAGE_LIVE_EVALUATION),
@@ -4104,9 +3984,24 @@ struct Index {
     } else if (name === ROUTE_READER_SUPER_RESOLUTION_MODELS) {
       this.readerSuperResolutionModelsDestination()
     } else if (name === ROUTE_LLM_SOURCE_MANAGER) {
-      this.llmSourceManagerDestination(param)
+      LlmSourceManagerPage({
+        stack: this.stack,
+        hideBackButton: this.rootDestinationBackButtonHidden(ROUTE_LLM_SOURCE_MANAGER),
+      })
+    } else if (name === ROUTE_LLM_MODEL_PICKER) {
+      LlmModelPickerPage({
+        stack: this.stack,
+        hideBackButton: this.rootDestinationBackButtonHidden(ROUTE_LLM_MODEL_PICKER),
+      })
+    } else if (name === ROUTE_LLM_SOURCE_MODELS) {
+      LlmSourceModelsPage({
+        hideBackButton: this.rootDestinationBackButtonHidden(ROUTE_LLM_SOURCE_MODELS),
+      })
     } else if (name === ROUTE_LLM_SOURCE_DETAIL) {
-      this.llmSourceDetailDestination(param)
+      LlmSourceDetailPage({
+        stack: this.stack,
+        hideBackButton: this.rootDestinationBackButtonHidden(ROUTE_LLM_SOURCE_DETAIL),
+      })
     } else if (name === ROUTE_MANGA_RENDERING_SERVICE) {
       this.mangaRenderingServiceDestination()
     } else if (name === ROUTE_DOWNLOAD_SETTINGS) {
@@ -4122,9 +4017,15 @@ struct Index {
     } else if (name === ROUTE_TEXT_TRANSLATION_PROMPT_PROFILE_DETAIL) {
       this.textTranslationPromptProfileDetailDestination(param)
     } else if (name === ROUTE_COMMENT_TRANSLATION_SETTINGS) {
-      this.commentTranslationSettingsDestination()
+      CommentTranslationSettingsPage({
+        stack: this.stack,
+        hideBackButton: this.rootDestinationBackButtonHidden(ROUTE_COMMENT_TRANSLATION_SETTINGS),
+      })
     } else if (name === ROUTE_COMIC_TRANSLATION_SETTINGS) {
-      this.comicTranslationSettingsDestination()
+      ComicTranslationSettingsPage({
+        stack: this.stack,
+        hideBackButton: this.rootDestinationBackButtonHidden(ROUTE_COMIC_TRANSLATION_SETTINGS),
+      })
     } else if (name === ROUTE_TORII_WHOLE_PAGE_LIVE_EVALUATION) {
       this.toriiWholePageLiveEvaluationDestination(param)
     } else if (name === ROUTE_HISTORY) {

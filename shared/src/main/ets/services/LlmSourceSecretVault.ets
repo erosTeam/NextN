@@ -1,3 +1,4 @@
+import { CodexOAuthTokenCodec } from './CodexOAuthTokenCodec'
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
 import { cryptoFramework } from '@kit.CryptoArchitectureKit'
@@ -14,8 +15,10 @@ const KEY_ALIAS: string = 'com.erosteam.nextn.llm-source-secrets.v1'
 const ASSOCIATED_DATA: string = 'com.erosteam.nextn.llm-source-secrets'
 const NONCE_BYTES: number = 12
 const AUTH_TAG_BYTES: number = 16
-const MAX_API_KEY_CHARS: number = 8192
-const MAX_SECRET_MAP_CHARS: number = 256 * 1024
+const MAX_API_KEY_CHARS: number = 16 * 1024
+// A control character is invalid in profile IDs. OAuth records cannot alias an existing API key.
+const CODEX_PREFIX: string = '\u0001codex:'
+const MAX_SECRET_MAP_CHARS: number = 12 * 1024 * 1024
 
 class LlmSecretEnvelope {
   version: number = 1
@@ -36,6 +39,48 @@ class RawLlmSecretEnvelope {
 export class LlmSourceSecretVault {
   private static writeTail: Promise<void> = Promise.resolve()
   private static keyReadyTask: Promise<void> | null = null
+
+  static async readOAuth(context: common.UIAbilityContext, id: string): Promise<string> {
+    await LlmSourceSecretVault.writeTail
+    const values = await LlmSourceSecretVault.readValues(context)
+    return values.get(CODEX_PREFIX + LlmSourceSecretVault.sourceId(id)) ?? ''
+  }
+
+  static updateOAuth(context: common.UIAbilityContext, id: string,
+    update: (previous: string) => string): Promise<void> {
+    const key = CODEX_PREFIX + LlmSourceSecretVault.sourceId(id)
+    return LlmSourceSecretVault.enqueue(async (): Promise<void> => {
+      const values = await LlmSourceSecretVault.readValues(context)
+      const previous = values.get(key) ?? ''
+      const next = update(previous)
+      if (previous === next) {
+        return
+      }
+      if (next.length === 0) {
+        values.delete(key)
+      } else {
+        values.set(key, next)
+      }
+      await LlmSourceSecretVault.writeValues(context, values)
+    })
+  }
+
+  private static recordId(key: string): string {
+    return key.startsWith(CODEX_PREFIX)
+      ? CODEX_PREFIX + LlmSourceSecretVault.sourceId(key.substring(CODEX_PREFIX.length))
+      : LlmSourceSecretVault.sourceId(key)
+  }
+
+  private static recordValue(key: string, value: string): string {
+    if (!key.startsWith(CODEX_PREFIX)) {
+      return LlmSourceSecretVault.apiKey(value)
+    }
+    const tokens = CodexOAuthTokenCodec.parse(value)
+    if (tokens === null) {
+      throw new Error('Invalid OAuth credential')
+    }
+    return CodexOAuthTokenCodec.serialize(tokens)
+  }
 
   static async readApiKey(
     context: common.UIAbilityContext,
@@ -113,8 +158,8 @@ export class LlmSourceSecretVault {
       const map: Map<string, string> = new Map<string, string>()
       const keys: string[] = Object.keys(values)
       for (let i: number = 0; i < keys.length; i++) {
-        const sourceId: string = LlmSourceSecretVault.sourceId(keys[i])
-        map.set(sourceId, LlmSourceSecretVault.apiKey(values[keys[i]]))
+        const sourceId: string = LlmSourceSecretVault.recordId(keys[i])
+        map.set(sourceId, LlmSourceSecretVault.recordValue(sourceId, values[keys[i]]))
       }
       await LlmSourceSecretVault.writeValues(context, map)
     })
@@ -145,7 +190,11 @@ export class LlmSourceSecretVault {
     }
     const envelope: LlmSecretEnvelope =
       await LlmSourceSecretVault.encrypt(LlmSourceSecretVault.encodeValues(values))
-    store.putSync(SECRET_ENVELOPE_KEY, JSON.stringify(envelope))
+    const serialized: string = JSON.stringify(envelope)
+    if (serialized.length > MAX_SECRET_MAP_CHARS) {
+      throw new Error('LLM secret envelope is too large')
+    }
+    store.putSync(SECRET_ENVELOPE_KEY, serialized)
     store.flushSync()
   }
 
@@ -189,12 +238,12 @@ export class LlmSourceSecretVault {
     const record: Record<string, Object> = parsed as Record<string, Object>
     const keys: string[] = Object.keys(record)
     for (let index: number = 0; index < keys.length; index++) {
-      const sourceId: string = LlmSourceSecretVault.sourceId(keys[index])
+      const sourceId: string = LlmSourceSecretVault.recordId(keys[index])
       const value: Object = record[sourceId]
       if (typeof value !== 'string') {
         throw new Error('LLM secret payload is invalid')
       }
-      values.set(sourceId, LlmSourceSecretVault.apiKey(value as string))
+      values.set(sourceId, LlmSourceSecretVault.recordValue(sourceId, value as string))
     }
     return values
   }

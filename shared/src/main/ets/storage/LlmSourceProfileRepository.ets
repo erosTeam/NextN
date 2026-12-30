@@ -1,13 +1,20 @@
+import { LlmSourceSecretVault } from '../services/LlmSourceSecretVault'
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
+import { TranslationKeys } from '../settings/TranslationKeys'
+import { ComicTranslationDiagnosticLogger as DiagnosticLogger } from '../services/ComicTranslationDiagnosticLogger'
+import { CodexOAuthTokenSet } from '../model/ComicTranslationProvider'
 import {
   LLM_CONSUMER_COMMENT_TRANSLATION,
   LLM_CONSUMER_MANGA_TRANSLATION,
   LLM_SOURCE_PROFILE_SCHEMA_VERSION,
+  LLM_SOURCE_TYPE_CODEX_OAUTH_EXPERIMENTAL,
+  LLM_SOURCE_TYPE_OPENAI_COMPATIBLE,
   LlmConsumerBinding,
   LlmSourceProfile,
   LlmSourceResolution,
 } from '../model/LlmSourceProfile'
+import { LlmModelRoutes } from '../model/LlmModelRoutes'
 import { LlmSourceProfileCodec } from '../services/LlmSourceProfileCodec'
 import {
   LlmSourceProfileContract,
@@ -16,40 +23,52 @@ import {
   MAX_LLM_SOURCE_NAME_CHARS,
   MAX_LLM_SOURCE_URL_CHARS,
 } from '../services/LlmSourceProfileContract'
-import { LlmSourceSecretVault } from '../services/LlmSourceSecretVault'
+import { LlmSourceSecretStore } from '../services/LlmSourceSecretStore'
 import { connectLlmSourceProfiles, LlmSourceProfilesState } from '../state/LlmSourceProfilesState'
 
-const LLM_SOURCE_STORE: string = 'nextn_llm_sources'
-const LLM_SOURCE_PROFILES_KEY: string = 'profiles'
-const COMMENT_SOURCE_KEY: string = 'comment_source'
-const COMMENT_MODEL_KEY: string = 'comment_model'
-const COMMENT_REASONING_EFFORT_KEY: string = 'comment_reasoning_effort'
-const MANGA_SOURCE_KEY: string = 'manga_source'
-const MANGA_MODEL_KEY: string = 'manga_model'
-const MANGA_REASONING_EFFORT_KEY: string = 'manga_reasoning_effort'
+class LlmSourcePersistScheduler {
+  private writeTail: Promise<void> = Promise.resolve()
 
-/** The only durable owner of non-secret LLM source metadata and consumer bindings. */
+  enqueue<T>(write: () => Promise<T>): Promise<T> {
+    const next: Promise<T> = this.writeTail.then(write, write)
+    this.writeTail = next.then((): void => {}, (): void => {})
+    return next
+  }
+}
+
+/** Single durable writer for reusable source metadata and consumer-owned bindings. */
 export class LlmSourceProfileRepository {
-  private static writeTail: Promise<void> = Promise.resolve()
-  private static restoreTask: Promise<void> | null = null
-  private static restored: boolean = false
+  private static readonly scheduler: LlmSourcePersistScheduler = new LlmSourcePersistScheduler()
 
-  static async restore(context: common.UIAbilityContext): Promise<void> {
-    if (LlmSourceProfileRepository.restored) {
-      return
-    }
-    if (LlmSourceProfileRepository.restoreTask !== null) {
-      await LlmSourceProfileRepository.restoreTask
-      return
-    }
-    const task: Promise<void> = LlmSourceProfileRepository.restoreInternal(context)
-    LlmSourceProfileRepository.restoreTask = task
-    try {
-      await task
-      LlmSourceProfileRepository.restored = true
-    } finally {
-      LlmSourceProfileRepository.restoreTask = null
-    }
+  static restore(context: common.UIAbilityContext): Promise<void> {
+    const state: LlmSourceProfilesState = connectLlmSourceProfiles()
+    LlmModelRoutes.restore(context)
+    state.loading = true
+    state.loadFailed = false
+    return LlmSourceProfileRepository.scheduler.enqueue(async (): Promise<void> => {
+      try {
+        const store: preferences.Preferences = await preferences.getPreferences(
+          context,
+          TranslationKeys.SOURCE_STORE,
+        )
+        LlmSourceProfileRepository.applyState(
+          LlmSourceProfileRepository.readProfiles(store),
+          LlmSourceProfileRepository.readBinding(store, LLM_CONSUMER_COMMENT_TRANSLATION),
+          LlmSourceProfileRepository.readBinding(store, LLM_CONSUMER_MANGA_TRANSLATION),
+        )
+        state.loadFailed = false
+      } catch (error) {
+        DiagnosticLogger.warn('settings', 'llm_source_restore_failed', (error as Error).message)
+        // Preserve the last restored profiles and bindings when Preferences is temporarily unavailable.
+        state.loadFailed = true
+      } finally {
+        state.loading = false
+      }
+    })
+  }
+
+  static restoreFromBackup(context: common.UIAbilityContext): Promise<void> {
+    return LlmSourceProfileRepository.restore(context)
   }
 
   static currentProfiles(): LlmSourceProfile[] {
@@ -70,84 +89,85 @@ export class LlmSourceProfileRepository {
   static upsert(
     context: common.UIAbilityContext,
     candidate: LlmSourceProfile,
-  ): Promise<void> {
+    apiKey?: string,
+    expectedUpdatedAt?: number | null,
+    codexTokens?: CodexOAuthTokenSet | null,
+  ): Promise<LlmSourceProfile> {
     const isolated: LlmSourceProfile = candidate.copy()
-    return LlmSourceProfileRepository.enqueue(async (): Promise<void> => {
-      const store: preferences.Preferences =
-        await preferences.getPreferences(context, LLM_SOURCE_STORE)
+    const tokens: CodexOAuthTokenSet | null | undefined = codexTokens?.copy() ?? codexTokens
+    return LlmSourceProfileRepository.scheduler.enqueue(async (): Promise<LlmSourceProfile> => {
+      const store: preferences.Preferences = await preferences.getPreferences(
+        context,
+        TranslationKeys.SOURCE_STORE,
+      )
       const profiles: LlmSourceProfile[] = LlmSourceProfileRepository.readProfiles(store)
-      const index: number = LlmSourceProfileRepository.indexOf(profiles, isolated.sourceProfileId)
+      const index: number = LlmSourceProfileRepository.indexOfProfile(
+        profiles,
+        isolated.sourceProfileId,
+      )
       const existing: LlmSourceProfile | null = index < 0 ? null : profiles[index]
+      // Verify the editor's own saved version inside the write queue before touching credentials.
+      LlmSourceProfileRepository.requireEditVersion(existing, expectedUpdatedAt)
+      if (isolated.sourceType === LLM_SOURCE_TYPE_OPENAI_COMPATIBLE) {
+        isolated.accountIdentityHash = apiKey === undefined ? existing?.accountIdentityHash ?? '' :
+          apiKey.length === 0 ? '' : LlmSourceSecretVault.apiKeyIdentityHash(apiKey)
+      }
       const next: LlmSourceProfile = LlmSourceProfileRepository.prepareForUpsert(
         existing,
         isolated,
         Date.now(),
+        tokens !== undefined && isolated.sourceType === LLM_SOURCE_TYPE_CODEX_OAUTH_EXPERIMENTAL,
       )
       if (index < 0) {
         profiles.push(next)
       } else {
         profiles[index] = next
       }
-      store.putSync(LLM_SOURCE_PROFILES_KEY, LlmSourceProfileCodec.encode(profiles))
+      const encoded: string = LlmSourceProfileCodec.encode(profiles)
+      const previous: string = store.getSync(TranslationKeys.LLM_SOURCE_PROFILES, '') as string
+      // Commit the non-secret identity first. A failed key replacement must fail closed.
+      store.putSync(TranslationKeys.LLM_SOURCE_PROFILES, encoded)
       store.flushSync()
+      try {
+        if (next.sourceType === LLM_SOURCE_TYPE_OPENAI_COMPATIBLE) {
+          if (apiKey !== undefined) {
+            if (apiKey.length > 0) {
+              await LlmSourceSecretVault.saveApiKey(context, next.sourceProfileId, apiKey)
+            } else {
+              await LlmSourceSecretVault.removeApiKey(context, next.sourceProfileId)
+            }
+          }
+          if (existing?.sourceType === LLM_SOURCE_TYPE_CODEX_OAUTH_EXPERIMENTAL) {
+            await LlmSourceSecretStore.saveCodexTokens(context, next.sourceProfileId, null)
+          }
+        } else {
+          if (tokens !== undefined) {
+            await LlmSourceSecretStore.saveCodexTokens(context, next.sourceProfileId, tokens)
+          }
+          if (existing?.sourceType === LLM_SOURCE_TYPE_OPENAI_COMPATIBLE) {
+            await LlmSourceSecretVault.removeApiKey(context, next.sourceProfileId)
+          }
+        }
+      } catch (error) {
+        if (previous.length === 0) {
+          store.deleteSync(TranslationKeys.LLM_SOURCE_PROFILES)
+        } else {
+          store.putSync(TranslationKeys.LLM_SOURCE_PROFILES, previous)
+        }
+        store.flushSync()
+        throw error
+      }
       LlmSourceProfileRepository.applyProfiles(profiles)
+      return next.copy()
     })
   }
 
-  /**
-   * Persists the one supported OpenAI-compatible source and both consumer
-   * bindings as one metadata snapshot. A replacement key is deliberately
-   * written only after the new non-secret identity has been published: a
-   * crash or vault failure can then only leave this source fail-closed.
-   */
-  static saveConfiguredOpenAiSource(
+  /** Bindings intentionally survive deletion and then resolve to null; no first-source fallback exists. */
+  static remove(
     context: common.UIAbilityContext,
-    candidate: LlmSourceProfile,
-    replacementApiKey: string,
-    mangaBinding: LlmConsumerBinding,
-    commentBinding: LlmConsumerBinding,
+    sourceProfileId: string,
+    expectedUpdatedAt?: number,
   ): Promise<void> {
-    const isolated: LlmSourceProfile = candidate.copy()
-    const nextMangaBinding: LlmConsumerBinding = mangaBinding.copy()
-    const nextCommentBinding: LlmConsumerBinding = commentBinding.copy()
-    const hasReplacement: boolean = replacementApiKey.trim().length > 0
-    if (hasReplacement) {
-      isolated.accountIdentityHash = LlmSourceSecretVault.apiKeyIdentityHash(replacementApiKey)
-    }
-    return LlmSourceProfileRepository.enqueue(async (): Promise<void> => {
-      const store: preferences.Preferences =
-        await preferences.getPreferences(context, LLM_SOURCE_STORE)
-      const profiles: LlmSourceProfile[] = LlmSourceProfileRepository.readProfiles(store)
-      const index: number = LlmSourceProfileRepository.indexOf(profiles, isolated.sourceProfileId)
-      const existing: LlmSourceProfile | null = index < 0 ? null : profiles[index]
-      const next: LlmSourceProfile = LlmSourceProfileRepository.prepareForUpsert(
-        existing,
-        isolated,
-        Date.now(),
-      )
-      if (index < 0) {
-        profiles.push(next)
-      } else {
-        profiles[index] = next
-      }
-      LlmSourceProfileRepository.validateBindingForProfiles(profiles, nextMangaBinding)
-      LlmSourceProfileRepository.validateBindingForProfiles(profiles, nextCommentBinding)
-      store.putSync(LLM_SOURCE_PROFILES_KEY, LlmSourceProfileCodec.encode(profiles))
-      LlmSourceProfileRepository.writeBinding(store, nextMangaBinding)
-      LlmSourceProfileRepository.writeBinding(store, nextCommentBinding)
-      store.flushSync()
-      LlmSourceProfileRepository.applyState(profiles, nextCommentBinding, nextMangaBinding)
-      if (hasReplacement) {
-        await LlmSourceSecretVault.saveApiKey(context, next.sourceProfileId, replacementApiKey)
-      }
-    })
-  }
-
-  /**
-   * Bindings intentionally survive removal and resolve as unconfigured until
-   * their owning caller explicitly selects a replacement source.
-   */
-  static remove(context: common.UIAbilityContext, sourceProfileId: string): Promise<void> {
     const canonicalId: string = LlmSourceProfileContract.canonicalText(
       sourceProfileId,
       MAX_LLM_SOURCE_ID_CHARS,
@@ -155,10 +175,14 @@ export class LlmSourceProfileRepository {
     if (canonicalId.length === 0 || canonicalId !== sourceProfileId) {
       return Promise.reject(new Error('LLM source profile ID is invalid'))
     }
-    return LlmSourceProfileRepository.enqueue(async (): Promise<void> => {
-      const store: preferences.Preferences =
-        await preferences.getPreferences(context, LLM_SOURCE_STORE)
+    return LlmSourceProfileRepository.scheduler.enqueue(async (): Promise<void> => {
+      const store: preferences.Preferences = await preferences.getPreferences(
+        context,
+        TranslationKeys.SOURCE_STORE,
+      )
       const profiles: LlmSourceProfile[] = LlmSourceProfileRepository.readProfiles(store)
+      const index: number = LlmSourceProfileRepository.indexOfProfile(profiles, canonicalId)
+      LlmSourceProfileRepository.requireEditVersion(index < 0 ? null : profiles[index], expectedUpdatedAt)
       const remaining: LlmSourceProfile[] = []
       for (let index: number = 0; index < profiles.length; index++) {
         if (profiles[index].sourceProfileId !== canonicalId) {
@@ -168,33 +192,86 @@ export class LlmSourceProfileRepository {
       if (remaining.length === profiles.length) {
         return
       }
-      // Remove the encrypted key before publishing that its owning source no
-      // longer exists. The two stores cannot be made cross-store atomic, so
-      // a metadata write failure can only leave an unusable source with no key.
-      await LlmSourceSecretVault.removeApiKey(context, canonicalId)
       if (remaining.length === 0) {
-        store.deleteSync(LLM_SOURCE_PROFILES_KEY)
+        store.deleteSync(TranslationKeys.LLM_SOURCE_PROFILES)
       } else {
-        store.putSync(LLM_SOURCE_PROFILES_KEY, LlmSourceProfileCodec.encode(remaining))
+        store.putSync(TranslationKeys.LLM_SOURCE_PROFILES, LlmSourceProfileCodec.encode(remaining))
       }
       store.flushSync()
       LlmSourceProfileRepository.applyProfiles(remaining)
+      await LlmSourceSecretVault.removeApiKey(context, canonicalId)
+      await LlmSourceSecretStore.saveCodexTokens(context, canonicalId, null)
     })
+  }
+
+  private static requireEditVersion(existing: LlmSourceProfile | null, expected?: number | null): void {
+    if (expected !== undefined && (existing?.updatedAt ?? null) !== expected) {
+      throw new Error('llm_source_edit_conflict')
+    }
   }
 
   static saveBinding(
     context: common.UIAbilityContext,
-    candidate: LlmConsumerBinding,
+    binding: LlmConsumerBinding,
+    selectedProfile?: LlmSourceProfile,
   ): Promise<void> {
-    const binding: LlmConsumerBinding = candidate.copy()
-    return LlmSourceProfileRepository.enqueue(async (): Promise<void> => {
-      const store: preferences.Preferences =
-        await preferences.getPreferences(context, LLM_SOURCE_STORE)
+    let isolated: LlmConsumerBinding
+    try {
+      isolated = binding.copy()
+      LlmSourceProfileContract.validateBinding(isolated)
+    } catch (error) {
+      return Promise.reject(error as Error)
+    }
+    const selected: LlmSourceProfile | undefined = selectedProfile?.copy()
+    return LlmSourceProfileRepository.scheduler.enqueue(async (): Promise<void> => {
+      const store: preferences.Preferences = await preferences.getPreferences(
+        context,
+        TranslationKeys.SOURCE_STORE,
+      )
       const profiles: LlmSourceProfile[] = LlmSourceProfileRepository.readProfiles(store)
-      LlmSourceProfileRepository.validateBindingForProfiles(profiles, binding)
-      LlmSourceProfileRepository.writeBinding(store, binding)
+      const index: number = LlmSourceProfileRepository.indexOfProfile(profiles, isolated.sourceProfileId)
+      if (isolated.sourceProfileId.length > 0 && index < 0) {
+        throw new Error('LLM source binding references a missing profile')
+      }
+      if (selected !== undefined && selected.sourceProfileId === isolated.sourceProfileId &&
+        isolated.modelId.length > 0) {
+        if (index < 0 || profiles[index].sourceRevision !== selected.sourceRevision ||
+          profiles[index].modelDisabled(isolated.modelId)) {
+          throw new Error('LLM model selection changed')
+        }
+        const current: LlmSourceProfile = profiles[index]
+        if (!current.providerPresetId && current.sourceType === LLM_SOURCE_TYPE_OPENAI_COMPATIBLE) {
+          LlmModelRoutes.bindConnection(current, await LlmSourceSecretStore.readApiKey(context, current.sourceProfileId))
+          if (LlmModelRoutes.scope(current) !== LlmModelRoutes.scope(selected)) {
+            throw new Error('LLM model selection changed')
+          }
+        }
+        // Route hints use the same device-local store as restoreSelected. The
+        // connection hash must never be included in a plain settings backup.
+        const routes = preferences.getPreferencesSync(context, { name: TranslationKeys.CACHE_STORE })
+        LlmModelRoutes.rememberSelected(routes, selected, isolated.modelId)
+        routes.flushSync()
+      }
+      const keys: string[] = LlmSourceProfileRepository.bindingKeys(isolated.consumerId)
+      if (isolated.sourceProfileId.length > 0) {
+        store.putSync(keys[0], isolated.sourceProfileId)
+        if (isolated.modelId.length === 0) {
+          store.deleteSync(keys[1])
+        } else {
+          store.putSync(keys[1], isolated.modelId)
+        }
+        if (isolated.reasoningEffort.length === 0) {
+          store.deleteSync(keys[2])
+        } else {
+          store.putSync(keys[2], isolated.reasoningEffort)
+        }
+      } else {
+        store.deleteSync(keys[0])
+        store.deleteSync(keys[1])
+        store.deleteSync(keys[2])
+      }
       store.flushSync()
-      LlmSourceProfileRepository.applyBinding(binding)
+      LlmSourceProfileRepository.applyBinding(isolated)
     })
   }
 
@@ -211,7 +288,10 @@ export class LlmSourceProfileRepository {
     if (!binding.configured()) {
       return null
     }
-    const index: number = LlmSourceProfileRepository.indexOf(profiles, binding.sourceProfileId)
+    const index: number = LlmSourceProfileRepository.indexOfProfile(
+      profiles,
+      binding.sourceProfileId,
+    )
     if (index < 0) {
       return null
     }
@@ -222,10 +302,30 @@ export class LlmSourceProfileRepository {
     return value
   }
 
+  static referencedConsumers(
+    sourceProfileId: string,
+    bindings: LlmConsumerBinding[],
+  ): string[] {
+    const consumers: string[] = []
+    for (let index: number = 0; index < bindings.length; index++) {
+      try {
+        LlmSourceProfileContract.validateBinding(bindings[index])
+        if (bindings[index].sourceProfileId === sourceProfileId &&
+          consumers.indexOf(bindings[index].consumerId) < 0) {
+          consumers.push(bindings[index].consumerId)
+        }
+      } catch (_error) {
+        continue
+      }
+    }
+    return consumers
+  }
+
   static prepareForUpsert(
     existing: LlmSourceProfile | null,
     candidate: LlmSourceProfile,
     now: number,
+    codexCredentialsChanged: boolean = false,
   ): LlmSourceProfile {
     if (!LlmSourceProfileContract.nonNegativeInteger(now)) {
       throw new Error('LLM source update time is invalid')
@@ -248,7 +348,7 @@ export class LlmSourceProfileRepository {
       next.updatedAt = now
     } else {
       LlmSourceProfileContract.validateProfile(existing)
-      next.sourceRevision = existing.requestIdentity() === next.requestIdentity()
+      next.sourceRevision = !codexCredentialsChanged && existing.requestIdentity() === next.requestIdentity()
         ? existing.sourceRevision
         : existing.sourceRevision + 1
       next.createdAt = existing.createdAt
@@ -258,35 +358,9 @@ export class LlmSourceProfileRepository {
     return next
   }
 
-  static async restoreFromBackup(context: common.UIAbilityContext): Promise<void> {
-    if (LlmSourceProfileRepository.restoreTask !== null) {
-      await LlmSourceProfileRepository.restoreTask
-    }
-    LlmSourceProfileRepository.restored = false
-    await LlmSourceProfileRepository.restore(context)
-  }
-
-  private static async restoreInternal(context: common.UIAbilityContext): Promise<void> {
-    try {
-      const store: preferences.Preferences =
-        await preferences.getPreferences(context, LLM_SOURCE_STORE)
-      LlmSourceProfileRepository.applyState(
-        LlmSourceProfileRepository.readProfiles(store),
-        LlmSourceProfileRepository.readBinding(store, LLM_CONSUMER_COMMENT_TRANSLATION),
-        LlmSourceProfileRepository.readBinding(store, LLM_CONSUMER_MANGA_TRANSLATION),
-      )
-    } catch (_error) {
-      LlmSourceProfileRepository.applyState(
-        [],
-        LlmSourceProfileRepository.emptyBinding(LLM_CONSUMER_COMMENT_TRANSLATION),
-        LlmSourceProfileRepository.emptyBinding(LLM_CONSUMER_MANGA_TRANSLATION),
-      )
-    }
-  }
-
   private static readProfiles(store: preferences.Preferences): LlmSourceProfile[] {
     return LlmSourceProfileCodec.decode(
-      store.getSync(LLM_SOURCE_PROFILES_KEY, '') as string,
+      store.getSync(TranslationKeys.LLM_SOURCE_PROFILES, '') as string,
     )
   }
 
@@ -319,43 +393,23 @@ export class LlmSourceProfileRepository {
 
   private static bindingKeys(consumerId: string): string[] {
     if (consumerId === LLM_CONSUMER_COMMENT_TRANSLATION) {
-      return [COMMENT_SOURCE_KEY, COMMENT_MODEL_KEY, COMMENT_REASONING_EFFORT_KEY]
+      return [
+        TranslationKeys.COMMENT_TRANSLATION_LLM_SOURCE_PROFILE,
+        TranslationKeys.COMMENT_TRANSLATION_LLM_MODEL,
+        TranslationKeys.COMMENT_TRANSLATION_LLM_REASONING_EFFORT,
+      ]
     }
     if (consumerId === LLM_CONSUMER_MANGA_TRANSLATION) {
-      return [MANGA_SOURCE_KEY, MANGA_MODEL_KEY, MANGA_REASONING_EFFORT_KEY]
+      return [
+        TranslationKeys.COMIC_TRANSLATION_LLM_SOURCE_PROFILE,
+        TranslationKeys.COMIC_TRANSLATION_LLM_MODEL,
+        TranslationKeys.COMIC_TRANSLATION_LLM_REASONING_EFFORT,
+      ]
     }
     throw new Error('Unknown LLM consumer')
   }
 
-  private static validateBindingForProfiles(
-    profiles: LlmSourceProfile[],
-    binding: LlmConsumerBinding,
-  ): void {
-    LlmSourceProfileContract.validateBinding(binding)
-    if (binding.configured() &&
-      LlmSourceProfileRepository.indexOf(profiles, binding.sourceProfileId) < 0) {
-      throw new Error('LLM source binding references a missing profile')
-    }
-  }
-
-  private static writeBinding(store: preferences.Preferences, binding: LlmConsumerBinding): void {
-    const keys: string[] = LlmSourceProfileRepository.bindingKeys(binding.consumerId)
-    if (binding.configured()) {
-      store.putSync(keys[0], binding.sourceProfileId)
-      store.putSync(keys[1], binding.modelId)
-      if (binding.reasoningEffort.length === 0) {
-        store.deleteSync(keys[2])
-      } else {
-        store.putSync(keys[2], binding.reasoningEffort)
-      }
-      return
-    }
-    store.deleteSync(keys[0])
-    store.deleteSync(keys[1])
-    store.deleteSync(keys[2])
-  }
-
-  private static indexOf(profiles: LlmSourceProfile[], sourceProfileId: string): number {
+  private static indexOfProfile(profiles: LlmSourceProfile[], sourceProfileId: string): number {
     for (let index: number = 0; index < profiles.length; index++) {
       if (profiles[index].sourceProfileId === sourceProfileId) {
         return index
@@ -392,14 +446,5 @@ export class LlmSourceProfileRepository {
     const value: LlmConsumerBinding = new LlmConsumerBinding()
     value.consumerId = consumerId
     return value
-  }
-
-  private static enqueue(operation: () => Promise<void>): Promise<void> {
-    const queued: Promise<void> = LlmSourceProfileRepository.writeTail.then(
-      (): Promise<void> => operation(),
-      (): Promise<void> => operation(),
-    )
-    LlmSourceProfileRepository.writeTail = queued.catch((): void => {})
-    return queued
   }
 }

@@ -30,6 +30,7 @@ import { connectReaderPresentation, ReaderPresentationService, ReaderPresentatio
   ReaderTrialOriginalFacts, appSheetOptions, AppStrings, NhGalleryExternalOpenService,
   ReaderSuperResolutionService, CommentTranslationService, ComicVisualProviderSettings,
   ComicVisualProviderSettingsSnapshot, COMIC_VISUAL_ROUTE_LOCAL, COMIC_VISUAL_ROUTE_SELF_HOSTED,
+  COMIC_VISUAL_ROUTE_KOHARU, COMIC_VISUAL_ROUTE_MANGA_WEB,
   COMIC_VISUAL_ROUTE_TORII, connectLanguageState, LanguageState, connectLlmSourceProfiles,
   LlmSourceProfilesState, connectMangaRenderingService, MangaRenderingServiceState, ComicTranslationRuntimeService,
   ReaderSelfHostedRehearsal,
@@ -238,6 +239,10 @@ export struct NextNReaderLabPage {
   @Local private translationBusyPage: number = -1
   @Local private translationErrorPage: number = -1
   @Local private translationPreferenceRevision: number = 0
+  @Local private comicSourceLanguage: string = 'auto'
+  @Local private comicTargetLanguage: string = ''
+  @Local private comicRequireImage: boolean = true
+  @Local private remotePageProfile: string = ''
   @Local private comicVisualRoute: string = COMIC_VISUAL_ROUTE_LOCAL
   @Local private toriiRuntimeProfileId: string = ''
   @Local private toriiRuntimeModelId: string = ''
@@ -842,6 +847,9 @@ export struct NextNReaderLabPage {
   }
 
   private translationSourceLanguage(): string {
+    if (this.comicSourceLanguage !== 'auto') {
+      return this.comicSourceLanguage
+    }
     const detail: NhGalleryDetail | null = this.adapter?.progressDetail(this.request.work) ?? null
     if (detail === null) return 'auto'
     for (let index: number = 0; index < detail.tags.length; index++) {
@@ -855,10 +863,15 @@ export struct NextNReaderLabPage {
   }
 
   private translationConfiguration(_page: ReaderPage): NextNReaderTranslationConfiguration {
-    const targetLanguage = CommentTranslationService.targetLanguage()
+    const targetLanguage = (this.comicTargetLanguage || CommentTranslationService.targetLanguage())
     const projectId = `nh-reader-${this.request.work}-${targetLanguage}`
     if (!this.request.productionSources || targetLanguage.length === 0) {
       return new NextNReaderTranslationConfiguration(false, '', '', 'auto', '', 0, '', 0)
+    }
+    if (this.comicVisualRoute === COMIC_VISUAL_ROUTE_KOHARU ||
+      this.comicVisualRoute === COMIC_VISUAL_ROUTE_MANGA_WEB) {
+      return new NextNReaderTranslationConfiguration(this.remotePageProfile.length > 0,
+        projectId, targetLanguage, 'auto', this.remotePageProfile, 1, 'server-default', 0)
     }
     if (this.comicVisualRoute === COMIC_VISUAL_ROUTE_TORII) {
       return new NextNReaderTranslationConfiguration(
@@ -870,7 +883,7 @@ export struct NextNReaderLabPage {
     const profile = binding.configured() ? this.llmSources.findById(binding.sourceProfileId) : null
     const rendererReady = this.comicVisualRoute !== COMIC_VISUAL_ROUTE_SELF_HOSTED ||
       (this.mangaRenderingService.initialized && this.mangaRenderingService.enabled)
-    const enabled = profile !== null && supportsMangaTranslation(profile) && rendererReady
+    const enabled = profile !== null && supportsMangaTranslation(profile, this.comicRequireImage, binding.modelId) && rendererReady
     // The runtime writes its own provider-qualified identity into the result
     // page; match that exact convention so a produced result is not rejected
     // as stale. The legacy Reader uses the same qualified form.
@@ -879,7 +892,8 @@ export struct NextNReaderLabPage {
       : 'llm-source:' + profile.sourceProfileId + ':r' + profile.sourceRevision
     return new NextNReaderTranslationConfiguration(enabled, projectId, targetLanguage,
       this.translationSourceLanguage(), runtimeProfileId, profile?.sourceRevision ?? 0,
-      binding.modelId, this.mangaRenderingService.enabled ? this.mangaRenderingService.selectionEpoch : 0)
+      binding.modelId, this.comicVisualRoute === COMIC_VISUAL_ROUTE_SELF_HOSTED &&
+        this.mangaRenderingService.enabled ? this.mangaRenderingService.selectionEpoch : 0)
   }
 
   private translationFrame(sourceIndex: number): ReaderPagedFrame | null {
@@ -1237,8 +1251,14 @@ export struct NextNReaderLabPage {
       this.translationPreferenceRevision += 1
       return
     }
-    ComicVisualProviderSettings.load(context).then((snapshot: ComicVisualProviderSettingsSnapshot): void => {
+    ComicVisualProviderSettings.load(context).then(async (snapshot: ComicVisualProviderSettingsSnapshot): Promise<void> => {
       if (this.volumeDisposed || this.closeRequested || this.hostClosing) return
+      const remoteProfile = await ComicTranslationRuntimeService.configuredWholePageProfile(context, snapshot)
+      if (this.volumeDisposed || this.closeRequested || this.hostClosing) return
+      this.comicSourceLanguage = snapshot.sourceLanguage
+      this.comicTargetLanguage = snapshot.targetLanguage
+      this.comicRequireImage = snapshot.multimodalTranslationEnabled
+      this.remotePageProfile = remoteProfile
       this.comicVisualRoute = snapshot.route
       this.toriiRuntimeProfileId = ''
       this.toriiRuntimeModelId = ''
@@ -1248,7 +1268,7 @@ export struct NextNReaderLabPage {
         config.toriiApiKey = credential.toriiApiKey
         config.modelId = snapshot.toriiModelId
         config.fontId = ToriiFontCatalog.effectiveFontId(snapshot.toriiFontId,
-          CommentTranslationService.targetLanguage())
+          (this.comicTargetLanguage || CommentTranslationService.targetLanguage()))
         try {
           config.assertValid()
           this.toriiRuntimeProfileId = config.sourceProfileId()
@@ -1260,7 +1280,7 @@ export struct NextNReaderLabPage {
   }
 
   @Monitor('language.effectiveLocale', 'llmSources.mangaBinding', 'llmSources.profiles',
-    'mangaRenderingService.selectionEpoch', 'comicVisualRoute', 'toriiRuntimeProfileId', 'toriiRuntimeModelId')
+    'mangaRenderingService.selectionEpoch', 'comicVisualRoute', 'remotePageProfile', 'toriiRuntimeProfileId', 'toriiRuntimeModelId')
   private onTranslationRuntimeChanged(): void {
     this.translationAutoFailedPages = []
     this.translationReadyPages = []

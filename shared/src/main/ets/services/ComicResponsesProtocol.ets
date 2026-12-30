@@ -11,9 +11,8 @@ import {
   ComicPreviousPageContextPolicy,
   MAX_COMIC_PREVIOUS_PAGE_CONTEXT,
 } from './ComicPreviousPageContextPolicy'
-import { ResponsesTextProtocol } from './ResponsesTextProtocol'
+import { ChatCompletionsTextProtocol, ResponsesTextProtocol } from './ResponsesTextProtocol'
 
-const MAX_COMIC_RESPONSES_BODY_CHARS: number = 8 * 1024 * 1024
 const MAX_COMIC_PROMPT_CONTEXT_CHARS: number = 48000
 const MAX_ROLLING_SUMMARY_LINE_CHARS: number = 5000
 const MAX_STYLE_GUIDE_LINE_CHARS: number = 2000
@@ -114,12 +113,12 @@ export class ComicResponsesProtocol {
     return lines
   }
 
+  static extractChatJson(body: string): string {
+    return ComicResponsesProtocol.normalizeJsonText(ChatCompletionsTextProtocol.extract(body))
+  }
+
   static extractAssistantJson(body: string, eventStream: boolean): string {
-    if (body.length === 0 || body.length > MAX_COMIC_RESPONSES_BODY_CHARS) {
-      throw new Error('Comic provider response size is invalid')
-    }
-    const text: string = ResponsesTextProtocol.extract(body, eventStream)
-    return ComicResponsesProtocol.normalizeJsonText(text)
+    return ComicResponsesProtocol.normalizeJsonText(ResponsesTextProtocol.extract(body, eventStream))
   }
 
   private static appendContextLine(

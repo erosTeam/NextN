@@ -578,6 +578,8 @@ export class CommentTranslationService {
           config.modelId = runtime.modelId
           config.reasoningEffort = runtime.reasoningEffort
           config.apiKey = runtime.apiKey
+          config.generationApi = runtime.generationApi
+          config.sourceProfileId = runtime.sourceProfileId
           const instructions: string = TextTranslationPromptComposer.composeInstructions(
             targetLanguage,
             contentKind,
@@ -587,6 +589,7 @@ export class CommentTranslationService {
             instructions,
             source,
             config,
+            context,
           )
         } catch (error) {
           // Model-default requests may fall back; explicit reasoning overrides

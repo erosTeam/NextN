@@ -1,9 +1,13 @@
+import { common } from '@kit.AbilityKit'
+import { util } from '@kit.ArkTS'
 import { AxiosHttpClient, AxiosTextResponse } from '../network/AxiosHttpClient'
-import { ComicProviderHttpError, ComicProviderStageError } from './ComicResponsesClient'
+import { ResponsesInputMessage, buildPublicResponsesRequest } from '../network/OpenAiResponsesRequest'
+import { applyOpenAiSessionHeader, resolveOpenAiEndpoint } from '../network/OpenAiEndpoint'
+import { ExperimentalCodexResponsesTextService } from './ExperimentalCodexResponsesTextService'
+import { ChatCompletionsTextProtocol, MAX_OPENAI_TRANSLATION_RESPONSE_BYTES, ResponsesTextProtocol } from './ResponsesTextProtocol'
 
-const CONNECT_TIMEOUT_MS: number = 20000
-const READ_TIMEOUT_MS: number = 120000
-const MAX_RESPONSE_CHARS: number = 8 * 1024 * 1024
+const TRANSLATION_CONNECT_TIMEOUT_MS: number = 12000
+const PUBLIC_LLM_READ_TIMEOUT_MS: number = 120000
 
 class ChatMessage {
   role: string = ''
@@ -13,21 +17,41 @@ class ChatMessage {
 class ChatCompletionRequest {
   model: string = ''
   messages: ChatMessage[] = []
-  temperature: number = 0.2
-  max_tokens: number = 2048
-  reasoning_effort?: string
+  stream: boolean = false
+  temperature?: number
 }
 
-class ChatCompletionMessage {
-  content: string = ''
+class ChatCompletionRequestWithReasoning extends ChatCompletionRequest {
+  reasoning_effort: string = ''
 }
 
-class ChatCompletionChoice {
-  message: ChatCompletionMessage = new ChatCompletionMessage()
-}
-
-class ChatCompletionResponse {
-  choices: ChatCompletionChoice[] = []
+/** Builds the Chat Completions payload without model-capability discovery or fallback. */
+export class ChatCompletionRequestBuilder {
+  static build(
+    model: string,
+    instructions: string,
+    input: string,
+    reasoningEffort: string,
+  ): string {
+    const system: ChatMessage = new ChatMessage()
+    system.role = 'system'
+    system.content = instructions
+    const user: ChatMessage = new ChatMessage()
+    user.role = 'user'
+    user.content = input
+    if (reasoningEffort.length === 0) {
+      const body: ChatCompletionRequest = new ChatCompletionRequest()
+      body.model = model
+      body.temperature = 0.3
+      body.messages = [system, user]
+      return JSON.stringify(body)
+    }
+    const body: ChatCompletionRequestWithReasoning = new ChatCompletionRequestWithReasoning()
+    body.model = model
+    body.messages = [system, user]
+    body.reasoning_effort = reasoningEffort
+    return JSON.stringify(body)
+  }
 }
 
 export class OpenAiChatCompletionsConfig {
@@ -35,119 +59,52 @@ export class OpenAiChatCompletionsConfig {
   modelId: string = ''
   reasoningEffort: string = ''
   apiKey: string = ''
+  generationApi: string = 'chat'
+  sourceProfileId: string = ''
 }
 
-/**
- * Small text-only OpenAI-compatible client for the separately-bound comment
- * translation source. It keeps request/response bodies and credentials in the
- * calling frame and returns only a bounded assistant text result.
- */
 export class OpenAiChatCompletionsClient {
-  static async requestText(
-    systemInstruction: string,
-    userText: string,
-    config: OpenAiChatCompletionsConfig,
-  ): Promise<string> {
-    const endpoint: string = OpenAiChatCompletionsClient.endpoint(config.baseUrl)
-    if (systemInstruction.trim().length === 0 || userText.trim().length === 0 ||
-      config.modelId.trim().length === 0 || config.apiKey.length === 0) {
-      throw new Error('Comment translation provider is not configured')
-    }
-    const system: ChatMessage = new ChatMessage()
-    system.role = 'system'
-    system.content = systemInstruction
-    const user: ChatMessage = new ChatMessage()
-    user.role = 'user'
-    user.content = userText
-    const requestBody: ChatCompletionRequest = new ChatCompletionRequest()
-    requestBody.model = config.modelId.trim()
-    requestBody.messages = [system, user]
-    if (config.reasoningEffort.length > 0) {
-      requestBody.reasoning_effort = config.reasoningEffort
-    }
-
-    try {
-      const response: AxiosTextResponse = await AxiosHttpClient.requestText(
-        endpoint,
-        'POST',
-        {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + config.apiKey,
-          'User-Agent': 'NextN comment translation',
-        },
-        JSON.stringify(requestBody),
-        CONNECT_TIMEOUT_MS,
-        READ_TIMEOUT_MS,
-        MAX_RESPONSE_CHARS,
+  static async requestText(instructions: string, text: string, runtime: OpenAiChatCompletionsConfig,
+    context: common.UIAbilityContext): Promise<string> {
+    if (runtime.generationApi === 'codex') {
+      return ExperimentalCodexResponsesTextService.generate(
+        context,
+        runtime.sourceProfileId,
+        runtime.modelId,
+        instructions,
+        text,
+        runtime.reasoningEffort,
       )
-      const body: string = response.body
-      if (body.length > MAX_RESPONSE_CHARS) {
-        throw new ComicProviderStageError('protocol', 'response_size')
-      }
-      if (response.statusCode !== 200) {
-        throw new ComicProviderHttpError(response.statusCode, body)
-      }
-      return OpenAiChatCompletionsClient.extractText(body)
-    } catch (error) {
-      if (error instanceof ComicProviderHttpError) {
-        const rejected: ComicProviderHttpError = error as ComicProviderHttpError
-        throw new ComicProviderHttpError(rejected.statusCode, '', rejected.detailCode)
-      }
-      if (error instanceof ComicProviderStageError) {
-        throw error as ComicProviderStageError
-      }
-      throw OpenAiChatCompletionsClient.stageError(error as Error)
     }
-  }
-
-  private static endpoint(baseUrl: string): string {
-    const normalized: string = baseUrl.trim().replace(/\/+$/, '')
-    if (!normalized.startsWith('https://')) {
-      throw new Error('Comment translation provider base URL must use HTTPS')
+    const api: string = runtime.generationApi
+    if (api !== 'responses' && api !== 'chat') throw new Error('Selected LLM source has no generation API')
+    const endpoint: string = resolveOpenAiEndpoint(runtime.baseUrl, api === 'responses' ? '/responses' : '/chat/completions')
+    const headers: Record<string, string> = {
+      'User-Agent': 'NextN',
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
     }
-    return normalized.endsWith('/v1')
-      ? normalized + '/chat/completions'
-      : normalized + '/v1/chat/completions'
-  }
-
-  private static extractText(body: string): string {
-    if (body.length === 0) {
-      throw new ComicProviderStageError('protocol', 'output_missing')
-    }
+    if (runtime.apiKey.length > 0) headers['Authorization'] = 'Bearer ' + runtime.apiKey
+    applyOpenAiSessionHeader(endpoint, headers, (): string => util.generateRandomUUID(true))
+    const message: ResponsesInputMessage = new ResponsesInputMessage()
+    message.content = [{ type: 'input_text', text: text }]
+    const body: string = api === 'responses'
+      ? buildPublicResponsesRequest(runtime.modelId, message, false, runtime.reasoningEffort, instructions)
+      : ChatCompletionRequestBuilder.build(runtime.modelId, instructions, text, runtime.reasoningEffort)
+    let response: AxiosTextResponse
     try {
-      const response: ChatCompletionResponse = JSON.parse(body) as ChatCompletionResponse
-      if (!Array.isArray(response.choices) || response.choices.length === 0) {
-        throw new Error('choices missing')
-      }
-      const first: ChatCompletionChoice = response.choices[0]
-      const text: string = first !== undefined && first.message !== undefined &&
-        typeof first.message.content === 'string'
-        ? first.message.content.trim()
-        : ''
-      if (text.length === 0) {
-        throw new Error('output missing')
-      }
-      return text
+      response = await AxiosHttpClient.requestText(
+        endpoint, 'POST', headers, body, TRANSLATION_CONNECT_TIMEOUT_MS,
+        PUBLIC_LLM_READ_TIMEOUT_MS, MAX_OPENAI_TRANSLATION_RESPONSE_BYTES, null, 0,
+      )
     } catch (error) {
-      if (error instanceof ComicProviderStageError) {
-        throw error as ComicProviderStageError
-      }
-      throw new ComicProviderStageError('protocol', 'invalid_response')
+      const timedOut: boolean = (error as Error).message.toLowerCase().includes('timeout')
+      throw new Error(timedOut ? 'LLM request timed out' : 'LLM transport failed')
     }
+    if (response.statusCode !== 200) throw new Error('LLM HTTP ' + response.statusCode)
+    return api === 'responses'
+      ? ResponsesTextProtocol.extract(response.body, false)
+      : ChatCompletionsTextProtocol.extract(response.body)
   }
 
-  private static stageError(error: Error): ComicProviderStageError {
-    const message: string = error.message.toLowerCase()
-    if (message.includes('timeout')) {
-      return new ComicProviderStageError('transport', 'timeout')
-    }
-    if (message.includes('certificate') || message.includes('tls')) {
-      return new ComicProviderStageError('transport', 'tls')
-    }
-    if (message.includes('dns')) {
-      return new ComicProviderStageError('transport', 'dns')
-    }
-    return new ComicProviderStageError('transport', 'connection')
-  }
 }

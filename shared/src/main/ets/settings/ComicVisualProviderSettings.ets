@@ -1,24 +1,60 @@
+import { CommentTranslationService } from '../services/CommentTranslationService'
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
+import { TranslationKeys } from '../settings/TranslationKeys'
+import { MangaRenderingServiceSettings } from './MangaRenderingServiceSettings'
+import { COMIC_VISUAL_ROUTE_KOHARU } from './KoharuServerEndpoint'
 
 export const COMIC_VISUAL_ROUTE_LOCAL: string = 'local'
 export const COMIC_VISUAL_ROUTE_SELF_HOSTED: string = 'self_hosted'
+export const COMIC_VISUAL_ROUTE_MANGA_WEB: string = 'manga_web'
 export const COMIC_VISUAL_ROUTE_TORII: string = 'torii_whole_page'
+export { COMIC_VISUAL_ROUTE_KOHARU }
 export const TORII_FONT_NOTO: string = 'noto'
 export const TORII_FONT_WILDWORDS: string = 'wildwords'
 export const TORII_FONT_MA_SHAN_ZHENG: string = 'mashanzheng'
 export const TORII_MODEL_CATALOG_REVIEWED_AT: string = '2026-07-22'
 export const TORII_DEFAULT_MODEL_ID: string = 'gemini-3.1-flash-lite'
+export const COMIC_TRANSLATION_LANGUAGE_AUTO: string = 'auto'
+export const COMIC_TRANSLATION_DEFAULT_SOURCE_LANGUAGE: string = 'auto'
+export const COMIC_TRANSLATION_DEFAULT_TARGET_LANGUAGE: string = 'zh-CN'
+export const COMIC_TRANSLATION_SOURCE_LANGUAGES: string[] = [
+  'auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru',
+]
+export const COMIC_TRANSLATION_TARGET_LANGUAGES: string[] = [
+  'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru',
+]
 
-const PROVIDER_STORE: string = 'nextn_comic_visual_provider'
-const ROUTE_KEY: string = 'visual_route'
-const MULTIMODAL_ASSIST_KEY: string = 'multimodal_assist'
-const TORII_MODEL_KEY: string = 'torii_model'
-const TORII_FONT_KEY: string = 'torii_font'
-const LEGACY_BILLING_MODE_KEY: string = 'torii_legacy_billing_mode'
-const LEGACY_BYOK_PROVIDER_KEY: string = 'torii_legacy_byok_provider'
-const LEGACY_BYOK_SOURCE_PROFILE_KEY: string = 'torii_legacy_byok_source_profile'
-const LEGACY_BYOK_MODEL_KEY: string = 'torii_legacy_byok_model'
+export class ComicTranslationLanguages {
+  static isSupportedSource(language: string): boolean {
+    return COMIC_TRANSLATION_SOURCE_LANGUAGES.includes(language)
+  }
+
+  static isSupportedTarget(language: string): boolean {
+    return COMIC_TRANSLATION_TARGET_LANGUAGES.includes(language)
+  }
+
+  static normalizeSource(language: string): string {
+    return ComicTranslationLanguages.isSupportedSource(language)
+      ? language
+      : COMIC_TRANSLATION_DEFAULT_SOURCE_LANGUAGE
+  }
+
+  static normalizeTarget(language: string): string {
+    return ComicTranslationLanguages.isSupportedTarget(language)
+      ? language
+      : COMIC_TRANSLATION_DEFAULT_TARGET_LANGUAGE
+  }
+
+  static labelKey(language: string): string {
+    return 'reader_translation_language_' + language.replace('-', '_')
+  }
+}
+
+export class ComicTranslationLanguageSettings {
+  sourceLanguage: string = COMIC_TRANSLATION_DEFAULT_SOURCE_LANGUAGE
+  targetLanguage: string = COMIC_TRANSLATION_DEFAULT_TARGET_LANGUAGE
+}
 
 export class ToriiFontOption {
   fontId: string = ''
@@ -32,7 +68,7 @@ export class ToriiFontOption {
   }
 }
 
-/** Target-aware subset of Torii's published font catalog. */
+/** Target-aware subset of Torii's published font catalog used by NextN. */
 export class ToriiFontCatalog {
   static forTargetLanguage(targetLanguage: string): ToriiFontOption[] {
     const options: ToriiFontOption[] = [
@@ -156,28 +192,38 @@ export class ToriiTranslatorModelCatalog {
 
 export class ComicVisualProviderSettingsSnapshot {
   route: string = COMIC_VISUAL_ROUTE_LOCAL
+  sourceLanguage: string = COMIC_TRANSLATION_DEFAULT_SOURCE_LANGUAGE
+  targetLanguage: string = COMIC_TRANSLATION_DEFAULT_TARGET_LANGUAGE
   multimodalTranslationEnabled: boolean = true
   toriiModelId: string = TORII_DEFAULT_MODEL_ID
   toriiFontId: string = TORII_FONT_NOTO
+  koharuUrl: string = ''
 
   copy(): ComicVisualProviderSettingsSnapshot {
     const value: ComicVisualProviderSettingsSnapshot =
       new ComicVisualProviderSettingsSnapshot()
     value.route = this.route
+    value.sourceLanguage = this.sourceLanguage
+    value.targetLanguage = this.targetLanguage
     value.multimodalTranslationEnabled = this.multimodalTranslationEnabled
     value.toriiModelId = this.toriiModelId
     value.toriiFontId = this.toriiFontId
+    value.koharuUrl = this.koharuUrl
     return value
   }
 
   assertValid(): void {
     if ((this.route !== COMIC_VISUAL_ROUTE_LOCAL &&
       this.route !== COMIC_VISUAL_ROUTE_SELF_HOSTED &&
+      this.route !== COMIC_VISUAL_ROUTE_MANGA_WEB &&
+      this.route !== COMIC_VISUAL_ROUTE_KOHARU &&
       this.route !== COMIC_VISUAL_ROUTE_TORII) ||
       ToriiTranslatorModelCatalog.find(this.toriiModelId) === null ||
       (this.toriiFontId !== TORII_FONT_NOTO &&
         this.toriiFontId !== TORII_FONT_WILDWORDS &&
-        this.toriiFontId !== TORII_FONT_MA_SHAN_ZHENG)) {
+        this.toriiFontId !== TORII_FONT_MA_SHAN_ZHENG) ||
+      !ComicTranslationLanguages.isSupportedSource(this.sourceLanguage) ||
+      !ComicTranslationLanguages.isSupportedTarget(this.targetLanguage)) {
       throw new Error('Comic visual provider settings are invalid')
     }
   }
@@ -186,13 +232,71 @@ export class ComicVisualProviderSettingsSnapshot {
 export class ComicVisualProviderSettings {
   private static runtimeRevisionValue: number = 0
 
+  static async reapplyAfterBackup(context: common.UIAbilityContext): Promise<void> {
+    await ComicVisualProviderSettings.load(context)
+    ComicVisualProviderSettings.runtimeRevisionValue++
+  }
+
   static runtimeRevision(): number {
     return ComicVisualProviderSettings.runtimeRevisionValue
   }
 
-  /** Revalidates imported settings and invalidates any retained runtime backend. */
-  static async reapplyAfterBackup(context: common.UIAbilityContext): Promise<void> {
-    await ComicVisualProviderSettings.load(context)
+  static assertRuntimeRevision(expected: number): void {
+    if (expected >= 0 && ComicVisualProviderSettings.runtimeRevisionValue !== expected) {
+      throw new Error('Comic translation settings changed during request')
+    }
+  }
+
+  static async readKoharuToken(context: common.UIAbilityContext): Promise<string> {
+    const store: preferences.Preferences = await preferences.getPreferences(
+      context,
+      TranslationKeys.VISUAL_STORE,
+    )
+    return (store.getSync(TranslationKeys.COMIC_TRANSLATION_KOHARU_TOKEN, '') as string).trim()
+  }
+
+  static loadLanguagesSync(
+    context: common.UIAbilityContext,
+  ): ComicTranslationLanguageSettings {
+    const languages: ComicTranslationLanguageSettings = new ComicTranslationLanguageSettings()
+    try {
+      const store: preferences.Preferences = preferences.getPreferencesSync(
+        context,
+        { name: TranslationKeys.VISUAL_STORE },
+      )
+      languages.sourceLanguage = ComicTranslationLanguages.normalizeSource(
+        store.getSync(
+          TranslationKeys.COMIC_TRANSLATION_SOURCE_LANGUAGE,
+          COMIC_TRANSLATION_DEFAULT_SOURCE_LANGUAGE,
+        ) as string,
+      )
+      languages.targetLanguage = ComicTranslationLanguages.normalizeTarget(
+        store.getSync(
+          TranslationKeys.COMIC_TRANSLATION_TARGET_LANGUAGE,
+          CommentTranslationService.targetLanguage(),
+        ) as string,
+      )
+    } catch (_error) {
+      // Fall back to the defaults when settings storage is unavailable.
+    }
+    return languages
+  }
+
+  static async saveKoharuToken(
+    context: common.UIAbilityContext,
+    token: string,
+  ): Promise<void> {
+    const trimmed: string = token.trim()
+    const store: preferences.Preferences = await preferences.getPreferences(
+      context,
+      TranslationKeys.VISUAL_STORE,
+    )
+    if (trimmed.length === 0) {
+      store.deleteSync(TranslationKeys.COMIC_TRANSLATION_KOHARU_TOKEN)
+    } else {
+      store.putSync(TranslationKeys.COMIC_TRANSLATION_KOHARU_TOKEN, trimmed)
+    }
+    store.flushSync()
     ComicVisualProviderSettings.runtimeRevisionValue++
   }
 
@@ -201,20 +305,48 @@ export class ComicVisualProviderSettings {
   ): Promise<ComicVisualProviderSettingsSnapshot> {
     const store: preferences.Preferences = await preferences.getPreferences(
       context,
-      PROVIDER_STORE,
+      TranslationKeys.VISUAL_STORE,
     )
     const snapshot: ComicVisualProviderSettingsSnapshot =
       new ComicVisualProviderSettingsSnapshot()
-    snapshot.route = store.getSync(ROUTE_KEY, COMIC_VISUAL_ROUTE_LOCAL) as string
+    snapshot.route = store.getSync(
+      TranslationKeys.COMIC_TRANSLATION_VISUAL_ROUTE,
+      '',
+    ) as string
+    // Only installations predating the route picker inherit the old sidecar selection.
+    if (snapshot.route.length === 0) {
+      snapshot.route = (await MangaRenderingServiceSettings.load(context)).enabled
+        ? COMIC_VISUAL_ROUTE_SELF_HOSTED
+        : COMIC_VISUAL_ROUTE_LOCAL
+    }
+    snapshot.sourceLanguage = ComicTranslationLanguages.normalizeSource(
+      store.getSync(
+        TranslationKeys.COMIC_TRANSLATION_SOURCE_LANGUAGE,
+        COMIC_TRANSLATION_DEFAULT_SOURCE_LANGUAGE,
+      ) as string,
+    )
+    snapshot.targetLanguage = ComicTranslationLanguages.normalizeTarget(
+      store.getSync(
+        TranslationKeys.COMIC_TRANSLATION_TARGET_LANGUAGE,
+        CommentTranslationService.targetLanguage(),
+      ) as string,
+    )
     snapshot.multimodalTranslationEnabled = store.getSync(
-      MULTIMODAL_ASSIST_KEY,
+      TranslationKeys.COMIC_TRANSLATION_MULTIMODAL_ASSIST,
       true,
     ) as boolean
     snapshot.toriiModelId = store.getSync(
-      TORII_MODEL_KEY,
+      TranslationKeys.COMIC_TRANSLATION_TORII_MODEL,
       TORII_DEFAULT_MODEL_ID,
     ) as string
-    snapshot.toriiFontId = store.getSync(TORII_FONT_KEY, TORII_FONT_NOTO) as string
+    snapshot.toriiFontId = store.getSync(
+      TranslationKeys.COMIC_TRANSLATION_TORII_FONT,
+      TORII_FONT_NOTO,
+    ) as string
+    snapshot.koharuUrl = (store.getSync(
+      TranslationKeys.COMIC_TRANSLATION_KOHARU_URL,
+      '',
+    ) as string).trim()
     ComicVisualProviderSettings.retireLegacyByokSettings(store)
     try {
       snapshot.assertValid()
@@ -231,23 +363,51 @@ export class ComicVisualProviderSettings {
     snapshot.assertValid()
     const store: preferences.Preferences = await preferences.getPreferences(
       context,
-      PROVIDER_STORE,
+      TranslationKeys.VISUAL_STORE,
     )
-    store.putSync(ROUTE_KEY, snapshot.route)
-    store.putSync(MULTIMODAL_ASSIST_KEY, snapshot.multimodalTranslationEnabled)
-    store.putSync(TORII_MODEL_KEY, snapshot.toriiModelId)
-    store.putSync(TORII_FONT_KEY, snapshot.toriiFontId)
+    store.putSync(TranslationKeys.COMIC_TRANSLATION_VISUAL_ROUTE, snapshot.route)
+    store.putSync(
+      TranslationKeys.COMIC_TRANSLATION_SOURCE_LANGUAGE,
+      ComicTranslationLanguages.normalizeSource(snapshot.sourceLanguage),
+    )
+    store.putSync(
+      TranslationKeys.COMIC_TRANSLATION_TARGET_LANGUAGE,
+      ComicTranslationLanguages.normalizeTarget(snapshot.targetLanguage),
+    )
+    store.putSync(
+      TranslationKeys.COMIC_TRANSLATION_MULTIMODAL_ASSIST,
+      snapshot.multimodalTranslationEnabled,
+    )
+    store.putSync(TranslationKeys.COMIC_TRANSLATION_TORII_MODEL, snapshot.toriiModelId)
+    store.putSync(TranslationKeys.COMIC_TRANSLATION_TORII_FONT, snapshot.toriiFontId)
+    const koharuUrl: string = snapshot.koharuUrl.trim()
+    if (koharuUrl.length === 0) {
+      store.deleteSync(TranslationKeys.COMIC_TRANSLATION_KOHARU_URL)
+    } else {
+      store.putSync(TranslationKeys.COMIC_TRANSLATION_KOHARU_URL, koharuUrl)
+    }
     ComicVisualProviderSettings.deleteLegacyByokSettings(store)
     store.flushSync()
     ComicVisualProviderSettings.runtimeRevisionValue++
   }
 
   private static retireLegacyByokSettings(store: preferences.Preferences): void {
-    const billingMode: string = store.getSync(LEGACY_BILLING_MODE_KEY, '') as string
-    const provider: string = store.getSync(LEGACY_BYOK_PROVIDER_KEY, '') as string
-    const sourceProfile: string =
-      store.getSync(LEGACY_BYOK_SOURCE_PROFILE_KEY, '') as string
-    const model: string = store.getSync(LEGACY_BYOK_MODEL_KEY, '') as string
+    const billingMode: string = store.getSync(
+      TranslationKeys.COMIC_TRANSLATION_TORII_LEGACY_BILLING_MODE,
+      '',
+    ) as string
+    const provider: string = store.getSync(
+      TranslationKeys.COMIC_TRANSLATION_TORII_LEGACY_BYOK_PROVIDER,
+      '',
+    ) as string
+    const sourceProfile: string = store.getSync(
+      TranslationKeys.COMIC_TRANSLATION_TORII_LEGACY_BYOK_SOURCE_PROFILE,
+      '',
+    ) as string
+    const model: string = store.getSync(
+      TranslationKeys.COMIC_TRANSLATION_TORII_LEGACY_BYOK_MODEL,
+      '',
+    ) as string
     if (billingMode.length === 0 && provider.length === 0 &&
       sourceProfile.length === 0 && model.length === 0) {
       return
@@ -257,9 +417,9 @@ export class ComicVisualProviderSettings {
   }
 
   private static deleteLegacyByokSettings(store: preferences.Preferences): void {
-    store.deleteSync(LEGACY_BILLING_MODE_KEY)
-    store.deleteSync(LEGACY_BYOK_PROVIDER_KEY)
-    store.deleteSync(LEGACY_BYOK_SOURCE_PROFILE_KEY)
-    store.deleteSync(LEGACY_BYOK_MODEL_KEY)
+    store.deleteSync(TranslationKeys.COMIC_TRANSLATION_TORII_LEGACY_BILLING_MODE)
+    store.deleteSync(TranslationKeys.COMIC_TRANSLATION_TORII_LEGACY_BYOK_PROVIDER)
+    store.deleteSync(TranslationKeys.COMIC_TRANSLATION_TORII_LEGACY_BYOK_SOURCE_PROFILE)
+    store.deleteSync(TranslationKeys.COMIC_TRANSLATION_TORII_LEGACY_BYOK_MODEL)
   }
 }

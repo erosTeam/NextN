@@ -56,6 +56,8 @@ export class SafeModeGate {
       name === 'history' ||
       name === 'llmSourceManager' ||
       name === 'llmSourceDetail' ||
+      name === 'llmSourceModels' ||
+      name === 'llmModelPicker' ||
       name === 'mangaRenderingService' ||
       name === 'tagTranslationSettings' ||
       name === 'commentTranslationSettings' ||
