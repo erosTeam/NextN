@@ -295,9 +295,11 @@ export struct ReaderCropEditor {
     Button({ type: ButtonType.Capsule }) {
       Column({ space: 2 }) {
         SymbolGlyph(icon()).fontSize(20).fontColor([Color.White])
-        Text(AppStrings.get(label())).fontSize(11).fontColor(Color.White).maxLines(1)
+        Text(AppStrings.get(label())).fontSize(11).fontColor(Color.White).textAlign(TextAlign.Center)
+          .maxLines(2).minFontSize(ThemeTokens.FONT_SIZE_TINY).maxFontSize(11)
+          .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
       }
-    }.layoutWeight(1).height(52).backgroundColor(Color.Transparent)
+    }.layoutWeight(1).height(52).padding(0).backgroundColor(Color.Transparent)
       .enabled(enabled()).onClick((): void => { if (enabled()) action() }).accessibilityText(AppStrings.get(label()))
   }
 
@@ -360,7 +362,10 @@ export struct ReaderCropEditor {
           }
           this.CropAction((): string => 'common_save', (): Resource => $r('sys.symbol.checkmark'),
             (): boolean => this.dirty && !this.saving, (): void => { this.onSave(this.edits.copy()) })
-        }.width('94%').height(56).borderRadius(28).backgroundColor('#FF323236').margin({ top: 8, bottom: 8 })
+        }.width(ThemeTokens.readerToolbarWidth(this.pageCount > 1 ? 3 : 2))
+          .constraintSize({ maxWidth: '100%' }).alignSelf(ItemAlign.Center)
+          .padding({ left: ThemeTokens.READER_TOOLBAR_INSET, right: ThemeTokens.READER_TOOLBAR_INSET })
+          .height(56).borderRadius(28).backgroundColor('#FF323236').margin({ top: 8, bottom: 8 })
       }.width('100%').height('100%').padding({ top: this.topInset, bottom: this.bottomInset })
         .backgroundColor(Color.Black)
     }.width('100%').height('100%').id('nextn-reader-manual-crop-editor')

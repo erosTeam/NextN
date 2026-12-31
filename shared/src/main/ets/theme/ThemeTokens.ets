@@ -124,6 +124,15 @@ export class ThemeTokens {
 
   // Layout and interaction dimensions. Every tap target is at least 48vp.
   static readonly TITLE_BAR_HEIGHT: number = 56
+
+  // Match Koma's visible action slots so the pill stays compact on wide screens.
+  // Keep the bookmark count separate so changing the selection never moves the actions.
+  static readonly READER_TOOLBAR_INSET: number = ThemeTokens.SPACE_SM
+  static readonly READER_TOOLBAR_COUNT_WIDTH: number = 68
+  static readerToolbarWidth(actions: number, countWidth: number = 0): number {
+    return actions * 58 + ThemeTokens.READER_TOOLBAR_INSET * 2 + countWidth
+  }
+
   static readonly FLOATING_TAB_HEIGHT: number = 56
   // Root lists scroll beneath the HDS floating bar, so their tail must reserve
   // one tab height plus a readable gap rather than only generic page padding.
