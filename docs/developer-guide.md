@@ -131,7 +131,7 @@ entry（shell：HdsNavigation / HdsTabs / NavPathStack / 全部路由）
 | `LoadingFooter` | 固定的分页状态与重试位置 |
 | `NhArkWebSessionTransportHost` | 不可见的同源 ArkWeb 宿主，承载鉴权 v2 读取；调用方不能传任意 origin/UA/Cookie |
 
-横纵可拖动容器使用 `.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })`，短内容也能回弹。刷新骨架按 `onNativeSpringEdgesChange` 只让出接管边，保留半模态和次级网格、瀑布流的渐变模糊。连续阅读正文沿用跨章交接，紧凑弹窗仅防键盘溢出的自适应表单沿用原行为。浮动指示条随实际有符号偏移移动，业务锚点只用有效范围。
+横纵可拖动容器使用 `.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })`，短内容也能回弹。刷新骨架按 `onNativeSpringEdgesChange` 只让出接管边，保留半模态和次级网格、瀑布流的渐变模糊。连续阅读正文沿用跨章交接，紧凑弹窗仅防键盘溢出的自适应表单沿用原行为。浮动指示条随实际有符号偏移移动，业务锚点只用有效范围。瀑布流标签沿用 SELF_FIRST，滑到边缘后继续拖动可交给外层分页切分类。松手回弹本身不得改选。半模态列表上拉时仅在可展开的中档向外层交接，满档在原生渐变标题下回弹，下拉仍可交给弹窗。
 
 刷新或操作失败时保持已显示内容、列表高度与索引，禁止在正文临时插入错误文字或重试按钮。
 整页或原有独立状态区无法加载时沿用错误态，通用页面用 `PageErrorState`。已有内容时用短提示，需完整阅读的

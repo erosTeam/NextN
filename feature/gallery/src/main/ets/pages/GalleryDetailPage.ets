@@ -3285,6 +3285,7 @@ export struct GalleryDetailPage {
   @Builder
   private TagInfoSheet() {
     NextNModalScaffold({
+      expandable: true,
       title: AppStrings.get('gallery_tag_info_title'),
       showConfirmAction: false,
       closeInMenu: true,

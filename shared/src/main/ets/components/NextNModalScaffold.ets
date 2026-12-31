@@ -22,6 +22,9 @@ export struct NextNModalScaffold {
   @Param closeInMenu: boolean = false
   @Param footerReserveHeight: number = 0
   @Param contentOwnsScrolling: boolean = false
+  @Param expandable: boolean = false
+  private sheetHeightPx: number = 0
+  @Local private allowExpansion: boolean = false
   @Param scroller: Scroller = new Scroller()
   @Param closeIcon: Resource = $r('sys.symbol.xmark')
   @Param closeIconStyle: IconStyleMode = IconStyleMode.SMALL
@@ -79,7 +82,10 @@ export struct NextNModalScaffold {
           .cachedCount(3, true)
           .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
           .nestedScroll({
-            scrollForward: NestedScrollMode.SELF_FIRST,
+            // Hand off upward drags only while the sheet can expand. At full height the
+            // list must spring under the HDS title without pulling the title off screen.
+            scrollForward: this.allowExpansion ?
+              NestedScrollMode.SELF_FIRST : NestedScrollMode.SELF_ONLY,
             scrollBackward: NestedScrollMode.SELF_FIRST,
           })
         }
@@ -130,6 +136,15 @@ export struct NextNModalScaffold {
     }
     .width('100%')
     .height('100%')
+    .onSizeChange((_old: SizeOptions, size: SizeOptions): void => {
+      if (this.expandable) this.sheetHeightPx = this.getUIContext().vp2px(Number(size.height))
+    })
+    .onTouch((event: TouchEvent): void => {
+      if (!this.expandable || event.type !== TouchType.Down) return
+      // CONTINUOUS resizes during the drag. Switching ownership halfway cancels expansion.
+      // Sample the 60% MEDIUM detent once per gesture, allowing one pixel for rounding.
+      this.allowExpansion = this.sheetHeightPx <= this.layout.mainWindowHeightPx * 0.6 + 1
+    })
     .backgroundColor(AppPrompt.modalContentBackgroundColor(this.contentBackgroundColor))
   }
 

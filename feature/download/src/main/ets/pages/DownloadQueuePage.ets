@@ -655,6 +655,7 @@ export struct DownloadQueuePage {
   @Builder
   private BatchExportSheet() {
     NextNModalScaffold({
+      expandable: true,
       title: AppStrings.get('download_export_selected'),
       onClose: (): void => { this.batchExportSheetShown = false },
     }) {
