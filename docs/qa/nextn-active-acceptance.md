@@ -1,6 +1,17 @@
 # 当前运行验收
 
-## 裁边与单页书签悬浮栏宽度（2026-12-31，197 竖屏已验）
+本次同步界面的旧验收结论全部撤销。下方原始观察只用于历史对照，未列新证据的路径均待复验。
+
+## 同步重验（2026-12-31）
+
+197 的本次原片在 `.hvigor/outputs/ui-ace2/device197__ALN-AL80/not-applicable/portrait-1260x2720/qa/`。从下载进入阅读，safe 修正手势区重叠、长按删除颜色。night、touch 是短按不生效的反例。direct 短按第二项后计数从 1 变 2，反选回 1，空选 0，完成后可跳页。rows 仅证明该次有 15 张且末行可滚出，contrast 只验证了暗色空白区域。读回、补图、复杂背景的判断须另看后续批次。
+
+- 3f7eda132310 的 readback 由下载 #686744 新增 P2 后直接删除，退出菜单数为 0，重开为空。后段创建两项预设，脚本找错跟随全局的位置。manage 从「布局」恢复跟随全局，从我的 → 阅读 → 阅读预设将 78051 改名为 780513，将 78052 拖到首位，退出重进仍为首位，两项清除后返回显示未创建。
+- 未改 `NextE/scripts/test_page_bookmarks.mjs` 的任何预期。借用该脚本和内存 SQLite，将仓储、缩略图和文件实现切换为本仓三份源码。beforeRestore.log 与 afterRestore.log 记录第 65 行在恢复期间的快照读取由抛错到通过。此项不验证本仓数据库升级。snapshot/deferred.log 使用本仓代码、SQLite 和模拟的编码与文件操作，覆盖异步补图、恢复与去重、顺序读取及删除紧接读取。
+
+- 3b79e27b77bb 的 matrix 经 15 页连续收藏，darkfirst、darklast、lightfirst、lightlast 的图标和计数清晰，但原尺寸可见内部色块两侧垂直断开。该包只作反例。af866727deba 的 radius 从同一下载创建两张，darkfirst 观察外圈，darkblocked 点计数区仍为 1，darkboth 与 darkminus 点第二张后为 2 和 1，darkzero 删除禁用。系统返回直接关闭面板，darkdone 为阅读器，脚本随后查找 P1 失败。round 接原现场复原跟随系统，lightfirst 至 lightlast 复测，lightdone 留在普通图库。仅删除两张试加书签，reopened 为空，restored 恢复 46/46。此次两张下方为空，压图重测在 NextE 同实现的 237 上完成。
+
+## 裁边与单页书签悬浮栏宽度（2026-12-31，旧结论已撤销）
 
 197（ALN-AL80），1260×2720，密度 3.25。NextN 同签增量覆盖 debug 1.0.9（12），包 SHA-256 前缀 `73b473c3a610`。从普通下载已完成列表进入 #686744 第 2/2 页。原始证据在 `.hvigor/outputs/reader-toolbar-f885/device197__ALN-AL80/not-applicable/portrait-1260x2720/qa/` 的 `before`、`after` 和 `final`。
 

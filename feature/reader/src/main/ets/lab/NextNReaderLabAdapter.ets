@@ -119,6 +119,15 @@ export class NextNReaderLabAdapter implements ReaderCatalog, ReaderAssetProvider
     return this.details.get(work) ?? null
   }
 
+  // Retry a missing bookmark tile from the same local source only. Never
+  // schedule a network fetch, a variant or a new archive extraction here.
+  bookmarkFile(unit: ReaderUnitKey, index: number, pageKey: string): string {
+    const detail = this.details.get(unit.unit)
+    const page = detail?.pages[index]
+    if (!this.source.downloaded || !detail || !page || pageKey !== detail.id + ':' + page.number) return ''
+    return this.source.localPageUri(detail, index)
+  }
+
   transitionPage(work: string, sourceIndex: number): NhGalleryPage | null {
     return this.details.get(work)?.pages[sourceIndex]?.copy() ?? null
   }

@@ -1058,11 +1058,11 @@ export struct NextNReaderLabPage {
     const session = this.session
     if (!session || !this.request.productionSources || !this.request.progressReadWrite ||
       this.bookmarkChanges.restoring) return
-    const revision = this.bookmarkChanges.revision
+    const restore = PageBookmarkRepository.restoreRevision
     try {
       const rows = await PageBookmarkRepository.list(this.getUIContext().getHostContext() as common.UIAbilityContext,
         this.request.work)
-      if (session !== this.session || this.bookmarkChanges.restoring || revision !== this.bookmarkChanges.revision) return
+      if (session !== this.session || this.bookmarkChanges.restoring || restore !== PageBookmarkRepository.restoreRevision) return
       this.pageBookmarks = rows
       this.bookmarksLoaded = true
       const position = session.snapshot().observedPosition()
@@ -1190,6 +1190,12 @@ export struct NextNReaderLabPage {
         const uri = this.bookmarkSource(frame)
         await PageBookmarkRepository.add(context, source.work, pageIndex, frame.part.pageKey,
           (mark: PageBookmark): void => { void PageBookmarkThumbnail.fill(context, mark, uri) })
+        // Wait for at most one queued read. Other galleries and thumbnail writes
+        // must not keep this reader busy while a global revision keeps changing.
+        if (session === this.session && !this.pageBookmarks.some((mark: PageBookmark): boolean =>
+          mark.pageIndex === pageIndex)) {
+          await this.loadPageBookmarks()
+        }
       }
     } catch (_) {
       this.bookmarkError()
@@ -1199,7 +1205,18 @@ export struct NextNReaderLabPage {
   @Builder
   private BookmarkSheet() {
     PageBookmarkGallery({
+      blurEnabled: this.readerPresentation.readerControlBlur,
       marks: this.pageBookmarks,
+      missingImage: (mark: PageBookmark): void => {
+        const session = this.session
+        const unit = this.unitKey
+        const active = (): boolean => this.bookmarkSheetShown && this.writableBookmarks() &&
+          session === this.session && mark.gid === this.request.work && session?.snapshot().unit?.key.equals(unit) === true
+        if (!active()) return
+        const uri = this.adapter?.bookmarkFile(unit, mark.pageIndex, mark.pageKey)
+        if (uri) void PageBookmarkThumbnail.fill(this.getUIContext().getHostContext() as common.UIAbilityContext,
+          mark, uri, active)
+      },
       close: (): void => { this.bookmarkSheetShown = false },
       openPage: (mark: PageBookmark): void => {
         const state = this.session?.snapshot()
@@ -1301,6 +1318,7 @@ export struct NextNReaderLabPage {
     } else if (id === 'page-bookmarks') {
       if (this.writableBookmarks() && this.currentTranslationTarget(source, navigation, sourceIndex)) {
         this.bookmarkSheetShown = true
+        void this.loadPageBookmarks()
       }
     } else this.handleTranslationAction(id, source, navigation, sourceIndex)
   }

@@ -5321,6 +5321,10 @@
       "value": "{0} selected"
     },
     {
+      "name": "page_bookmark_selected_caption",
+      "value": "Selected"
+    },
+    {
       "name": "page_bookmark_done",
       "value": "Done"
     },

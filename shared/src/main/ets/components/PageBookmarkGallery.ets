@@ -6,28 +6,18 @@ import { AppPrompt } from '../utils/AppPrompt'
 import { PageBookmark, bookmarkImage } from '../storage/PageBookmarkFiles'
 import { PageBookmarkRepository, pageBookmarkChanges } from '../storage/PageBookmarkRepository'
 import { NextNModalScaffold } from './NextNModalScaffold'
-
-const BOOKMARK_ACTION_LABEL: LabelStyle = {
-  maxLines: 2,
-  minFontSize: ThemeTokens.FONT_SIZE_TINY,
-  maxFontSize: ThemeTokens.FONT_SIZE_META,
-  heightAdaptivePolicy: TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST,
-  textAlign: TextAlign.Center,
-}
-
-class BookmarkBarMaterial implements AttributeModifier<CommonAttribute> {
-  applyNormalAttribute(control: CommonAttribute): void {
-    if (deviceInfo.apiAvailable('26.0.0')) {
-      control.systemMaterial(AppPrompt.surfaceSystemMaterial())
-    } else {
-      control.backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-    }
-  }
-}
+import { BookmarkSelectionToolbar, bookmarkFeedback, bookmarkTransition, SELECTION_TOOLBAR_CLEARANCE } from './BookmarkSelectionToolbar'
+import { CutoutRect, viewportFromArea } from '../utils/ContentCutout'
+import { connectLayoutSafeArea, LayoutSafeAreaState } from '../state/LayoutSafeAreaState'
 
 @ComponentV2
 export struct PageBookmarkGallery {
+  @Param blurEnabled: boolean = true
+  @Local private listWidth: number = ThemeTokens.readerToolbarWidth(3, ThemeTokens.READER_TOOLBAR_COUNT_WIDTH)
+  private layout: LayoutSafeAreaState = connectLayoutSafeArea()
+  @Local private viewport: CutoutRect | undefined = undefined
   @Param marks: PageBookmark[] = []
+  @Event missingImage: (mark: PageBookmark) => void = () => {}
   @Event openPage: (mark: PageBookmark) => void = () => {}
   @Event close: () => void = () => {}
   @Local private selected: number[] = []
@@ -51,8 +41,14 @@ export struct PageBookmarkGallery {
   }
 
   private finish(): void {
-    this.selecting = false
-    this.selected = []
+    this.select([], false)
+  }
+
+  private select(pages: number[], active: boolean = true): void {
+    this.getUIContext().animateTo(bookmarkFeedback(), (): void => {
+      this.selected = pages
+      this.selecting = active
+    })
   }
 
   private tap(mark: PageBookmark): void {
@@ -61,8 +57,8 @@ export struct PageBookmarkGallery {
       this.openPage(mark)
       return
     }
-    this.selected = this.selected.includes(mark.pageIndex) ?
-      this.selected.filter((index: number): boolean => index !== mark.pageIndex) : this.selected.concat(mark.pageIndex)
+    this.select(this.selected.includes(mark.pageIndex) ?
+      this.selected.filter((index: number): boolean => index !== mark.pageIndex) : this.selected.concat(mark.pageIndex))
   }
 
   private async remove(marks: PageBookmark[]): Promise<void> {
@@ -84,10 +80,10 @@ export struct PageBookmarkGallery {
       MenuItem({ content: AppStrings.get('download_select') })
         .onClick((): void => {
           this.menuIndex = -1
-          this.selected = [mark.pageIndex]
-          this.selecting = true
+          this.select([mark.pageIndex])
         })
       MenuItem({ content: AppStrings.get('common_delete') })
+        .contentFontColor($r('app.color.page_bookmark_danger'))
         .onClick((): void => { this.menuIndex = -1; void this.remove([mark]) })
     }
   }
@@ -102,6 +98,9 @@ export struct PageBookmarkGallery {
       } else {
         SymbolGlyph($r('sys.symbol.bookmark')).fontSize(ThemeTokens.FONT_SIZE_H2)
           .fontColor([ThemeTokens.TEXT_TERTIARY]).align(Alignment.Center).width('100%').height('100%')
+          // The reader may already be several pages ahead. Ask only for
+          // visible placeholders and use the repository's exact-row guard.
+          .onVisibleAreaChange([0], (visible: boolean): void => { if (visible) this.missingImage(mark) })
       }
       Text('P' + (mark.pageIndex + 1))
         .fontSize(ThemeTokens.FONT_SIZE_CAPTION).fontWeight(FontWeight.Medium)
@@ -116,7 +115,7 @@ export struct PageBookmarkGallery {
             .fontColor([this.selected.includes(mark.pageIndex) ? ThemeTokens.BRAND : ThemeTokens.TEXT_SECONDARY])
             .backgroundColor(ThemeTokens.BG_PRIMARY).borderRadius(ThemeTokens.RADIUS_ROUND)
         }.alignItems(HorizontalAlign.End).width('100%').height('100%').padding(ThemeTokens.SPACE_XS)
-          .hitTestBehavior(HitTestMode.None)
+          .hitTestBehavior(HitTestMode.None).transition(bookmarkTransition())
       }
       // The outer columns are clipped at the viewport. Paint the whole stroke inside each tile.
       if (this.selecting && this.selected.includes(mark.pageIndex)) {
@@ -149,39 +148,6 @@ export struct PageBookmarkGallery {
     return result
   }
 
-  @Builder
-  private SelectionBar() {
-    Row() {
-      Text(AppStrings.format('page_bookmark_selected', [String(this.selected.length)]))
-        .fontSize(ThemeTokens.FONT_SIZE_META).fontColor(ThemeTokens.TEXT_PRIMARY)
-        .width(ThemeTokens.READER_TOOLBAR_COUNT_WIDTH).textAlign(TextAlign.Center)
-        .maxLines(2).minFontSize(ThemeTokens.FONT_SIZE_TINY).maxFontSize(ThemeTokens.FONT_SIZE_META)
-        .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
-      Button(AppStrings.get(this.selected.length === this.marks.length ? 'download_deselect_all' : 'download_select_all'))
-        .buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(ThemeTokens.FONT_SIZE_META)
-        .labelStyle(BOOKMARK_ACTION_LABEL).layoutWeight(1)
-        .padding(0).onClick((): void => {
-          this.selected = this.selected.length === this.marks.length ? [] :
-            this.marks.map((mark: PageBookmark): number => mark.pageIndex)
-        })
-      Button(AppStrings.get('common_delete'))
-        .buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(ThemeTokens.FONT_SIZE_META)
-        .labelStyle(BOOKMARK_ACTION_LABEL).layoutWeight(1)
-        .padding(0).fontColor(Color.Red)
-        .enabled(this.selected.length > 0).onClick((): void => {
-          void this.remove(this.marks.filter((mark: PageBookmark): boolean => this.selected.includes(mark.pageIndex)))
-        })
-      Button(AppStrings.get('page_bookmark_done'))
-        .buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(ThemeTokens.FONT_SIZE_META)
-        .labelStyle(BOOKMARK_ACTION_LABEL).layoutWeight(1)
-        .padding(0).onClick((): void => { this.finish() })
-    }.width(ThemeTokens.readerToolbarWidth(3, ThemeTokens.READER_TOOLBAR_COUNT_WIDTH))
-      .constraintSize({ maxWidth: '100%' }).height(ThemeTokens.TITLE_BAR_HEIGHT)
-      .padding({ left: ThemeTokens.READER_TOOLBAR_INSET, right: ThemeTokens.READER_TOOLBAR_INSET })
-      .borderRadius(ThemeTokens.RADIUS_ROUND).attributeModifier(new BookmarkBarMaterial())
-      .margin({ bottom: ThemeTokens.SPACE_SM }).enabled(!this.busy)
-  }
-
   build() {
     NextNModalScaffold({
       title: AppStrings.get('page_bookmarks'), showConfirmAction: false, contentOwnsScrolling: true,
@@ -208,13 +174,38 @@ export struct PageBookmarkGallery {
             }, (row: PageBookmark[]): string => JSON.stringify(row) +
               row.map((item: PageBookmark): string => bookmarkImage(this.filesDir, item) ? '1' : '0').join(''))
           }.width('100%').height('100%').scrollBar(BarState.Off)
-            .contentEndOffset(ThemeTokens.SPACE_XL + (this.selecting ? ThemeTokens.TITLE_BAR_HEIGHT : 0))
+            .contentEndOffset(ThemeTokens.SPACE_XL + this.layout.bottomAvoidHeight +
+              (this.selecting ? SELECTION_TOOLBAR_CLEARANCE : 0))
+            // Self-scrolling NextN sheets delegate side insets to their content.
+            .padding(this.layout.sidePadding(ThemeTokens.SPACE_MD, this.viewport, false))
             .onAreaChange((_old: Area, area: Area): void => {
-              const width = Number(area.width)
-              if (width > 0) this.columns = Math.max(3, Math.floor((width + ThemeTokens.SPACE_SM) / 112))
+              this.viewport = viewportFromArea(area)
+              const sides = this.layout.sidePadding(ThemeTokens.SPACE_MD, this.viewport, false)
+              const width = Number(area.width) - sides.left - sides.right
+              if (width > 0) {
+                this.listWidth = width
+                this.columns = Math.max(3, Math.floor((width + ThemeTokens.SPACE_SM) / 112))
+              }
             })
           if (this.selecting) {
-            this.SelectionBar()
+            // A modifier on the full-screen custom component wraps the transparent
+            // Stack in a hit-testable __Common__ that covers the bookmark tiles.
+            BookmarkSelectionToolbar({
+              busy: this.busy,
+              count: this.selected.length, total: this.marks.length, availableWidth: this.listWidth,
+              countText: AppStrings.format('page_bookmark_selected', [String(this.selected.length)]),
+              blurEnabled: this.blurEnabled, bottomInset: this.layout.bottomAvoidHeight,
+              toggleAll: (): void => {
+                if (this.selecting && !this.busy) this.select(this.selected.length === this.marks.length ? [] :
+                  this.marks.map((mark: PageBookmark): number => mark.pageIndex))
+              },
+              removeSelected: (): void => {
+                if (this.selecting && this.selected.length) {
+                  void this.remove(this.marks.filter((mark: PageBookmark): boolean => this.selected.includes(mark.pageIndex)))
+                }
+              },
+              done: (): void => { if (!this.busy) this.finish() },
+            })
           }
         }
       }.width('100%').height('100%')
