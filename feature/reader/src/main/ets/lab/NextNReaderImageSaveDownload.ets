@@ -1,4 +1,4 @@
-import { fileIo } from '@kit.CoreFileKit'
+import { fileIo, fileUri } from '@kit.CoreFileKit'
 import { StreamingHttpClient } from 'shared'
 
 /** Exact captured URI -> host-owned temporary path; no cache lookup or promotion. */
@@ -29,5 +29,29 @@ export class NextNReaderImageSaveDownload {
     } finally {
       if (file !== null) fileIo.closeSync(file)
     }
+  }
+}
+
+/** Private cache overflow may leave the displayed original as HTTPS. Only the
+ * temporary copy is ours to release. Downloaded and leased images stay in place. */
+export class NextNReaderImageFile {
+  private directory: string = ''
+  private path: string = ''
+
+  async prepare(uri: string, cacheDir: string): Promise<string> {
+    if (uri.startsWith('file://')) return new fileUri.FileUri(uri).path
+    if (uri.startsWith('/')) return uri
+    if (!uri.startsWith('https://')) throw new Error('reader_image_file_unavailable')
+    this.directory = fileIo.mkdtempSync(cacheDir + '/reader-image-XXXXXX')
+    this.path = this.directory + '/image'
+    await NextNReaderImageSaveDownload.download(uri, this.path)
+    return this.path
+  }
+
+  release(): void {
+    if (this.directory.length === 0) return
+    try { fileIo.unlinkSync(this.path) } catch (_) { /* The download may have failed before opening. */ }
+    try { fileIo.rmdirSync(this.directory) } catch (_) { console.warn('[NextNReader] image_cleanup_failed') }
+    this.directory = ''
   }
 }

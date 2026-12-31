@@ -104,7 +104,7 @@ export class NhReaderPresentation implements ReaderIndicatorValues {
   doubleTapIntervalMs: number = 300
   preloadWifiOnly: boolean = false
   volumeKeyReverse: boolean = false
-  smartKeyPageTurn: boolean = false
+  smartKeyPageTurn: boolean = true
   eyeGazePageTurn: boolean = false
   readerControlBlur: boolean = true
   showEnhancementIndicator: boolean = true

@@ -93,8 +93,10 @@ async function checkActions() {
   const action = compile(ui('ReaderHostAction'))
   const host = hostFixture(page, ['openHostSettings', 'closeHostSettings', 'hostRouteActive',
     'hostActions', 'translationActions', 'handleHostAction', 'handleTranslationAction', 'currentTranslationTarget',
+    'openManualCrop', 'manualCropMode', 'syncPreloadDepth', 'readerPreloadDepth',
     'toggleTranslationAuto', 'processingPreference', 'preloadAllowed', 'handleVariantSelection', 'pageIncluded', 'includePage', 'excludePage'],
-    ['hostSettings', 'active', 'hostActions', 'variantPolicy'], {
+    ['hostSettings', 'active', 'hostActions', 'variantPolicy', 'preloadDepth', 'temporaryVariantActive'], {
+      ...load('ReaderDisplayMap'), NhReaderMode: { PAGED_VERTICAL: 'vertical' }, isNhReaderContinuousMode: () => false,
       ...action, ...core, ...compile(ui('ReaderHostSettings')),
       ...compile(ui('ReaderHostActions'), { './ReaderHostAction': action }),
       ...compile(ui('ReaderVariantPolicy'), { '@reader-kit/core': core }),
@@ -126,6 +128,66 @@ async function checkActions() {
   host.labVisibility.foreground = true
 
   const key = new ReaderUnitKey('nh', '42', '42')
+  // Exercise both surface watchers. Native depth saturates before the file budget does.
+  const warmed = []
+  const session = new ReaderPagedSession({
+    async open(unit) { return new ReaderUnit(unit, 'book', 20) },
+    async page(unit, i) { return new ReaderPage(unit.key, 'page-' + i, i) },
+    adjacent: () => null,
+  }, { cancellationMode: 'consumer-only', async load(p) { return new ReaderAsset('file:///' + p.key) } },
+  { async preload(page) { warmed.push(page.sourceIndex) } })
+  Object.assign(host, { session, unitKey: key, gallerySettings: scope, adapter: {}, translationRequestedPages: [],
+    translationAutoFailedPages: [], autoReadStopRevision: 0, localGallery: false, wifi: false })
+  const originalRequest = host.request
+  host.request = { ...originalRequest, readingChrome: true }
+  const surface = hostFixture(ui('ReaderSurface'), ['syncProcessingPolicy', 'onPreloadDepthChanged'], [],
+    { ReaderProcessingPolicy })
+  Object.assign(surface, { session, temporaryVariantOverride: { revision: 0,
+    preference: (_scope, _index, _key, value) => value } })
+  session.setViewportActive(true)
+  session.setNeighborPreload(true)
+  async function changeDepth(depth, policyFirst = false) {
+    warmed.length = 0
+    host.readerPresentation.preloadPages = depth
+    host.syncPreloadDepth()
+    Object.assign(surface, { variantPolicy: host.inputs().variantPolicy, preloadDepth: host.inputs().preloadDepth })
+    if (!policyFirst) surface.onPreloadDepthChanged()
+    surface.syncProcessingPolicy(session.snapshot(), null)
+    if (policyFirst) surface.onPreloadDepthChanged()
+    await new Promise(resolve => setImmediate(resolve))
+    return warmed.slice().sort((a, b) => a - b)
+  }
+  await changeDepth(0)
+  await session.open(key)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(await changeDepth(5), [1, 2, 3, 4, 5])
+  assert.deepEqual(await changeDepth(10, true), [6, 7, 8, 9, 10])
+  assert.deepEqual(await changeDepth(0), [])
+  host.readerPresentation.preloadWifiOnly = true
+  assert.deepEqual(await changeDepth(10), [])
+  host.localGallery = true
+  assert.deepEqual(await changeDepth(10), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  host.readerPresentation.preloadWifiOnly = false
+
+  // A retained whole page can be shown before the new selection has a progress receipt.
+  const { ReaderDisplayPolicy } = load('ReaderDisplayMap')
+  session.setPolicy(Object.assign(new ReaderDisplayPolicy(), { layout: 'continuous' }))
+  await new Promise(resolve => setImmediate(resolve))
+  const frame = session.snapshot().frames[0]
+  session.reportPresentation(frame.slotId, frame.asset.assetRequestId, true, 800, 1200)
+  host.openHostSettings()
+  session.setViewportActive(false)
+  session.setProcessingActive(false)
+  session.setPolicy(new ReaderDisplayPolicy())
+  host.openManualCrop()
+  assert.equal(host.manualCropTarget.anchor.sourceIndexHint, 0)
+  assert.equal(host.readerSettingsSheetShown, false)
+  assert.equal(host.inputs().active, false)
+  assert.equal(host.inputs().temporaryVariantActive, true)
+  host.manualCropTarget = null
+  host.request = originalRequest
+  session.close()
+
   let confirm
   host.session = { snapshot: () => ({ phase: 'ready', unit: { key }, navigationRevision: 7, anchor: { sourceIndexHint: 0 } }) }
   host.getUIContext = () => ({ showAlertDialog(dialog) { confirm = dialog.secondaryButton.action } })

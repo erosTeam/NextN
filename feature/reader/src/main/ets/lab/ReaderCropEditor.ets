@@ -290,14 +290,15 @@ export struct ReaderCropEditor {
     }.width(this.imageWidth + HANDLE_SIZE).height(this.imageHeight + HANDLE_SIZE)
   }
 
-  @Builder private CropAction(label: string, icon: Resource, enabled: boolean, action: () => void) {
+  // The preview becomes editable after decode. Resolve the action state at render and at tap time.
+  @Builder private CropAction(label: () => string, icon: () => Resource, enabled: () => boolean, action: () => void) {
     Button({ type: ButtonType.Capsule }) {
       Column({ space: 2 }) {
-        SymbolGlyph(icon).fontSize(20).fontColor([Color.White])
-        Text(AppStrings.get(label)).fontSize(11).fontColor(Color.White).maxLines(1)
+        SymbolGlyph(icon()).fontSize(20).fontColor([Color.White])
+        Text(AppStrings.get(label())).fontSize(11).fontColor(Color.White).maxLines(1)
       }
     }.layoutWeight(1).height(52).backgroundColor(Color.Transparent)
-      .enabled(enabled).onClick(action).accessibilityText(AppStrings.get(label))
+      .enabled(enabled()).onClick((): void => { if (enabled()) action() }).accessibilityText(AppStrings.get(label()))
   }
 
   @Builder private ReaderHeader() {
@@ -350,15 +351,15 @@ export struct ReaderCropEditor {
             this.areaHeight = Number(size.height)
           })
         Row() {
-          this.CropAction(this.original ? 'reader_manual_crop_show_frame' : 'reader_manual_crop_show_original',
-            this.original ? $r('sys.symbol.crop') : $r('sys.symbol.arrow_outward_and_rectangle'),
-            this.editable(), (): void => { this.original = !this.original })
+          this.CropAction((): string => this.original ? 'reader_manual_crop_show_frame' : 'reader_manual_crop_show_original',
+            (): Resource => this.original ? $r('sys.symbol.crop') : $r('sys.symbol.arrow_outward_and_rectangle'),
+            (): boolean => this.editable(), (): void => { this.original = !this.original })
           if (this.pageCount > 1) {
-            this.CropAction('reader_manual_crop_stage_gallery', $r('sys.symbol.book'), this.editable(),
-              (): void => { this.stageGallery() })
+            this.CropAction((): string => 'reader_manual_crop_stage_gallery', (): Resource => $r('sys.symbol.book'),
+              (): boolean => this.editable(), (): void => { this.stageGallery() })
           }
-          this.CropAction('common_save', $r('sys.symbol.checkmark'), this.dirty && !this.saving,
-            (): void => { this.onSave(this.edits.copy()) })
+          this.CropAction((): string => 'common_save', (): Resource => $r('sys.symbol.checkmark'),
+            (): boolean => this.dirty && !this.saving, (): void => { this.onSave(this.edits.copy()) })
         }.width('94%').height(56).borderRadius(28).backgroundColor('#FF323236').margin({ top: 8, bottom: 8 })
       }.width('100%').height('100%').padding({ top: this.topInset, bottom: this.bottomInset })
         .backgroundColor(Color.Black)

@@ -1,5 +1,31 @@
 # 当前运行验收
 
+## 普通共享阅读器十二组同步（2026-12-31，197，分包验证）
+
+ALN-AL80 竖屏 1260×2720，NextN 1.0.9（12）debug，从下载已完成列表进入 #686744（共 2 页）。以下场景均在 `.hvigor/outputs/reader-sync-1231/qa75/device197__ALN-AL80/not-applicable/portrait-1260x2720/qa/`。三包同签覆盖二包，只增量复测下列路径。
+
+### 二包 `afaabdbdb671`
+
+- `press` 进度在第 1 页，长按可见的第 2 页，页面缩小浮起、背景虚化，取消后回位。`mark` 只收藏第 2 页，第 1 页仍可收藏，再长按第 2 页可取消并实际取消。`clear` 关闭阅读控件模糊后仍有聚焦和菜单。`copy` 双页选择右侧后出现复制成功提示。
+- `speed` 纵向连续匀速滚动在两页样本上移到末端。`neye` 开启眼动后申请相机权限，拒绝后显示不可用，`nstop/end` 关闭后提示消失。
+- `general` 仅 Wi-Fi、双击间隔和双击开关仍显示旧值，开启音量翻页后反转行仍灰。`switch/reload` 重开才显示仅 Wi-Fi 开、500 ms、双击关。`nentry` 连续切回单页，已显示第 1 页整图，点自定义裁边仍提示需完整单页。上述两处反例见三包复测。
+
+### 三包 `e50cd3ab8b31`（QA3）
+
+- `candidate` 从连续改为从左到右单页，选适应宽度、右侧起点，进入第 2 页裁边。`napply` 第 2 页套用画廊模板，第 1 页设单页例外，保存重开保留。`nreset` 核对例外后跟随全局，两页均恢复完整裁框。
+- `nfinalprefs` 同一面板内预载 5→10 页、仅 Wi-Fi 开启、双击间隔 500→300 ms、双击缩放关→开均即时回显。启用音量翻页并反转，面板内按音量减仍在第 2 页，关闭面板后减到第 1 页、加回第 2 页。关闭阅读控件模糊后图片信息卡为实色。
+- `ninfo` 第 2 页点 HD 临时切回原图，进入裁边直接取消。`before` 和 `after` 均显示第 2 页 WEBP 源图片 1280×1793，再点 HD，`verified` 显示 JPEG 增强图片 5040×7060。
+- `nclose` 跟随全局后读回预载 5 页、双击 300 ms、仅 Wi-Fi 关。双击实际放大，退回下载重进仍为第 2/2 页，正文与放大前一致，书内仍跟随全局，最后返回下载列表。`final/run-metadata.json` 记录清理本轮远端临时文件，末次读回 SLEEP、默认超时 120000 ms、覆盖值 10000 ms。`qa75/release-final.log` 记录 11:41:18 释租。
+
+### 验证边界与本地检查
+
+两页下载样本只验证了预载设置回显，未在机确认网络切换与远程预载量。硬件智控、振感、真人眼动、旧版阅读器面板挡键和跨应用粘贴的图片内容也未在机确认。相机仅测了拒权路径，获权后关闭眼动、离开阅读器或触发应用锁时能否停机仍待验证。
+
+本地结果见 `.hvigor/outputs/reader-sync-1231/qa3/suite-final.log` 和同目录日志。Kit 选测 117 项通过，宿主回放覆盖预载 5→10 补页、10→0 不再发出旧需求及策略更新顺序。29 个项目脚本中 23 个通过，以下 6 个与 `.hvigor/outputs/n12/` 二包基线同位失败，保留原断言。
+
+- `test_reader_auto_read_source_contract.mjs` 和 `test_reader_failure_presentation.mjs` 仍匹配旧的会话构造写法。`test_reader_root_entry_monitor_contract.mjs` 的两处入口监听匹配失败。`test_reader_super_resolution_recording_rehearsal_runtime.mjs` 未匹配到诊断参数传递。
+- `test_reader_trial_entry_host_runtime.mjs` 找不到 `ReaderEntryClaim` 源码片段。`test_reader_trial_entry_runtime.mjs` 第 3–15 子项读取未定义对象的 `copy` 时报错。
+
 ## 非全屏阅读状态栏图标（2026-12-31，237）
 
 从下载首行进入共享阅读器，展开竖屏 1320×2120，第 1/56 页。前后均为同签 debug 1.0.9（12），设置为黑色背景、全屏关闭。以下为北京时间。整屏原图和布局在 `.hvigor/outputs/nextn-koma/device237__VDE-AL00/unfolded/portrait-1320x2120/acceptance/`，各截图场景的回执为同目录 `run-metadata.json`。

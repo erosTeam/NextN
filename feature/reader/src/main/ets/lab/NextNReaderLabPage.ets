@@ -9,7 +9,7 @@ import { GazePageTurnController, GazeTurnUiState } from '../readerGaze/GazePageT
 import { GazePageTurnIndicator } from '../readerGaze/GazePageTurnIndicator'
 import { GazePhase } from '../readerGaze/GazePageTurnEngine'
 import { ReaderTurnAssist, ReaderTurnAssistControl } from '../components/ReaderTurnAssistControl'
-import { applyReaderMaterial, readerMenuOptions } from '../components/ReaderMenuOptions'
+import { applyReaderMaterial, applyReaderInformationMaterial, readerMenuOptions } from '../components/ReaderMenuOptions'
 import { ReaderManualCrop, ReaderCropEdits, ReaderCropPreview } from './ReaderManualCrop'
 import { ReaderCropEditor } from './ReaderCropEditor'
 import { ReaderEnhancementModelsState, ReaderSuperResolutionModelService, connectReaderEnhancementModels } from 'shared'
@@ -54,7 +54,7 @@ import { connectReaderPresentation, ReaderPresentationService, ReaderPresentatio
 import { NextNReaderOriginalProbeProvider } from './NextNReaderOriginalProbeProvider'
 import { NextNReaderOriginalProbeCatalog } from './NextNReaderOriginalProbeCatalog'
 import { ReaderSystemImageSaveHost } from '@reader-kit/ui'
-import { NextNReaderImageSaveDownload } from './NextNReaderImageSaveDownload'
+import { NextNReaderImageFile, NextNReaderImageSaveDownload } from './NextNReaderImageSaveDownload'
 import { connectThemeDisplay, NhReaderBackgroundMode, NhReaderMode, NhReaderSpreadLayout, ReaderSettingsRepository,
   NhReaderTapZoneResolver, isNhReaderContinuousMode, showNhReaderEntryDirection } from 'shared'
 import { NextNReaderInitialPolicy } from './NextNReaderInitialPolicy'
@@ -1112,6 +1112,9 @@ export struct NextNReaderLabPage {
     const blur = this.readerPresentation.readerControlBlur
     return {
       disableControlBlur: !blur,
+      applyInformationDialogSurface: (options: AlertDialogParam): void => {
+        applyReaderInformationMaterial(options, blur)
+      },
       resolveImageContextMenuOptions: (options: ContextMenuOptions): ContextMenuOptions => {
         // ReaderChrome passes through the dismissal bound by resolveMenuOptions for this press.
         applyReaderMaterial(options, blur)
@@ -1221,6 +1224,7 @@ export struct NextNReaderLabPage {
     if (!state || !state.unit?.key.equals(source) || state.navigationRevision !== navigation ||
       state.anchor?.sourceIndexHint !== index) return
     this.copyBusy = true
+    const local = new NextNReaderImageFile()
     try {
       let choice: ReaderImageSaveChoice = 'current'
       if (state.policy.layout === 'spread' && state.frames.length === 2) {
@@ -1241,10 +1245,14 @@ export struct NextNReaderLabPage {
       const current = (): boolean => {
         if (this.session !== session || !this.readerInputActive()) return false
         const next = snapshot()
-        return next !== null && ReaderImageSaveTarget.from(next, choice)?.equals(target) === true
+        return next !== null && next.topologyRevision === state.topologyRevision &&
+          ReaderImageSaveTarget.from(next, choice)?.equals(target) === true
       }
       if (!current()) return
-      const file = await fileIo.open(target.items[0].uri, fileIo.OpenMode.READ_ONLY)
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+      const path = await local.prepare(target.items[0].uri, context.cacheDir)
+      if (!current()) return
+      const file = await fileIo.open(path, fileIo.OpenMode.READ_ONLY)
       try {
         const decoder = image.createImageSource(file.fd)
         try {
@@ -1263,6 +1271,7 @@ export struct NextNReaderLabPage {
     } catch (_) {
       if (this.session === session && this.readerInputActive()) this.showHostActionUnavailable('reader_page_image_action_failed')
     } finally {
+      local.release()
       this.copyBusy = false
     }
   }
@@ -1562,12 +1571,29 @@ export struct NextNReaderLabPage {
   private syncPreloadNetwork(): void {
     this.preloadMonitor?.dispose()
     this.preloadMonitor = null
+    this.wifi = false
     if (this.volumeDisposed || !this.presentationReady || !this.readerPresentation.preloadWifiOnly) return
     this.preloadMonitor = new ReaderPreloadNetworkMonitor((wifi: boolean): void => { this.wifi = wifi })
   }
 
   private preloadAllowed(): boolean {
     return !this.readerPresentation.preloadWifiOnly || this.wifi || this.localGallery
+  }
+
+  private readerPreloadDepth(): number {
+    return this.preloadAllowed() ? this.readerPresentation.preloadPages : 0
+  }
+
+  @Monitor('readerPresentation.preloadPages', 'readerPresentation.preloadWifiOnly', 'wifi', 'localGallery')
+  private syncPreloadDepth(): void {
+    const session = this.session
+    if (!session || this.volumeDisposed || this.closeRequested || this.hostClosing || !this.request.readingChrome) return
+    const depth = this.readerPreloadDepth()
+    // Native reconciliation reads the file budget. Above the native cap only a
+    // processing policy refresh can add or retire the remaining file requests.
+    session.setPreloadDepth(depth)
+    session.setPagedPreloadDepth(depth)
+    this.translationPreferenceRevision += 1
   }
 
   @Local private autoScrollEnabled: boolean = false
@@ -1585,7 +1611,8 @@ export struct NextNReaderLabPage {
     (): boolean => !this.turnAssistMenuShown && this.input.move('next'), (): boolean => this.gazeAdmitted())
 
   private smartKeyAdmitted(): boolean {
-    return this.readerInputActive() && !this.turnAssistMenuShown && this.readerPresentation.smartKeyPageTurn
+    return this.presentationReady && this.readerInputActive() && !this.turnAssistMenuShown &&
+      this.readerPresentation.smartKeyPageTurn
   }
 
   private gazeRequested(): boolean {
@@ -1593,7 +1620,7 @@ export struct NextNReaderLabPage {
   }
 
   private gazeAdmitted(): boolean {
-    return this.request.productionSources === true && this.readerInputActive() && this.gazeRequested()
+    return this.request.productionSources === true && this.presentationReady && this.readerInputActive() && this.gazeRequested()
   }
 
   @Monitor('readerPresentation.eyeGazePageTurn')
@@ -1758,17 +1785,24 @@ export struct NextNReaderLabPage {
     if (!this.session || !this.adapter || !this.readerSettingsSheetShown || !this.hostRouteActive() ||
       this.hostClosing || this.closeRequested || !this.labVisibility.foreground) return
     const snapshot = this.session.snapshot()
-    const observed = snapshot.observedPosition()
-    const frame = snapshot.frames.find((item: ReaderPagedFrame): boolean => item.part.fragment === 'whole' &&
-      item.part.sourceIndex === observed?.anchor.sourceIndexHint && item.asset.phase === 'displayed')
+    // A layout switch can retain the displayed page while the sheet suspends viewport
+    // confirmation. Use the selected whole frame for edits, leaving progress untouched.
+    const anchor = snapshot.anchor
+    const frame = snapshot.frames.find((item: ReaderPagedFrame): boolean =>
+      item.part.fragment === 'whole' && item.part.sourceIndex === anchor?.sourceIndexHint &&
+      item.asset.kind === 'original' && item.asset.hasDisplayedPixels())
     const page = frame?.asset.page
-    if (!page || !snapshot.unit?.key.equals(page.unit) || !this.manualCropMode() ||
+    if (!anchor || !frame || !page || snapshot.phase !== 'ready' || !snapshot.unit?.key.equals(this.unitKey) ||
+      !this.unitKey.equals(anchor.unit) || !this.unitKey.equals(page.unit) || !this.unitKey.equals(frame.part.unit) ||
+      page.key !== frame.part.pageKey || page.sourceIndex !== anchor.sourceIndexHint ||
+      (anchor.pageKey !== null && anchor.pageKey !== page.key) || !this.manualCropMode() ||
       snapshot.policy.layout !== 'single' || snapshot.policy.automaticPaging || readerPolicyRotatesPage(snapshot.policy, page)) {
       this.showHostActionUnavailable('reader_manual_crop_unavailable')
       return
     }
     this.manualCropDirty = false
     this.manualCropTarget = snapshot
+    this.autoReadStopRevision += 1
     this.closeHostSettings()
   }
 
@@ -1814,7 +1848,7 @@ export struct NextNReaderLabPage {
 
   @Builder private ManualCropOverlay(target: ReaderPagedSnapshot, unit: ReaderUnit, adapter: NextNReaderLabAdapter) {
     ReaderCropEditor({
-      pageIndex: target.observedPosition()?.anchor.sourceIndexHint ?? 0, pageCount: unit.pageCount,
+      pageIndex: target.anchor!.sourceIndexHint, pageCount: unit.pageCount,
       saved: this.manualCrop, saving: this.manualCropSaving, canvasColor: this.readerCanvasBackground(),
       canvasInk: this.readerCanvasForeground(),
       topInset: this.safeArea.topAvoidHeight, bottomInset: this.safeArea.bottomAvoidHeight,
@@ -1893,7 +1927,7 @@ export struct NextNReaderLabPage {
               initialChromeVisible: false,
               chromeRepublishToken: this.chromeRepublishToken,
               pageTurnAnimation: this.labRequest?.pageTurnAnimationOverride ?? this.readerPresentation.pageTurnAnimation,
-              preloadDepth: this.preloadAllowed() ? this.readerPresentation.preloadPages : 0,
+              preloadDepth: this.readerPreloadDepth(),
               variantPolicy: new ReaderVariantPolicy(new ReaderVariantPreference(
                 this.enhancementEnabled() ? 'enhanced' : 'default',
                 this.superResolutionIdentity()), this.translationPreferenceRevision,
@@ -1960,8 +1994,9 @@ export struct NextNReaderLabPage {
               openingPreview: this.openingPreview(),
               active: this.hostRouteActive() && this.labVisibility.foreground && !this.readerSettingsSheetShown &&
                 !this.bookmarkSheetShown && this.manualCropTarget === null,
+              // Crop is a transient overlay like settings. Only leaving the live reader retires temporary HD.
               temporaryVariantActive: this.hostRouteActive() && this.labVisibility.foreground &&
-                this.manualCropTarget === null && !this.closeRequested && !this.hostClosing,
+                !this.closeRequested && !this.hostClosing,
               closing: this.closeRequested || this.hostClosing,
               windowPresentation: this.ownsTrialWindow() ? this.trialWindow.presentation : this.windowPresentation,
               windowFullscreen: this.readerPresentation.fullscreen, windowCanvasDark: this.windowCanvasDark(),

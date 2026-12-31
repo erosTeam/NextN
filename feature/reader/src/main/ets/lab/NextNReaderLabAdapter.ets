@@ -1,4 +1,5 @@
 import { image } from '@kit.ImageKit'
+import { NextNReaderImageFile } from './NextNReaderImageSaveDownload'
 import { ReaderProcessingCancellation } from '@reader-kit/core'
 import { ReaderCropRule, ReaderCropPreview, readerCropMatchesPageShape } from './ReaderManualCrop'
 import { common } from '@kit.AbilityKit'
@@ -178,19 +179,26 @@ export class NextNReaderLabAdapter implements ReaderCatalog, ReaderAssetProvider
   async cropPreview(unit: ReaderUnit, index: number, cancellation: ReaderCancellation): Promise<ReaderCropPreview> {
     const page = await this.page(unit, index, cancellation)
     const asset = await this.load(page, 'original', cancellation, false)
+    const local = new NextNReaderImageFile()
     try {
       cancellation.check()
-      const file = await fileIo.open(asset.uri, fileIo.OpenMode.READ_ONLY)
+      const path = await local.prepare(asset.uri, this.context.cacheDir)
+      cancellation.check()
+      const file = await fileIo.open(path, fileIo.OpenMode.READ_ONLY)
       try {
         const source = image.createImageSource(file.fd)
         try {
           const size = (await source.getImageInfo()).size
           cancellation.check()
           if (size.width <= 0 || size.height <= 0) throw new Error('reader_crop_missing_size')
-          return new ReaderCropPreview(asset.uri, page.key, size.width, size.height, (): void => { asset.release() })
+          return new ReaderCropPreview(fileUri.getUriFromPath(path), page.key, size.width, size.height, (): void => {
+            local.release()
+            asset.release()
+          })
         } finally { await source.release() }
       } finally { await fileIo.close(file) }
     } catch (error) {
+      local.release()
       asset.release()
       throw error as Error
     }
@@ -205,7 +213,7 @@ export class NextNReaderLabAdapter implements ReaderCatalog, ReaderAssetProvider
     const detail = this.details.get(page.unit.unit)
     const source = detail?.pages[page.sourceIndex]
     if (detail === undefined || source === undefined) throw new Error('missing_nh_preload_asset')
-    if (this.source.localPageUri(detail, page.sourceIndex).length > 0) {
+    if (this.source.localPageUri(detail, page.sourceIndex).length > 0 || this.source.downloaded) {
       console.info(`[NextNReaderPreload] source=${page.sourceIndex} result=local-skip`)
       return
     }

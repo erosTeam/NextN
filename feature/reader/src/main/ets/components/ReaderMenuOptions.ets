@@ -18,3 +18,11 @@ export function readerMenuOptions(options: MenuOptions, blur: boolean): MenuOpti
   applyReaderMaterial(options, blur)
   return options
 }
+
+// Keep the native information dialog defaults unless the reader explicitly disables blur.
+export function applyReaderInformationMaterial(options: AlertDialogParam, blur: boolean): void {
+  if (blur) return
+  if (deviceInfo.apiAvailable('26.0.0')) options.systemMaterial = uiMaterial.Material.empty
+  options.backgroundBlurStyle = BlurStyle.NONE
+  options.backgroundColor = $r('sys.color.background_primary')
+}

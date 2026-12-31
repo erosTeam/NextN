@@ -3807,11 +3807,11 @@ export struct SettingsPage {
     } else if (key === 'paged-settings_reader_page_gap') {
       this.GapRow(false)
     } else if (key === 'reader_image_scale_type') {
-      this.ReaderChoice(key, SCALE_LABELS, this.readerPresentation.imageScaleType, (selected: number): void => {
+      this.ReaderChoice(key, SCALE_LABELS, (): number => this.readerPresentation.imageScaleType, (selected: number): void => {
         this.updateReaderOption((value: NhReaderPresentation): void => { value.imageScaleType = selected })
       })
     } else if (key === 'reader_zoom_start') {
-      this.ReaderChoice(key, START_LABELS, this.readerPresentation.zoomStart, (selected: number): void => {
+      this.ReaderChoice(key, START_LABELS, (): number => this.readerPresentation.zoomStart, (selected: number): void => {
         this.updateReaderOption((value: NhReaderPresentation): void => { value.zoomStart = selected })
       })
     } else if (key === 'reader_manual_crop') {
@@ -3995,7 +3995,7 @@ export struct SettingsPage {
         },
       })
     } else if (key === 'reader_control_blur') {
-      this.ReaderSwitch(key, this.readerPresentation.readerControlBlur, (checked: boolean): void => {
+      this.ReaderSwitch(key, (): boolean => this.readerPresentation.readerControlBlur, (checked: boolean): void => {
         this.updateReaderOption((value: NhReaderPresentation): void => { value.readerControlBlur = checked })
       })
     }
@@ -4141,23 +4141,23 @@ export struct SettingsPage {
         },
       })
     } else if (key === 'reader_double_tap_zoom_title') {
-      this.ReaderSwitch(key, this.readerPresentation.doubleTapZoomEnabled, (checked: boolean): void => {
+      this.ReaderSwitch(key, (): boolean => this.readerPresentation.doubleTapZoomEnabled, (checked: boolean): void => {
         this.updateReaderOption((value: NhReaderPresentation): void => { value.doubleTapZoomEnabled = checked })
       })
     } else if (key === 'reader_double_tap_interval_title') {
-      this.ReaderChoice(key, [], this.readerPresentation.doubleTapIntervalMs, (selected: number): void => {
+      this.ReaderChoice(key, [], (): number => this.readerPresentation.doubleTapIntervalMs, (selected: number): void => {
         this.updateReaderOption((value: NhReaderPresentation): void => { value.doubleTapIntervalMs = selected })
       })
     } else if (key === 'settings_row_reader_volume_key_behavior_title') {
-      this.ReaderSwitch(key, this.readerPresentation.volumeKeyReverse, (checked: boolean): void => {
+      this.ReaderSwitch(key, (): boolean => this.readerPresentation.volumeKeyReverse, (checked: boolean): void => {
         this.updateReaderOption((value: NhReaderPresentation): void => { value.volumeKeyReverse = checked })
-      }, '', this.readerPresentation.volumeKeyTurn)
+      }, '', (): boolean => this.readerPresentation.volumeKeyTurn)
     } else if (key === 'settings_row_reader_eye_gaze_page_turn_title') {
-      this.ReaderSwitch(key, this.readerPresentation.eyeGazePageTurn, (checked: boolean): void => {
+      this.ReaderSwitch(key, (): boolean => this.readerPresentation.eyeGazePageTurn, (checked: boolean): void => {
         this.updateReaderOption((value: NhReaderPresentation): void => { value.eyeGazePageTurn = checked })
       }, 'settings_row_reader_eye_gaze_page_turn_detail')
     } else if (key === 'settings_row_reader_smart_key_title') {
-      this.ReaderSwitch(key, this.readerPresentation.smartKeyPageTurn, (checked: boolean): void => {
+      this.ReaderSwitch(key, (): boolean => this.readerPresentation.smartKeyPageTurn, (checked: boolean): void => {
         this.updateReaderOption((value: NhReaderPresentation): void => { value.smartKeyPageTurn = checked })
       }, 'settings_row_reader_smart_key_detail')
     }
@@ -4219,7 +4219,7 @@ export struct SettingsPage {
         accessibilityLabel: AppStrings.format('settings_reader_preload_pages_a11y', [this.readerPreloadLabel()]),
       })
     } else if (key === 'reader_preload_wifi_title') {
-      this.ReaderSwitch(key, this.readerPresentation.preloadWifiOnly, (checked: boolean): void => {
+      this.ReaderSwitch(key, (): boolean => this.readerPresentation.preloadWifiOnly, (checked: boolean): void => {
         this.updateReaderOption((value: NhReaderPresentation): void => { value.preloadWifiOnly = checked })
       }, 'reader_preload_wifi_detail')
     }
@@ -4235,32 +4235,34 @@ export struct SettingsPage {
       .catch((): void => { this.readerWriteFailed() })
   }
 
+  // @Builder 的普通值参数只保留建行时的值。控件、菜单和事件都要读同一份实时状态，
+  // 包括跟随全局后的回填，以及音量翻页开关对反转行的即时影响。
   @Builder
-  private ReaderSwitch(key: string, enabled: boolean, change: (checked: boolean) => void,
-    detail: string = '', available: boolean = true) {
+  private ReaderSwitch(key: string, checkedNow: () => boolean, change: (checked: boolean) => void,
+    detail: string = '', available: () => boolean = (): boolean => true) {
     NextNListRow({ title: AppStrings.get(key), subtitle: detail ? AppStrings.get(detail) : '',
-      subtitleMaxLines: 3, checked: enabled, hasSwitch: true, isEnabled: available, showChevron: false,
-      onAction: (): void => { if (available) change(!enabled) },
-      onSwitchChange: (checked: boolean): void => { if (available && enabled !== checked) change(checked) } })
+      subtitleMaxLines: 3, checked: checkedNow(), hasSwitch: true, isEnabled: available(), showChevron: false,
+      onAction: (): void => { if (available()) change(!checkedNow()) },
+      onSwitchChange: (checked: boolean): void => { if (available() && checkedNow() !== checked) change(checked) } })
   }
 
   @Builder
-  private ReaderChoiceMenu(labels: string[], current: number, change: (value: number) => void,
+  private ReaderChoiceMenu(labels: string[], current: () => number, change: (value: number) => void,
     select: (action: () => void) => void) {
     Menu() {
       ForEach(labels.length ? labels.map((_label: string, i: number): number => i + 1) : DOUBLE_TAP_INTERVALS,
         (value: number) => {
           MenuItem({ content: labels.length ? AppStrings.get(labels[value - 1]) : value + ' ms',
-            symbolEndIcon: current === value ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined })
-            .onClick((): void => { select((): void => { if (current !== value) change(value) }) })
+            symbolEndIcon: current() === value ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined })
+            .onClick((): void => { select((): void => { if (current() !== value) change(value) }) })
         }, (value: number): string => value.toString())
     }
   }
 
   @Builder
-  private ReaderChoice(key: string, labels: string[], current: number, change: (value: number) => void) {
+  private ReaderChoice(key: string, labels: string[], current: () => number, change: (value: number) => void) {
     NextNListRow({ title: AppStrings.get(key), trailingDropdown: true, dropdownMenuEnabled: true,
-      trailingText: labels.length ? AppStrings.get(labels[current - 1]) : current + ' ms',
+      trailingText: labels.length ? AppStrings.get(labels[current() - 1]) : current() + ' ms',
       dropdownMenuBuilder: (select: (action: () => void) => void): void => {
         this.ReaderChoiceMenu(labels, current, change, select)
       } })

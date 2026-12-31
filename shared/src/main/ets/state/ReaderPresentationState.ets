@@ -34,7 +34,7 @@ export class ReaderPresentationState implements ReaderIndicatorValues {
   @Trace doubleTapIntervalMs: number = 300
   @Trace preloadWifiOnly: boolean = false
   @Trace volumeKeyReverse: boolean = false
-  @Trace smartKeyPageTurn: boolean = false
+  @Trace smartKeyPageTurn: boolean = true
   @Trace eyeGazePageTurn: boolean = false
   @Trace readerControlBlur: boolean = true
   @Trace showEnhancementIndicator: boolean = true

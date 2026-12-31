@@ -60,7 +60,7 @@ vm.runInNewContext(ts.transpileModule(source, {
     ReaderFileInformation: class { constructor() {} } }
   if (name === 'shared') return shared
   if (name === './NextNReaderFailure') return { NextNReaderFailure: { from: () => ({}) } }
-  if (name === './NextNReaderProgressPersistence') return {}
+  if (name === './NextNReaderProgressPersistence' || name === './NextNReaderImageSaveDownload') return {}
   if (name === './NextNReaderDataSource') return { NextNNetworkReaderDataSource: class {} }
   assert.fail(`unexpected import ${name}`)
 } })

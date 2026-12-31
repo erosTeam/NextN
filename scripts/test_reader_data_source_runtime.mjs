@@ -124,12 +124,12 @@ const pageSource = fs.readFileSync(
 const core = load('ReaderSession')
 const { ReaderPagedSession } = load('ReaderPagedSession')
 const adapter = compile(adapterSource, {
-  '@kit.ImageKit': {}, './ReaderManualCrop': {},
+  '@kit.ImageKit': {}, './ReaderManualCrop': {}, './NextNReaderImageSaveDownload': {},
   '@kit.ArkData': {}, '@kit.CoreFileKit': {}, '@kit.ShareKit': {}, '@reader-kit/ui': {},
   '@reader-kit/core': core, shared, './NextNReaderFailure': {}, './NextNReaderDataSource': dataSource,
 })
 class Stub {}
-const host = hostFixture(pageSource, ['aboutToAppear', 'ownsTrialWindow', 'preloadAllowed'], ['preloadDepth'], {
+const host = hostFixture(pageSource, ['aboutToAppear', 'ownsTrialWindow', 'preloadAllowed', 'readerPreloadDepth'], ['preloadDepth'], {
   readerRemotePreloadAllowed: wifiOnly => !wifiOnly,
   ...adapter, ...dataSource, ...core, ReaderPagedSession,
   connectReaderOverlayNavigation: () => ({ consumeDetailSeed: () => null }),

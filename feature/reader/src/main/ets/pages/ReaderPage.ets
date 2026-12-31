@@ -3163,7 +3163,8 @@ export struct ReaderPage {
     }
   }
 
-  @Monitor('readerPresentation.volumeKeyTurn')
+  @Monitor('readerPresentation.volumeKeyTurn', 'readerSettingsSheetShown', 'readerOverflowMenuShown',
+    'readerSaveSpreadMenuShown', 'displayRouteActive', 'displayVisibility.foreground')
   onReaderVolumeKeyPresentationChanged(): void {
     if (this.readerPresentationReady) {
       this.syncVolumeKeyConsumer()
@@ -5243,9 +5244,16 @@ export struct ReaderPage {
     }
   }
 
+  // Release system keys under the sheet and recheck queued callbacks before moving the page.
+  private volumeKeysActive(): boolean {
+    return this.readerPresentationReady && this.readerPresentation.volumeKeyTurn && this.displayRouteActive &&
+      this.displayVisibility.foreground && !this.readerClosing && !this.readerSettingsSheetShown &&
+      !this.readerOverflowMenuShown && !this.readerSaveSpreadMenuShown
+  }
+
   /** By default volume down advances and volume up returns, only while this route is foreground. */
   private turnByVolumeKeyCode(keyCode: number): void {
-    if (!this.readerPresentation.volumeKeyTurn || !this.isReaderReadyForCurrentGallery || this.zoomedPageIndex >= 0) {
+    if (!this.volumeKeysActive() || !this.isReaderReadyForCurrentGallery || this.zoomedPageIndex >= 0) {
       return
     }
     const forward: number = this.readerPresentation.volumeKeyReverse ? -1 : 1
@@ -5264,7 +5272,7 @@ export struct ReaderPage {
   }
 
   private syncVolumeKeyConsumer(): void {
-    if (!this.readerPresentation.volumeKeyTurn) {
+    if (!this.volumeKeysActive()) {
       this.unregisterVolumeKeyConsumer()
       return
     }
@@ -5276,12 +5284,12 @@ export struct ReaderPage {
       return
     }
     const downCallback: (event: InputConsumerKeyEvent) => void = (event: InputConsumerKeyEvent): void => {
-      if (event.action === Action.DOWN) {
+      if (this.volumeDownConsumer === downCallback && event.action === Action.DOWN) {
         this.turnByVolumeKeyCode(KeyCode.KEYCODE_VOLUME_DOWN)
       }
     }
     const upCallback: (event: InputConsumerKeyEvent) => void = (event: InputConsumerKeyEvent): void => {
-      if (event.action === Action.DOWN) {
+      if (this.volumeUpConsumer === upCallback && event.action === Action.DOWN) {
         this.turnByVolumeKeyCode(KeyCode.KEYCODE_VOLUME_UP)
       }
     }
@@ -5309,6 +5317,10 @@ export struct ReaderPage {
       if (this.volumeDownConsumer !== null) {
         inputConsumer.off('keyPressed', this.volumeDownConsumer)
       }
+    } catch (error) {
+      console.warn(`Unable to unregister Reader volume down: ${(error as Error).message}`)
+    }
+    try {
       if (this.volumeUpConsumer !== null) {
         inputConsumer.off('keyPressed', this.volumeUpConsumer)
       }
