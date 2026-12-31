@@ -416,7 +416,9 @@ export struct GalleryThumbnailGridContent {
 
   private onViewportScrolled(): void {
     if (this.updatingViewport) return
-    const offset = Math.max(0, currentScrollOffsetY(this.scroller))
+    // Elastic travel must not move the saved reading point beyond the last row.
+    const offset = Math.max(0, Math.min(currentScrollOffsetY(this.scroller),
+      this.totalContentHeight() - this.viewportHeight))
     const userScroll = this.pendingUserScroll
     this.pendingUserScroll = false
     const ui = this.getUIContext()

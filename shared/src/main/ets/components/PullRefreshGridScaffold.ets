@@ -62,6 +62,7 @@ export struct PullRefreshGridScaffold {
   @Param controller: NextNPullRefreshController = new NextNPullRefreshController()
   @Param refreshEnabled: boolean = true
   @Local scrollEnabled: boolean = true
+  @Local private nativeEdges: number = EffectEdge.START | EffectEdge.END
   @Event onRefresh?: () => Promise<void>
   @Event onBottomRefresh?: () => Promise<void>
   @Event canStartBottomRefresh?: () => boolean
@@ -96,6 +97,7 @@ export struct PullRefreshGridScaffold {
         }
         return false
       },
+      onNativeSpringEdgesChange: (edges: number): void => { this.nativeEdges = edges },
       onScrollEnableChange: (enabled: boolean): void => {
         this.scrollEnabled = enabled
       },
@@ -116,8 +118,9 @@ export struct PullRefreshGridScaffold {
       .width('100%')
       .height('100%')
       .padding(this.contentSides())
-      // The outer PullRefresh state machine owns edge feedback.
-      .edgeEffect(EdgeEffect.None)
+      // PullRefresh only reserves the edge it currently owns.
+      .edgeEffect(this.nativeEdges === 0 ? EdgeEffect.None : EdgeEffect.Spring,
+        { alwaysEnabled: true, effectEdge: this.nativeEdges || EffectEdge.END })
       .clip(false)
       .gesture(
         PinchGesture({ fingers: 2 })

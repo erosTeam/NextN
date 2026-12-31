@@ -28,7 +28,7 @@ export struct SecondaryListScaffold {
   @Param topPadding: number = 0
   @Param bottomPadding: number = ThemeTokens.LIST_BOTTOM_PADDING
   @Param stickyHeaders: boolean = false
-  @Param alwaysEnableEdgeSpring: boolean = false
+  @Param alwaysEnableEdgeSpring: boolean = true
   @Param backToTop: boolean = true
   @Event onReachEnd?: () => void
   @Event onDidScroll?: (offset: number, state: ScrollState) => void

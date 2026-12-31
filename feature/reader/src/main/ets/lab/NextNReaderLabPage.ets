@@ -1950,6 +1950,7 @@ export struct NextNReaderLabPage {
               zoomStart: this.readerPresentation.zoomStart,
               doubleTapEnabled: this.readerPresentation.doubleTapZoomEnabled,
               doubleTapIntervalMs: this.readerPresentation.doubleTapIntervalMs,
+              imageLongPressEnabled: this.readerPresentation.imageLongPressEnabled,
               autoReadPolicy: new ReaderAutoReadPolicy(true, this.readerPresentation.autoPageSeconds, 'source'),
               // Every reader experience entry opens chrome-hidden exactly like the
               // legacy ReaderPage. Automation that needs the menus reveals them

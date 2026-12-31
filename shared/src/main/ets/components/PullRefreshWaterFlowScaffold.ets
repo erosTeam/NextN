@@ -70,6 +70,7 @@ export struct PullRefreshWaterFlowScaffold {
 
   @Local measuredWidth: number = 0
   @Local scrollEnabled: boolean = true
+  @Local private nativeEdges: number = EffectEdge.START | EffectEdge.END
   @Event onRefresh?: () => Promise<void>
   @Event onBottomRefresh?: () => Promise<void>
   @Event canStartBottomRefresh?: () => boolean
@@ -108,6 +109,7 @@ export struct PullRefreshWaterFlowScaffold {
         }
         return false
       },
+      onNativeSpringEdgesChange: (edges: number): void => { this.nativeEdges = edges },
       onScrollEnableChange: (enabled: boolean): void => {
         this.scrollEnabled = enabled
       },
@@ -132,8 +134,9 @@ export struct PullRefreshWaterFlowScaffold {
       .width('100%')
       .height('100%')
       .padding(this.contentSides())
-      // PullRefresh owns the edge offset, so native spring remains disabled.
-      .edgeEffect(EdgeEffect.None)
+      // PullRefresh only reserves the edge it currently owns.
+      .edgeEffect(this.nativeEdges === 0 ? EdgeEffect.None : EdgeEffect.Spring,
+        { alwaysEnabled: true, effectEdge: this.nativeEdges || EffectEdge.END })
       .clip(false)
       .gesture(
         PinchGesture({ fingers: 2 })

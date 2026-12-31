@@ -32,6 +32,7 @@ export class ReaderPresentationState implements ReaderIndicatorValues {
   @Trace zoomStart: number = 1
   @Trace doubleTapZoomEnabled: boolean = true
   @Trace doubleTapIntervalMs: number = 300
+  @Trace imageLongPressEnabled: boolean = true
   @Trace preloadWifiOnly: boolean = false
   @Trace volumeKeyReverse: boolean = false
   @Trace smartKeyPageTurn: boolean = true
@@ -83,6 +84,7 @@ export class ReaderPresentationState implements ReaderIndicatorValues {
     this.zoomStart = presentation.zoomStart
     this.doubleTapZoomEnabled = presentation.doubleTapZoomEnabled
     this.doubleTapIntervalMs = presentation.doubleTapIntervalMs
+    this.imageLongPressEnabled = presentation.imageLongPressEnabled
     this.preloadWifiOnly = presentation.preloadWifiOnly
     this.volumeKeyReverse = presentation.volumeKeyReverse
     this.smartKeyPageTurn = presentation.smartKeyPageTurn
@@ -128,6 +130,7 @@ export class ReaderPresentationState implements ReaderIndicatorValues {
     result.zoomStart = this.zoomStart
     result.doubleTapZoomEnabled = this.doubleTapZoomEnabled
     result.doubleTapIntervalMs = this.doubleTapIntervalMs
+    result.imageLongPressEnabled = this.imageLongPressEnabled
     result.preloadWifiOnly = this.preloadWifiOnly
     result.volumeKeyReverse = this.volumeKeyReverse
     result.smartKeyPageTurn = this.smartKeyPageTurn

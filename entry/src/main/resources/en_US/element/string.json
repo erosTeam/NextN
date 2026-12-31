@@ -6585,6 +6585,14 @@
       "value": "Double-tap to zoom"
     },
     {
+      "name": "reader_image_long_press_menu_title",
+      "value": "Long press for image actions"
+    },
+    {
+      "name": "reader_image_long_press_menu_detail",
+      "value": "When off, long presses are ignored. Use More at the top right for image actions."
+    },
+    {
       "name": "reader_eye_gaze_armed_hint",
       "value": "Glance up to turn the page"
     },

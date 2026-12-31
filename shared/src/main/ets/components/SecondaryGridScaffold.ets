@@ -70,7 +70,7 @@ export struct SecondaryGridScaffold {
     .width('100%')
     .height('100%')
     .padding({ left: this.horizontalPadding, right: this.horizontalPadding })
-    .edgeEffect(EdgeEffect.None)
+    .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
     .clip(false)
     .gesture(
       PinchGesture({ fingers: 2 })

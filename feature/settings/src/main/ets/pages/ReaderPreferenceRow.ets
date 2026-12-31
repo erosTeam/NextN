@@ -45,6 +45,7 @@ export struct ReaderPreferenceRow {
       case 'reader_control_blur': return this.preferences.readerControlBlur
       case 'settings_row_reader_volume_key_behavior_title': return this.preferences.volumeKeyReverse
       case 'reader_double_tap_zoom_title': return this.preferences.doubleTapZoomEnabled
+      case 'reader_image_long_press_menu_title': return this.preferences.imageLongPressEnabled
       case 'settings_row_reader_eye_gaze_page_turn_title': return this.preferences.eyeGazePageTurn
       case 'settings_row_reader_smart_key_title': return this.preferences.smartKeyPageTurn
       case 'reader_preload_wifi_title': return this.preferences.preloadWifiOnly
@@ -58,6 +59,8 @@ export struct ReaderPreferenceRow {
         return AppStrings.get('settings_row_reader_eye_gaze_page_turn_detail')
       case 'settings_row_reader_smart_key_title':
         return AppStrings.get('settings_row_reader_smart_key_detail')
+      case 'reader_image_long_press_menu_title':
+        return AppStrings.get('reader_image_long_press_menu_detail')
       case 'reader_preload_wifi_title':
         return AppStrings.get('reader_preload_wifi_detail')
       default: return ''
@@ -102,6 +105,9 @@ export struct ReaderPreferenceRow {
             break
           case 'reader_double_tap_zoom_title':
             next.doubleTapZoomEnabled = value
+            break
+          case 'reader_image_long_press_menu_title':
+            next.imageLongPressEnabled = value
             break
           case 'settings_row_reader_eye_gaze_page_turn_title':
             next.eyeGazePageTurn = value

@@ -12,6 +12,7 @@ import { ReaderPresentationState } from '../state/ReaderPresentationState'
 const STORE_NAME: string = 'nextn_settings'
 
 const FAVORITE_KEY: string = 'reader.favoriteSettings.v1'
+export const IMAGE_HOLD_KEY: string = 'reader.ext.v1.imageLongPressEnabled'
 
 /** A route owns its effective settings. Only explicit edits create per-gallery keys. */
 @ObservedV2
@@ -67,6 +68,14 @@ export class ReaderGallerySettings {
     if (typeof zoomStart === 'number' && [1, 2, 3, 4].includes(zoomStart)) value.zoomStart = zoomStart
     const doubleTapZoomEnabled = store.getSync(prefix + 'doubleTapZoomEnabled', value.doubleTapZoomEnabled)
     if (typeof doubleTapZoomEnabled === 'boolean') value.doubleTapZoomEnabled = doubleTapZoomEnabled
+    try {
+      const imageHold = store.getSync(gallery ? prefix + 'imageLongPressEnabled' : IMAGE_HOLD_KEY,
+        value.imageLongPressEnabled)
+      if (typeof imageHold === 'boolean') value.imageLongPressEnabled = imageHold
+    } catch (error) {
+      // A failed read is not a missing preference. Keep the previous presentation intact.
+      throw new Error('Unable to read the image long press setting: ' + String(error))
+    }
     const doubleTapIntervalMs = store.getSync(prefix + 'doubleTapIntervalMs', value.doubleTapIntervalMs)
     if (typeof doubleTapIntervalMs === 'number' && [150, 200, 250, 300, 400, 500].includes(doubleTapIntervalMs)) value.doubleTapIntervalMs = doubleTapIntervalMs
     const preloadWifiOnly = store.getSync(prefix + 'preloadWifiOnly', value.preloadWifiOnly)
@@ -157,6 +166,9 @@ export class ReaderGallerySettings {
       if (before.imageScaleType !== next.imageScaleType) values[this.prefix + 'imageScaleType'] = next.imageScaleType
       if (before.zoomStart !== next.zoomStart) values[this.prefix + 'zoomStart'] = next.zoomStart
       if (before.doubleTapZoomEnabled !== next.doubleTapZoomEnabled) values[this.prefix + 'doubleTapZoomEnabled'] = next.doubleTapZoomEnabled
+      if (before.imageLongPressEnabled !== next.imageLongPressEnabled) {
+        values[this.prefix + 'imageLongPressEnabled'] = next.imageLongPressEnabled
+      }
       if (before.doubleTapIntervalMs !== next.doubleTapIntervalMs) values[this.prefix + 'doubleTapIntervalMs'] = next.doubleTapIntervalMs
       if (before.preloadWifiOnly !== next.preloadWifiOnly) values[this.prefix + 'preloadWifiOnly'] = next.preloadWifiOnly
       if (before.volumeKeyReverse !== next.volumeKeyReverse) values[this.prefix + 'volumeKeyReverse'] = next.volumeKeyReverse

@@ -1579,7 +1579,8 @@ export struct GalleryFeedCanvas {
         this.window(undefined, this.viewportHeight, false, false, PREFETCH_MOUNT_BATCH)
       } else this.window()
     }
-    this.onDidScroll(y, state)
+    // Keep physical coordinates for rendering, but don't toggle the host bar on rebound.
+    this.onDidScroll(Math.max(0, Math.min(y, this.extent - this.viewportHeight)), state)
   }
 
   private renderCells(): FeedCell[] {

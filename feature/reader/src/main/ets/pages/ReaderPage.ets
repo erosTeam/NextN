@@ -6023,6 +6023,7 @@ export struct ReaderPage {
       )
     }
     .listDirection(Axis.Horizontal)
+    .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
     .direction(this.isRightToLeftPagedMode() ? Direction.Rtl : Direction.Ltr)
     .scrollBar(BarState.Off)
     .width(this.readerThumbnailRailViewportWidth())

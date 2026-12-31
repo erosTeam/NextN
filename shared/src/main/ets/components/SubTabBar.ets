@@ -166,11 +166,12 @@ export struct SubTabBar {
 
   private currentScrollOffsetX(): number {
     const offset: number = currentScrollOffsetX(this.scroller)
-    return offset > 0 && !Number.isNaN(offset) ? offset : 0
+    // The fixed indicator and measured tab positions must follow both ends of the spring.
+    return Number.isFinite(offset) ? offset : 0
   }
 
   private setScrollOffsetX(offset: number): void {
-    const normalized: number = offset > 0 && !Number.isNaN(offset) ? offset : 0
+    const normalized: number = Number.isFinite(offset) ? offset : 0
     if (this.scrollOffsetX !== normalized) {
       this.scrollOffsetX = normalized
     }
@@ -359,6 +360,7 @@ export struct SubTabBar {
         }, (tab: TabItem, index: number): string => this.tabRenderKey(tab, index))
       }
       .listDirection(Axis.Horizontal)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .alignListItem(this.isCapsule() ? ListItemAlign.Center : ListItemAlign.Start)
       .contentStartOffset(this.isCapsule() ? ThemeTokens.SPACE_MD : 0)
       .contentEndOffset(this.isCapsule() ? ThemeTokens.SPACE_MD : 0)
@@ -366,6 +368,7 @@ export struct SubTabBar {
       .onDidScroll((_scrollOffset: number, _scrollState: ScrollState): void => {
         this.setScrollOffsetX(this.currentScrollOffsetX())
       })
+      .onScrollStop((): void => { this.setScrollOffsetX(this.currentScrollOffsetX()) })
       .onScrollIndex((_start: number, _end: number): void => {
         this.setScrollOffsetX(this.currentScrollOffsetX())
       })

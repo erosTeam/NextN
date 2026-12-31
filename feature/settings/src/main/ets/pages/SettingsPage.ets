@@ -260,6 +260,7 @@ const CONTROLS_SETTING_KEYS: string[] = [
   'settings_row_reader_volume_key_behavior_title',
   'reader_double_tap_zoom_title',
   'reader_double_tap_interval_title',
+  'reader_image_long_press_menu_title',
   'settings_row_reader_eye_gaze_page_turn_title',
   'settings_row_reader_smart_key_title',
 ]
@@ -4198,7 +4199,8 @@ export struct SettingsPage {
       if (key === 'settings_row_reader_smart_key_title' && !this.smartKeyAvailable) return false
       if (!this.supportsHorizontalContinuous() && ['reader_image_scale_type', 'reader_zoom_start',
         'reader_control_blur', 'reader_double_tap_zoom_title', 'reader_double_tap_interval_title',
-        'settings_row_reader_eye_gaze_page_turn_title', 'settings_row_reader_smart_key_title'].includes(key)) return false
+        'reader_image_long_press_menu_title', 'settings_row_reader_eye_gaze_page_turn_title',
+        'settings_row_reader_smart_key_title'].includes(key)) return false
       if (this.readerSettingsBackend === NextNReaderBackend.LEGACY &&
         (key.includes('page_gap') || key.includes('webtoon_') || key.endsWith('_input_percent'))) return false
       return !favorite || this.gallerySettings?.favoriteKeys.includes(key) === true

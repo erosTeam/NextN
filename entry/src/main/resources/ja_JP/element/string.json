@@ -6585,6 +6585,14 @@
       "value": "ダブルタップでズーム"
     },
     {
+      "name": "reader_image_long_press_menu_title",
+      "value": "画像の長押しでメニューを表示"
+    },
+    {
+      "name": "reader_image_long_press_menu_detail",
+      "value": "オフにすると画像の長押しを無視します。右上の「その他」から「画像操作」を開けます。"
+    },
+    {
       "name": "reader_eye_gaze_armed_hint",
       "value": "上を向いてページを回転させます"
     },

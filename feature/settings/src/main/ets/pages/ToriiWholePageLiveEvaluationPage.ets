@@ -119,7 +119,7 @@ export struct ToriiWholePageLiveEvaluationPage {
       }
       .width('100%')
       .height('100%')
-      .edgeEffect(EdgeEffect.Spring)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
     }
     .titleBar(nextNHdsTitle($r('app.string.comic_torii_live_evaluation_result_title')))
     .hideBackButton(this.hideBackButton)

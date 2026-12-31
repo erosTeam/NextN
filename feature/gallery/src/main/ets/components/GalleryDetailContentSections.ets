@@ -194,6 +194,7 @@ export struct GalleryRelatedCarousel {
       .height(RELATED_CAROUSEL_HEIGHT)
       .id(this.relatedSourceSurfaceId())
       .listDirection(Axis.Horizontal)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .scrollBar(BarState.Off)
       .margin({
         left: -HORIZONTAL_RAIL_EDGE_INSET,
@@ -410,6 +411,7 @@ export struct GalleryCommentPreviewCarousel {
         .width(horizontalRailViewportWidth())
         .height(COMMENT_CAROUSEL_HEIGHT)
         .listDirection(Axis.Horizontal)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .scrollBar(BarState.Off)
         .translate({ x: -HORIZONTAL_RAIL_EDGE_INSET })
       }

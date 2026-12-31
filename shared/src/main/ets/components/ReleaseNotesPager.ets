@@ -145,7 +145,8 @@ struct ReleaseNotesVersionTrack {
 
   private currentScrollOffsetX(): number {
     const offset: number = currentScrollOffsetX(this.scroller)
-    return offset > 0 && !Number.isNaN(offset) ? offset : 0
+    // The fixed indicator and measured tab positions must follow both ends of the spring.
+    return Number.isFinite(offset) ? offset : 0
   }
 
   private updateScrollOffset(): void {
@@ -300,9 +301,11 @@ struct ReleaseNotesVersionTrack {
         }
       }
       .listDirection(Axis.Horizontal)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .onDidScroll((_scrollOffset: number, _scrollState: ScrollState) => {
         this.updateScrollOffset()
       })
+      .onScrollStop((): void => { this.updateScrollOffset() })
       .onScrollIndex((_start: number, _end: number) => {
         this.updateScrollOffset()
       })
@@ -473,6 +476,7 @@ export struct ReleaseNotesPager {
       .height('100%')
       .align(Alignment.TopStart)
       .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .nestedScroll({
         scrollForward: NestedScrollMode.PARALLEL,
         scrollBackward: NestedScrollMode.PARALLEL,

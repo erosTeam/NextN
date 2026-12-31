@@ -3511,10 +3511,12 @@ export struct GalleryDetailPage {
         }
         .width('100%')
         .onScrollIndex((first: number, _last: number, center: number): void => {
-          this.previewAnchorIndex = first === 0 ? 0 : Math.max(0, center)
+          if (first < 0 || center < first || center >= this.detail.pages.length) return
+          this.previewAnchorIndex = first === 0 ? 0 : center
         })
         .height(GALLERY_COMPACT_PREVIEW_IMAGE_HEIGHT + ThemeTokens.FONT_SIZE_TINY + ThemeTokens.SPACE_XS)
         .listDirection(Axis.Horizontal)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .cachedCount(2)
         .scrollBar(BarState.Off)
       }

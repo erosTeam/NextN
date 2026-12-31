@@ -31,7 +31,7 @@ export struct PullRefreshListScaffold {
   @Param bottomPadding: number = ThemeTokens.LIST_BOTTOM_PADDING
   @Param stickyHeaders: boolean = false
   /** Kept compatible with SecondaryListScaffold; active pull uses a single edge owner. */
-  @Param alwaysEnableEdgeSpring: boolean = false
+  @Param alwaysEnableEdgeSpring: boolean = true
   @Param backToTop: boolean = true
   /** Shared controller for a root re-tap or another programmatic refresh. */
   @Param controller: NextNPullRefreshController = new NextNPullRefreshController()
@@ -121,8 +121,7 @@ export struct PullRefreshListScaffold {
       .width('100%')
       .height('100%')
       .padding(this.contentSides())
-      // Active pull owns the physical edge offset. When disabled, retain the
-      // SecondaryListScaffold spring contract for callers that opt into it.
+      // PullRefresh only reserves the edge it currently owns.
       .edgeEffect(
         this.nativeEdges && (this.refreshEnabled || this.alwaysEnableEdgeSpring) ? EdgeEffect.Spring : EdgeEffect.None,
         { alwaysEnabled: this.refreshEnabled || this.alwaysEnableEdgeSpring, effectEdge: this.nativeEdges || EffectEdge.END },

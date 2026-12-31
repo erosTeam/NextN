@@ -111,6 +111,7 @@ backup. Cache/output exclusions are intentional, not omissions.
 | `shared/src/main/ets/services/ReaderPresentationService.ets#reader.ext.v1.*` | setting | plaintext | excluded | Spacing, continuous width and turn distance, enhancement input, persistent indicators. Legacy reader_settings remains authoritative for existing fields. |
 | `shared/src/main/ets/settings/ReaderGallerySettings.ets#reader.gallery.v1.*` | setting | plaintext | excluded | Per-gallery layout, controls, display and paper overrides. The backup-only reader.overrideCount.v1 distinguishes an empty set from a legacy snapshot. |
 | `shared/src/main/ets/settings/ReaderGallerySettings.ets#FAVORITE_KEY` | setting | plaintext | excluded | reader.favoriteSettings.v1 quick settings order |
+| `shared/src/main/ets/settings/ReaderGallerySettings.ets#IMAGE_HOLD_KEY` | setting | plaintext | excluded | reader.ext.v1.imageLongPressEnabled defaults to true in older backups. Per-gallery overrides follow reader.gallery.v1.*. |
 | `shared/src/main/ets/settings/ReaderLayoutPresets.ets#READER_PRESETS_KEY` | setting | plaintext | excluded | reader.layoutPresets.v1 count and ordered records, restored as a group. Rollback retains absent keys. |
 | `shared/src/main/ets/constants/StorageKeys.ets#READER_CONTINUATION_ENABLED` | setting | plaintext | excluded | reading.continuationEnabled. Incoming page and route state remain in memory. |
 | `shared/src/main/ets/settings/MotionSettings.ets#animation_speed` | setting | plaintext | excluded | Animation speed in nextn_layout |

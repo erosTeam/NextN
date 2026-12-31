@@ -77,7 +77,7 @@ export struct NextNModalScaffold {
           // Keep outgoing rows visible beneath the native HDS title gradient.
           .clip(false)
           .cachedCount(3, true)
-          .edgeEffect(EdgeEffect.None)
+          .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
           .nestedScroll({
             scrollForward: NestedScrollMode.SELF_FIRST,
             scrollBackward: NestedScrollMode.SELF_FIRST,

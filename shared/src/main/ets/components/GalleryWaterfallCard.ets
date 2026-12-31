@@ -265,6 +265,7 @@ export struct GalleryWaterfallCard {
         .alignItems(HorizontalAlign.Start)
       }
       .scrollable(ScrollDirection.Horizontal)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .nestedScroll({
         scrollForward: NestedScrollMode.SELF_FIRST,
         scrollBackward: NestedScrollMode.SELF_FIRST,

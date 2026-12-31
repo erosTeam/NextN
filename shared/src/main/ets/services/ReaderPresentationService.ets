@@ -1,5 +1,5 @@
 import { preferences } from '@kit.ArkData'
-import { ReaderGallerySettings } from '../settings/ReaderGallerySettings'
+import { IMAGE_HOLD_KEY, ReaderGallerySettings } from '../settings/ReaderGallerySettings'
 import { ReaderLayoutPresets, commitReaderValues } from '../settings/ReaderLayoutPresets'
 import { common } from '@kit.AbilityKit'
 import {
@@ -413,6 +413,7 @@ export class ReaderPresentationService {
       values['reader.ext.v1.zoomStart'] = next.zoomStart
       values['reader.ext.v1.doubleTapZoomEnabled'] = next.doubleTapZoomEnabled
       values['reader.ext.v1.doubleTapIntervalMs'] = next.doubleTapIntervalMs
+      values[IMAGE_HOLD_KEY] = next.imageLongPressEnabled
       values['reader.ext.v1.preloadWifiOnly'] = next.preloadWifiOnly
       values['reader.ext.v1.volumeKeyReverse'] = next.volumeKeyReverse
       values['reader.ext.v1.smartKeyPageTurn'] = next.smartKeyPageTurn

@@ -102,6 +102,7 @@ export class NhReaderPresentation implements ReaderIndicatorValues {
   zoomStart: number = 1
   doubleTapZoomEnabled: boolean = true
   doubleTapIntervalMs: number = 300
+  imageLongPressEnabled: boolean = true
   preloadWifiOnly: boolean = false
   volumeKeyReverse: boolean = false
   smartKeyPageTurn: boolean = true
@@ -161,6 +162,7 @@ export class NhReaderPresentation implements ReaderIndicatorValues {
     result.zoomStart = this.zoomStart
     result.doubleTapZoomEnabled = this.doubleTapZoomEnabled
     result.doubleTapIntervalMs = this.doubleTapIntervalMs
+    result.imageLongPressEnabled = this.imageLongPressEnabled
     result.preloadWifiOnly = this.preloadWifiOnly
     result.volumeKeyReverse = this.volumeKeyReverse
     result.smartKeyPageTurn = this.smartKeyPageTurn

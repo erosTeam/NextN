@@ -1,4 +1,5 @@
 import { ReaderContinuationSettings } from '../settings/ReaderContinuationSettings'
+import { IMAGE_HOLD_KEY } from '../settings/ReaderGallerySettings'
 import { connectReaderDisplay } from '../state/ReaderDisplayState'
 import { ReaderLayoutPresets, READER_PRESETS_KEY, commitReaderValues } from '../settings/ReaderLayoutPresets'
 import { MotionSettings } from '../settings/MotionSettings'
@@ -136,6 +137,7 @@ export class BackupPreferencesAdapter {
       const all = store.getAllSync() as Record<string, preferences.ValueType>
       if (portable && !secret && storeName === 'nextn_settings') {
         ReaderLayoutPresets.decode(all)
+        if (all[IMAGE_HOLD_KEY] === undefined) all[IMAGE_HOLD_KEY] = true
         if (all[READER_PRESETS_KEY] === undefined) all[READER_PRESETS_KEY] = 0
         all['reader.overrideCount.v1'] = Object.keys(all).filter((key: string): boolean =>
           key.startsWith('reader.gallery.v1.')).length
@@ -246,6 +248,8 @@ export class BackupPreferencesAdapter {
       const store: preferences.Preferences = await preferences.getPreferences(context, storeName)
       const values: SettingsMap = grouped[storeName]
       if (!allowSecret && storeName === 'nextn_settings') {
+        // Restoring an older settings snapshot must not inherit a disabled switch from this device.
+        if (values[IMAGE_HOLD_KEY] === undefined) values[IMAGE_HOLD_KEY] = true
         // A pre-feature backup has no count and leaves current books alone.
         const count = values['reader.overrideCount.v1']
         if (count !== undefined) {
