@@ -11,6 +11,7 @@ import { DownloadQueueService, NhApiClient, NhGalleryDetail, NhGalleryPage } fro
  * remains a host concern behind this interface.
  */
 export interface NextNReaderDataSource {
+  downloaded?: boolean
   openDetail(galleryId: number, cancellation: ReaderCancellation): Promise<NhGalleryDetail>
   localPageUri(detail: NhGalleryDetail, pageIndex: number): string
   archivePage?(pageIndex: number): Promise<string>
@@ -33,6 +34,7 @@ export class NextNNetworkReaderDataSource implements NextNReaderDataSource {
  * storage or network concern into reader-kit.
  */
 export class NextNProductionReaderDataSource implements NextNReaderDataSource {
+  downloaded: boolean = false
   private context: common.UIAbilityContext
   private detailSeed: NhGalleryDetail | null
 
@@ -50,7 +52,9 @@ export class NextNProductionReaderDataSource implements NextNReaderDataSource {
     cancellation.check()
     const downloaded: NhGalleryDetail | null = await DownloadQueueService.localReaderDetail(this.context, galleryId)
     cancellation.check()
+    this.downloaded = false
     if (downloaded !== null && downloaded.id === galleryId && downloaded.pages.length > 0) {
+      this.downloaded = true
       this.detailSeed = null
       console.info('[NextNReaderDataSource] detail_source=download')
       return downloaded

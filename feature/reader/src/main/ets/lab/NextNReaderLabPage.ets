@@ -1,9 +1,23 @@
+import { fileIo } from '@kit.CoreFileKit'
+import { image } from '@kit.ImageKit'
+import { pasteboard } from '@kit.BasicServicesKit'
+import { ReaderImageSaveChoice, ReaderImageSaveTarget, ReaderUnit, ReaderImageCropSource,
+  readerPolicyRotatesPage } from '@reader-kit/core'
+import { ReaderAutoReadControlParams } from '@reader-kit/ui'
+import { ReaderSmartKeyNavigation, ReaderPreloadNetworkMonitor, readerRemotePreloadAllowed } from 'shared'
+import { GazePageTurnController, GazeTurnUiState } from '../readerGaze/GazePageTurnController'
+import { GazePageTurnIndicator } from '../readerGaze/GazePageTurnIndicator'
+import { GazePhase } from '../readerGaze/GazePageTurnEngine'
+import { ReaderTurnAssist, ReaderTurnAssistControl } from '../components/ReaderTurnAssistControl'
+import { applyReaderMaterial, readerMenuOptions } from '../components/ReaderMenuOptions'
+import { ReaderManualCrop, ReaderCropEdits, ReaderCropPreview } from './ReaderManualCrop'
+import { ReaderCropEditor } from './ReaderCropEditor'
 import { ReaderEnhancementModelsState, ReaderSuperResolutionModelService, connectReaderEnhancementModels } from 'shared'
 import { NextNReaderSuperResolutionViewport } from './NextNReaderSuperResolutionViewport'
 import { NextNReaderStatusBarContrast, sampleReaderStatusBarLightIcons } from './NextNReaderStatusBarContrast'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { PageBookmark, PageBookmarkChanges, pageBookmarkChanges, PageBookmarkRepository, PageBookmarkThumbnail,
-  PageBookmarkGallery, appMenuOptions } from 'shared'
+  PageBookmarkGallery } from 'shared'
 import { ReaderChromeAppearance, DEFAULT_READER_CHROME_APPEARANCE } from '@reader-kit/ui'
 import { ReaderImageMenuTarget, ReaderPagedSnapshot } from '@reader-kit/core'
 import { ReaderGallerySettings, isNhReaderHorizontalContinuousMode, pagedPageGapVp, continuousPageGapVp } from 'shared'
@@ -258,6 +272,8 @@ export struct NextNReaderLabPage {
   aboutToAppear(): void {
     if (this.request.productionSources && this.request.progressReadWrite && /^[1-9]\d*$/.test(this.request.work)) {
       this.gallerySettings = new ReaderGallerySettings(this.request.work)
+      this.gallerySettings.openManualCrop = (): void => { this.openManualCrop() }
+      this.gallerySettings.onCropReset = (): void => { this.resetManualCrop() }
       this.readerDisplay = this.gallerySettings.display
       this.readerPresentation = this.gallerySettings.mode
     } else {
@@ -294,6 +310,12 @@ export struct NextNReaderLabPage {
       ), (): string => this.cropStrength())
       : new NextNReaderLabAdapter(context, undefined, (): string => this.cropStrength())
     this.adapter = adapter
+    adapter.remotePreloadAllowed = (): boolean => readerRemotePreloadAllowed(this.readerPresentation.preloadWifiOnly)
+    adapter.onLocalGallery = (downloaded: boolean): void => { this.localGallery = downloaded }
+    adapter.manualCropRule = (page: ReaderPage) => this.manualCropMode() && !this.manualCropPaused ?
+      this.manualCrop.rule(page.key) : undefined
+    adapter.automaticCropEnabled = (): boolean => this.initialCropBorders()
+    this.gazePageTurn.onStateChange((state: GazeTurnUiState): void => { this.gazeUiState = state })
     if (this.request.productionSources === true) this.restoreComicVisualRouteIdentity()
     const productionFailurePage: number = this.request.productionSources === true && context.applicationInfo.debug
       ? NextNReaderProductionFailureProbe.consume(this.request.work)
@@ -339,6 +361,8 @@ export struct NextNReaderLabPage {
       (page: ReaderPage): NextNReaderTranslationConfiguration => this.translationConfiguration(page),
       (): string => this.cropStrength(),
       (page: ReaderPage, cancellation: ReaderCancellation): Promise<ReaderAsset> => adapter.preloadAsset(page, cancellation))
+    variantProvider.cropSource = (page: ReaderPage, path: string): ReaderImageCropSource => adapter.cropSource(page, path)
+    translationProvider.cropSource = variantProvider.cropSource
     const assetProvider: ReaderAssetProvider = lab === null ? translationProvider :
       new ReaderLabAssetProbe(translationProvider, lab.thumbnailFailurePage,
         lab.informationProbe, this.request.readingChrome ? lab.failurePage : -1,
@@ -363,7 +387,12 @@ export struct NextNReaderLabPage {
     try {
       await ReaderPresentationService.restore(context)
       if (this.volumeDisposed || this.closeRequested || this.hostClosing) return
-      if (this.gallerySettings) await this.gallerySettings.refresh(context)
+      if (this.gallerySettings) {
+        await this.gallerySettings.refresh(context)
+        this.manualCrop = await ReaderManualCrop.load(context, this.gallerySettings)
+          .catch((): ReaderManualCrop => new ReaderManualCrop())
+        if (this.manualCrop.hasRules()) this.manualCropRevision += 1
+      }
       const galleryId = Number(this.request.work)
       const initialPageIndex = await (this.progressPersistence?.restore(
         this.request.work,
@@ -628,6 +657,14 @@ export struct NextNReaderLabPage {
     if (this.readerSettingsSheetShown) this.readerDisplay.closePreview()
     this.restoreReaderBrightness()
     this.volumeDisposed = true
+    this.smartKey.close()
+    this.gazePageTurn.dispose()
+    this.preloadMonitor?.dispose()
+    this.preloadMonitor = null
+    if (this.gallerySettings) {
+      this.gallerySettings.openManualCrop = null
+      this.gallerySettings.onCropReset = null
+    }
     this.translationPreferenceRevision += 1
     this.translationBusyPage = -1
     this.adapter = null
@@ -679,6 +716,10 @@ export struct NextNReaderLabPage {
 
 
   private closeTrial(initializationFailed: boolean = false, suppliedContext: ReaderCloseContext | null = null): void {
+    if (this.manualCropTarget) {
+      this.closeManualCrop()
+      return
+    }
     if (this.closeRequested) return
     this.closeRequested = true
     const context: ReaderCloseContext | null = suppliedContext ?? (initializationFailed || this.session === null
@@ -1067,8 +1108,15 @@ export struct NextNReaderLabPage {
 
   // Keep the existing toolbar layout. Only compactMoreActions exposes reader-kit's image submenu.
   private bookmarkAppearance(): ReaderChromeAppearance {
-    if (!this.request.productionSources || !this.request.progressReadWrite) return DEFAULT_READER_CHROME_APPEARANCE
+    if (!this.request.productionSources) return DEFAULT_READER_CHROME_APPEARANCE
+    const blur = this.readerPresentation.readerControlBlur
     return {
+      disableControlBlur: !blur,
+      resolveImageContextMenuOptions: (options: ContextMenuOptions): ContextMenuOptions => {
+        // ReaderChrome passes through the dismissal bound by resolveMenuOptions for this press.
+        applyReaderMaterial(options, blur)
+        return options
+      },
       bottomHeight: DEFAULT_READER_CHROME_APPEARANCE.bottomHeight, sliderHeight: DEFAULT_READER_CHROME_APPEARANCE.sliderHeight,
       controlsHeight: DEFAULT_READER_CHROME_APPEARANCE.controlsHeight,
       controlsPadding: DEFAULT_READER_CHROME_APPEARANCE.controlsPadding,
@@ -1087,7 +1135,7 @@ export struct NextNReaderLabPage {
           session.bindMenu(options, state.policy.layout === 'spread' ?
             AppStrings.get('page_bookmark_action') : this.bookmarkLabel(index))
         }
-        return appMenuOptions(options)
+        return readerMenuOptions(options, blur)
       },
     }
   }
@@ -1162,6 +1210,63 @@ export struct NextNReaderLabPage {
     })
   }
 
+  @Local private copyBusy: boolean = false
+
+  private async copyPage(source: ReaderUnitKey, navigation: number, index: number,
+    pressed?: ReaderImageMenuTarget): Promise<void> {
+    const session = this.session
+    if (!session || this.copyBusy || !this.readerInputActive()) return
+    const snapshot = (): ReaderPagedSnapshot | null => pressed ? session.imageMenuSnapshot(pressed) : session.snapshot()
+    const state = snapshot()
+    if (!state || !state.unit?.key.equals(source) || state.navigationRevision !== navigation ||
+      state.anchor?.sourceIndexHint !== index) return
+    this.copyBusy = true
+    try {
+      let choice: ReaderImageSaveChoice = 'current'
+      if (state.policy.layout === 'spread' && state.frames.length === 2) {
+        try {
+          const result = await this.getUIContext().getPromptAction().showActionMenu({
+            title: AppStrings.get('reader_copy_page_image'),
+            buttons: [
+              { text: AppStrings.get('page_bookmark_left'), color: $r('sys.color.font_primary') },
+              { text: AppStrings.get('page_bookmark_right'), color: $r('sys.color.font_primary') },
+            ],
+          })
+          if (result.index !== 0 && result.index !== 1) return
+          choice = result.index === 0 ? 'left' : 'right'
+        } catch (_) { return }
+      }
+      const target = ReaderImageSaveTarget.from(state, choice)
+      if (!target) throw new Error('reader_copy_unavailable')
+      const current = (): boolean => {
+        if (this.session !== session || !this.readerInputActive()) return false
+        const next = snapshot()
+        return next !== null && ReaderImageSaveTarget.from(next, choice)?.equals(target) === true
+      }
+      if (!current()) return
+      const file = await fileIo.open(target.items[0].uri, fileIo.OpenMode.READ_ONLY)
+      try {
+        const decoder = image.createImageSource(file.fd)
+        try {
+          const pixels = await decoder.createPixelMap()
+          try {
+            if (!current()) return
+            const data = pasteboard.createData(pasteboard.MIMETYPE_PIXELMAP, pixels)
+            const property = data.getProperty()
+            property.shareOption = pasteboard.ShareOption.LOCALDEVICE
+            data.setProperty(property)
+            await pasteboard.getSystemPasteboard().setData(data)
+          } finally { await pixels.release() }
+        } finally { await decoder.release() }
+      } finally { await fileIo.close(file) }
+      if (current()) this.showHostActionUnavailable('reader_page_image_copied')
+    } catch (_) {
+      if (this.session === session && this.readerInputActive()) this.showHostActionUnavailable('reader_page_image_action_failed')
+    } finally {
+      this.copyBusy = false
+    }
+  }
+
   private hostActions(): ReaderHostAction[] {
     const actions = this.translationActions()
     if (this.request.productionSources && this.request.progressReadWrite) {
@@ -1171,12 +1276,18 @@ export struct NextNReaderLabPage {
       actions.push(new ReaderHostAction('page-bookmarks', AppStrings.get('page_bookmarks') +
         ' (' + count + ')', enabled))
     }
+    if (this.request.productionSources && this.request.readingChrome) {
+      actions.push(new ReaderHostAction('copy-page', AppStrings.get('reader_copy_page_image'),
+        !this.copyBusy, false, false, 'page'))
+    }
     return actions
   }
 
   private handleHostAction(id: string, source: ReaderUnitKey, navigation: number, sourceIndex: number,
     target?: ReaderImageMenuTarget): void {
-    if (id === 'bookmark-page') {
+    if (id === 'copy-page') {
+      void this.copyPage(source, navigation, sourceIndex, target)
+    } else if (id === 'bookmark-page') {
       void this.togglePageBookmark(source, navigation, sourceIndex, target)
     } else if (id === 'page-bookmarks') {
       if (this.writableBookmarks() && this.currentTranslationTarget(source, navigation, sourceIndex)) {
@@ -1419,19 +1530,131 @@ export struct NextNReaderLabPage {
     }
   }
 
-  @Monitor('routeActive', 'labVisibility.foreground', 'entryPhase', 'readerPresentation.volumeKeyTurn',
+  @Monitor('routeActive', 'externalRouteActive', 'labVisibility.foreground', 'entryPhase', 'readerPresentation.volumeKeyTurn',
+    'readerPresentation.volumeKeyReverse', 'readerPresentation.smartKeyPageTurn', 'manualCropTarget', 'turnAssistMenuShown',
     'presentationReady', 'closeRequested', 'hostClosing', 'readerSettingsSheetShown', 'bookmarkSheetShown', 'session')
   syncReaderActivity(): void {
+    const active = this.readerInputActive()
     this.session?.setProcessingActive(this.request.readingChrome && !this.volumeDisposed &&
-      !this.closeRequested && !this.hostClosing && this.hostRouteActive() &&
+      !this.closeRequested && !this.hostClosing && this.hostRouteActive() && this.manualCropTarget === null &&
       this.labVisibility.foreground && !this.readerSettingsSheetShown && !this.bookmarkSheetShown)
     this.syncKeepScreenOn()
     const enabled = this.labRequest?.volumeKeysOverride ??
       (this.presentationReady && this.readerPresentation.volumeKeyTurn)
-    this.volumeKeys.setActive(!this.volumeDisposed && !this.closeRequested && !this.hostClosing &&
-      this.session !== null && this.request.readingChrome && enabled &&
-      this.hostRouteActive() && this.labVisibility.foreground && !this.readerSettingsSheetShown && !this.bookmarkSheetShown &&
-      this.entryPhase !== 'layout')
+    this.volumeKeys.setActive(active && enabled && !this.turnAssistMenuShown, this.readerPresentation.volumeKeyReverse)
+    this.smartKey.setActive(this.smartKeyAdmitted())
+    this.syncEyeGazePageTurn()
+    if (!this.hostRouteActive() || !this.labVisibility.foreground) this.autoScrollEnabled = false
+  }
+
+  private readerInputActive(): boolean {
+    return !this.volumeDisposed && !this.closeRequested && !this.hostClosing && this.session !== null &&
+      this.request.readingChrome && this.hostRouteActive() && this.labVisibility.foreground &&
+      !this.readerSettingsSheetShown && !this.bookmarkSheetShown && this.manualCropTarget === null &&
+      this.entryPhase !== 'layout'
+  }
+
+  @Local private localGallery: boolean = false
+  @Local private wifi: boolean = false
+  private preloadMonitor: ReaderPreloadNetworkMonitor | null = null
+
+  @Monitor('readerPresentation.preloadWifiOnly', 'presentationReady')
+  private syncPreloadNetwork(): void {
+    this.preloadMonitor?.dispose()
+    this.preloadMonitor = null
+    if (this.volumeDisposed || !this.presentationReady || !this.readerPresentation.preloadWifiOnly) return
+    this.preloadMonitor = new ReaderPreloadNetworkMonitor((wifi: boolean): void => { this.wifi = wifi })
+  }
+
+  private preloadAllowed(): boolean {
+    return !this.readerPresentation.preloadWifiOnly || this.wifi || this.localGallery
+  }
+
+  @Local private autoScrollEnabled: boolean = false
+  @Local private autoScrollSpeed: number = 66
+  @Local private autoReadStopRevision: number = 0
+  @Local private gazeTurnOverride: boolean | null = null
+  @Local private turnAssistMenuShown: boolean = false
+  @Local private gazeUiState: GazeTurnUiState = {
+    tracking: false, phase: GazePhase.CALIBRATING, errorMessage: null
+  }
+  private smartKey: ReaderSmartKeyNavigation = new ReaderSmartKeyNavigation((next: boolean): void => {
+    if (this.smartKeyAdmitted()) this.input.move(next ? 'next' : 'previous')
+  })
+  private gazePageTurn: GazePageTurnController = new GazePageTurnController(
+    (): boolean => !this.turnAssistMenuShown && this.input.move('next'), (): boolean => this.gazeAdmitted())
+
+  private smartKeyAdmitted(): boolean {
+    return this.readerInputActive() && !this.turnAssistMenuShown && this.readerPresentation.smartKeyPageTurn
+  }
+
+  private gazeRequested(): boolean {
+    return this.gazeTurnOverride ?? this.readerPresentation.eyeGazePageTurn
+  }
+
+  private gazeAdmitted(): boolean {
+    return this.request.productionSources === true && this.readerInputActive() && this.gazeRequested()
+  }
+
+  @Monitor('readerPresentation.eyeGazePageTurn')
+  private onGazeDefaultChanged(): void {
+    this.gazeTurnOverride = null
+    if (this.readerPresentation.eyeGazePageTurn) {
+      this.autoReadStopRevision += 1
+      this.autoScrollEnabled = false
+    }
+    this.syncEyeGazePageTurn()
+  }
+
+  @Monitor('readerPresentation.mode')
+  private onScrollModeChanged(): void {
+    if (!this.verticalContinuous()) this.autoScrollEnabled = false
+  }
+
+  private verticalContinuous(): boolean {
+    return this.readerPresentation.mode === NhReaderMode.VERTICAL
+  }
+
+  private selectTurnAssist(mode: ReaderTurnAssist, params: ReaderAutoReadControlParams): void {
+    if (!this.readerInputActive()) return
+    if (mode !== 'auto') params.onSetEnabled(false)
+    this.autoScrollEnabled = mode === 'scroll' && this.verticalContinuous()
+    this.gazeTurnOverride = mode === 'gaze'
+    if (mode === 'gaze' && this.gazeUiState.errorMessage !== null) this.gazePageTurn.stopTracking()
+    this.syncEyeGazePageTurn()
+    if (mode === 'auto') params.onSetEnabled(true)
+  }
+
+  @Builder
+  private HostAutoReadControl(params: ReaderAutoReadControlParams) {
+    ReaderTurnAssistControl({
+      blurEnabled: this.readerPresentation.readerControlBlur,
+      mode: params.enabled ? 'auto' : this.autoScrollEnabled ? 'scroll' : this.gazeRequested() ? 'gaze' : 'off',
+      gazeTracking: this.gazeUiState.tracking,
+      controlEnabled: params.active && (params.ready || params.enabled || this.gazeRequested()),
+      autoAvailable: params.available,
+      scrollAvailable: params.ready && this.verticalContinuous(),
+      scrollSpeed: this.autoScrollSpeed,
+      onScrollSpeed: (speed: number): void => { this.autoScrollSpeed = speed },
+      gazeAvailable: params.ready,
+      onSelect: (mode: ReaderTurnAssist): void => { this.selectTurnAssist(mode, params) },
+      onMenuVisible: (shown: boolean): void => {
+        this.turnAssistMenuShown = shown
+        params.onMenuVisible(shown)
+      },
+    })
+  }
+
+  private syncEyeGazePageTurn(): void {
+    if (this.gazeAdmitted()) {
+      void this.gazePageTurn.setActive(true, this.getUIContext().getHostContext() as common.UIAbilityContext)
+    } else {
+      this.gazePageTurn.stopTracking()
+    }
+  }
+
+  @Builder private GazeStatus() {
+    GazePageTurnIndicator({ state: this.gazeUiState })
   }
 
   private hostRouteActive(): boolean {
@@ -1486,6 +1709,7 @@ export struct NextNReaderLabPage {
   @Builder
   private HostModeControl(params: ReaderModeControlParams) {
     ReaderModeControl({
+      blurEnabled: this.readerPresentation.readerControlBlur,
       readerMode: NextNReaderInitialPolicy.modeForPolicy(params.policy),
       controlEnabled: params.enabled,
       supportsHorizontalContinuous: true,
@@ -1498,8 +1722,117 @@ export struct NextNReaderLabPage {
     })
   }
 
+  @Local private manualCropTarget: ReaderPagedSnapshot | null = null
+  @Local private manualCropSaving: boolean = false
+  @Local private manualCropRevision: number = 0
+  private manualCropPaused: boolean = false
+  private manualCropDirty: boolean = false
+  private manualCrop: ReaderManualCrop = new ReaderManualCrop()
+
+  private resetManualCrop(): void {
+    if (!this.manualCrop.hasRules()) return
+    this.manualCrop = new ReaderManualCrop()
+    this.manualCropPaused = false
+    this.manualCropRevision += 1
+  }
+
+  private manualCropMode(): boolean {
+    const mode = this.readerPresentation.mode
+    return this.gallerySettings !== null && !isNhReaderContinuousMode(mode) &&
+      (mode === NhReaderMode.PAGED_VERTICAL || !this.readerPresentation.doublePageEnabled)
+  }
+
+  private currentCropPolicy(): ReaderCropPolicy {
+    const automatic = this.initialCropBorders()
+    const strength = this.cropStrength()
+    if (!this.manualCropRevision) {
+      return new ReaderCropPolicy(automatic,
+        this.request.productionSources === true || this.labRequest?.cropBorders === true, strength)
+    }
+    const manual = this.manualCropMode() && this.manualCrop.hasRules() && !this.manualCropPaused
+    return new ReaderCropPolicy(automatic || manual, true,
+      JSON.stringify([strength, automatic, manual, this.manualCropRevision]))
+  }
+
+  private openManualCrop(): void {
+    if (!this.session || !this.adapter || !this.readerSettingsSheetShown || !this.hostRouteActive() ||
+      this.hostClosing || this.closeRequested || !this.labVisibility.foreground) return
+    const snapshot = this.session.snapshot()
+    const observed = snapshot.observedPosition()
+    const frame = snapshot.frames.find((item: ReaderPagedFrame): boolean => item.part.fragment === 'whole' &&
+      item.part.sourceIndex === observed?.anchor.sourceIndexHint && item.asset.phase === 'displayed')
+    const page = frame?.asset.page
+    if (!page || !snapshot.unit?.key.equals(page.unit) || !this.manualCropMode() ||
+      snapshot.policy.layout !== 'single' || snapshot.policy.automaticPaging || readerPolicyRotatesPage(snapshot.policy, page)) {
+      this.showHostActionUnavailable('reader_manual_crop_unavailable')
+      return
+    }
+    this.manualCropDirty = false
+    this.manualCropTarget = snapshot
+    this.closeHostSettings()
+  }
+
+  private async saveManualCrop(target: ReaderPagedSnapshot, edits: ReaderCropEdits): Promise<void> {
+    const scope = this.gallerySettings
+    const session = this.session
+    const current = (): boolean => this.manualCropTarget === target && this.session === session &&
+      this.gallerySettings === scope && this.hostRouteActive() && this.labVisibility.foreground &&
+      !this.closeRequested && !this.hostClosing && !this.volumeDisposed && this.manualCropMode() &&
+      session?.snapshot().unit?.key.equals(this.unitKey) === true
+    if (!scope || this.manualCropSaving || !edits.changed() || !current()) return
+    this.manualCropSaving = true
+    try {
+      const crop = await ReaderManualCrop.save(this.getUIContext().getHostContext() as common.UIAbilityContext,
+        scope, edits, current)
+      if (this.manualCropTarget !== target || this.session !== session) return
+      this.manualCrop = crop
+      this.manualCropPaused = false
+      this.manualCropRevision += 1
+      this.manualCropDirty = false
+      this.manualCropTarget = null
+    } catch (_) {
+      if (current()) this.showHostActionUnavailable('reader_manual_crop_failed')
+    } finally { this.manualCropSaving = false }
+  }
+
+  private closeManualCrop(): void {
+    const target = this.manualCropTarget
+    if (target === null || this.manualCropSaving) return
+    if (!this.manualCropDirty) {
+      this.manualCropTarget = null
+      return
+    }
+    this.getUIContext().showAlertDialog({
+      message: AppStrings.get('reader_manual_crop_discard_title'),
+      primaryButton: { value: AppStrings.get('common_cancel'), action: (): void => {} },
+      secondaryButton: { value: AppStrings.get('reader_manual_crop_discard'), action: (): void => {
+        if (this.manualCropTarget !== target || this.manualCropSaving) return
+        this.manualCropDirty = false
+        this.manualCropTarget = null
+      } } })
+  }
+
+  @Builder private ManualCropOverlay(target: ReaderPagedSnapshot, unit: ReaderUnit, adapter: NextNReaderLabAdapter) {
+    ReaderCropEditor({
+      pageIndex: target.observedPosition()?.anchor.sourceIndexHint ?? 0, pageCount: unit.pageCount,
+      saved: this.manualCrop, saving: this.manualCropSaving, canvasColor: this.readerCanvasBackground(),
+      canvasInk: this.readerCanvasForeground(),
+      topInset: this.safeArea.topAvoidHeight, bottomInset: this.safeArea.bottomAvoidHeight,
+      loadPage: (index: number, cancellation: ReaderCancellation): Promise<ReaderCropPreview> =>
+        adapter.cropPreview(unit, index, cancellation),
+      onSave: (edits: ReaderCropEdits): void => { void this.saveManualCrop(target, edits) },
+      onDraftChange: (dirty: boolean): void => { if (this.manualCropTarget === target) this.manualCropDirty = dirty },
+      onCancel: (): void => { this.closeManualCrop() },
+    })
+  }
+
   private persistCrop(enabled: boolean, policy: ReaderDisplayPolicy): void {
     if (!this.request.productionSources) return
+    if (this.manualCropMode() && this.manualCrop.hasRules()) {
+      this.manualCropPaused = !enabled
+      this.manualCropRevision += 1
+      if (enabled || !this.initialCropBorders()) return
+    }
     void NextNReaderRuntimePreferences.applyCrop(
       this.getUIContext().getHostContext() as common.UIAbilityContext,
       policy,
@@ -1524,7 +1857,7 @@ export struct NextNReaderLabPage {
 
   @Builder
   private readerContent() {
-    Column() {
+    Stack({ alignContent: Alignment.TopStart }) {
         if (this.session !== null) {
           if (this.request.readingChrome) {
             ReaderSurface({ session: this.session, initialUnit: this.unitKey, initialIndex: this.request.pageIndex,
@@ -1543,6 +1876,16 @@ export struct NextNReaderLabPage {
                 (x: number, y: number, layout: ReaderLayout): ReaderTapAction => this.resolveTapZone(x, y, layout),
                 this.tapZonePreviewRegions(), this.tapZonePreviewRevision),
               // Legacy waits for target readiness, then starts a fresh full dwell before turning. Reader-kit owns that gate.
+              autoReadControl: (params: ReaderAutoReadControlParams): void => { this.HostAutoReadControl(params) },
+              autoReadStopRevision: this.autoReadStopRevision,
+              autoScrollSpeed: this.autoScrollEnabled && !this.copyBusy && this.verticalContinuous() ? this.autoScrollSpeed : 0,
+              onAutoScrollStop: (): void => { this.autoScrollEnabled = false },
+              bottomStatusVisible: this.gazeUiState.tracking || this.gazeUiState.errorMessage !== null,
+              bottomStatus: (): void => { this.GazeStatus() },
+              imageScaleType: this.readerPresentation.imageScaleType,
+              zoomStart: this.readerPresentation.zoomStart,
+              doubleTapEnabled: this.readerPresentation.doubleTapZoomEnabled,
+              doubleTapIntervalMs: this.readerPresentation.doubleTapIntervalMs,
               autoReadPolicy: new ReaderAutoReadPolicy(true, this.readerPresentation.autoPageSeconds, 'source'),
               // Every reader experience entry opens chrome-hidden exactly like the
               // legacy ReaderPage. Automation that needs the menus reveals them
@@ -1550,7 +1893,7 @@ export struct NextNReaderLabPage {
               initialChromeVisible: false,
               chromeRepublishToken: this.chromeRepublishToken,
               pageTurnAnimation: this.labRequest?.pageTurnAnimationOverride ?? this.readerPresentation.pageTurnAnimation,
-              preloadDepth: this.readerPresentation.preloadPages,
+              preloadDepth: this.preloadAllowed() ? this.readerPresentation.preloadPages : 0,
               variantPolicy: new ReaderVariantPolicy(new ReaderVariantPreference(
                 this.enhancementEnabled() ? 'enhanced' : 'default',
                 this.superResolutionIdentity()), this.translationPreferenceRevision,
@@ -1559,7 +1902,7 @@ export struct NextNReaderLabPage {
                   result: 'changed' | 'unchanged' | 'unavailable' | 'stale'): void => {
                   this.handleVariantSelection(sourceIndex, preference, result)
                 }, (page: ReaderPage, automatic: boolean): ReaderVariantPreference =>
-                  this.processingPreference(page, automatic), this.translationAutoEnabled),
+                  this.processingPreference(page, automatic), this.translationAutoEnabled && this.preloadAllowed()),
               temporaryVariantControl: new ReaderTemporaryVariantControl(
                 this.enhancementEnabled(),
                 (enabled: boolean): void => {
@@ -1580,9 +1923,7 @@ export struct NextNReaderLabPage {
               showPageNumber: this.readerPresentation.showPageNumber,
               // Entry animation is optional; an incompatible cropped target cancels the flight.
               // Never remove a production reading feature merely because the source was a thumbnail.
-              cropPolicy: new ReaderCropPolicy(this.initialCropBorders(),
-                this.request.productionSources === true || this.labRequest?.cropBorders === true,
-                this.cropStrength()),
+              cropPolicy: this.currentCropPolicy(),
               hostSettings: this.hostSettingsAvailable
                 ? new ReaderHostSettings((): void => { this.openHostSettings() }) : null,
               externalOpen: this.request.productionSources === true
@@ -1617,9 +1958,10 @@ export struct NextNReaderLabPage {
               // live pager (or its decode feedback) merely because the root route mounted.
               contentOpacity: this.openingContentOpacity(),
               openingPreview: this.openingPreview(),
-              active: this.hostRouteActive() && this.labVisibility.foreground && !this.readerSettingsSheetShown && !this.bookmarkSheetShown,
+              active: this.hostRouteActive() && this.labVisibility.foreground && !this.readerSettingsSheetShown &&
+                !this.bookmarkSheetShown && this.manualCropTarget === null,
               temporaryVariantActive: this.hostRouteActive() && this.labVisibility.foreground &&
-                !this.closeRequested && !this.hostClosing,
+                this.manualCropTarget === null && !this.closeRequested && !this.hostClosing,
               closing: this.closeRequested || this.hostClosing,
               windowPresentation: this.ownsTrialWindow() ? this.trialWindow.presentation : this.windowPresentation,
               windowFullscreen: this.readerPresentation.fullscreen, windowCanvasDark: this.windowCanvasDark(),
@@ -1655,6 +1997,9 @@ export struct NextNReaderLabPage {
           (this.readerPresentation.showReaderClock || this.readerPresentation.showReaderBattery)) {
           ReaderCornerIndicators({ showClock: this.readerPresentation.showReaderClock,
             showBattery: this.readerPresentation.showReaderBattery })
+        }
+        if (this.manualCropTarget && this.manualCropTarget.unit && this.adapter && !this.readerSettingsSheetShown) {
+          this.ManualCropOverlay(this.manualCropTarget, this.manualCropTarget.unit, this.adapter)
         }
     }
     .width('100%').height('100%')

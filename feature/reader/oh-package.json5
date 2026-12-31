@@ -4,6 +4,7 @@
   "description": "NextN native reader feature",
   "main": "src/main/ets/Index.ets",
   "dependencies": {
+    "libnextn_gaze_ar.so": "file:./src/main/cpp/types/libnextn_gaze_ar",
     "@reader-kit/core": "file:../../third_party/reader-kit/reader-core",
     "@reader-kit/ui": "file:../../third_party/reader-kit/reader-ui",
     "shared": "file:../../shared"

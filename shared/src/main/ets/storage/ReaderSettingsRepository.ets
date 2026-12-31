@@ -79,7 +79,7 @@ export class ReaderSettingsRepository {
     if (!Number.isFinite(value)) {
       return 2
     }
-    return Math.max(0, Math.min(5, Math.round(value)))
+    return Math.max(0, Math.min(10, Math.round(value)))
   }
 
   static normalizeAutoPageSeconds(value: number): number {

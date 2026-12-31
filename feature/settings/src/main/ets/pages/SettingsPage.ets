@@ -1,3 +1,4 @@
+import { supportsReaderSmartKeyNavigation } from 'shared'
 import { appDateTime } from 'shared'
 import { ReaderContinuationSettingsState } from 'shared'
 import { ReaderContinuationSettings, connectReaderContinuationSettings } from 'shared'
@@ -213,6 +214,10 @@ export enum SettingsSurface {
  * hierarchy and actions, while the surrounding sections only explain the
  * capability boundary. No setting here implies an unavailable remote action.
  */
+const SCALE_LABELS: string[] = ['reader_scale_fit', 'reader_scale_fill', 'reader_scale_width',
+  'reader_scale_height', 'reader_scale_original', 'reader_scale_smart']
+const START_LABELS: string[] = ['reader_zoom_auto', 'reader_zoom_left', 'reader_zoom_right', 'reader_zoom_center']
+const DOUBLE_TAP_INTERVALS: number[] = [150, 200, 250, 300, 400, 500]
 const LAYOUT_SETTING_KEYS: string[] = [
   'settings_reader_direction',
 ]
@@ -225,6 +230,9 @@ const PAGED_MODE_SETTING_KEYS: string[] = [
   'paged-reader_crop_borders',
   'paged-settings_reader_crop_strength',
   'paged-settings_reader_page_gap',
+  'reader_image_scale_type',
+  'reader_zoom_start',
+  'reader_manual_crop',
 ]
 const CONTINUOUS_MODE_SETTING_KEYS: string[] = [
   'continuous-settings_reader_tap_zones',
@@ -240,6 +248,7 @@ const DISPLAY_SETTING_KEYS: string[] = [
   'settings_reader_image_scaling_quality',
   'settings_reader_fullscreen',
   'settings_reader_keep_screen_on',
+  'reader_control_blur',
 ]
 const IMAGE_ENHANCEMENT_SETTING_KEYS: string[] = [
   'settings_reader_super_resolution',
@@ -251,9 +260,15 @@ const IMAGE_ENHANCEMENT_SETTING_KEYS: string[] = [
 const CONTROLS_SETTING_KEYS: string[] = [
   'settings_reader_auto_page_interval',
   'settings_reader_volume_key',
+  'reader_double_tap_zoom_title',
+  'reader_double_tap_interval_title',
+  'settings_row_reader_volume_key_behavior_title',
+  'settings_row_reader_eye_gaze_page_turn_title',
+  'settings_row_reader_smart_key_title',
 ]
 const LOADING_SETTING_KEYS: string[] = [
   'settings_reader_preload_pages',
+  'reader_preload_wifi_title',
 ]
 
 @ComponentV2
@@ -414,7 +429,10 @@ export struct SettingsPage {
   @Event onOpenSyncSettings?: () => void
   @Event onDidScroll?: (offset: number, state: ScrollState) => void
 
+  @Local private smartKeyAvailable: boolean = false
+
   aboutToAppear(): void {
+    void supportsReaderSmartKeyNavigation().then((available: boolean): void => { this.smartKeyAvailable = available })
     if (this.gallerySettings) this.readerPresentation = this.gallerySettings.mode
     if (this.surface === SettingsSurface.ROOT) {
       this.refreshAccountSession()
@@ -2167,6 +2185,11 @@ export struct SettingsPage {
       this.ReaderPreloadMenuItem(3, select)
       this.ReaderPreloadMenuItem(4, select)
       this.ReaderPreloadMenuItem(5, select)
+      this.ReaderPreloadMenuItem(6, select)
+      this.ReaderPreloadMenuItem(7, select)
+      this.ReaderPreloadMenuItem(8, select)
+      this.ReaderPreloadMenuItem(9, select)
+      this.ReaderPreloadMenuItem(10, select)
     }
   }
 
@@ -3663,7 +3686,7 @@ export struct SettingsPage {
         ForEach(this.readerOptionKeys(PAGED_MODE_SETTING_KEYS, favorite), (key: string, index: number) => {
           if (index > 0) { this.RowDivider() }
           ReaderSettingOption({ settingKey: key, favoriteList: favorite,
-            longPressEnabled: this.gallerySettings !== null,
+            longPressEnabled: this.gallerySettings !== null && key !== 'reader_manual_crop',
             onFavorite: (id: string): void => { this.toggleFavorite(id) } }) {
             this.ReaderPagedModeOption(key)
           }
@@ -3783,6 +3806,16 @@ export struct SettingsPage {
       })
     } else if (key === 'paged-settings_reader_page_gap') {
       this.GapRow(false)
+    } else if (key === 'reader_image_scale_type') {
+      this.ReaderChoice(key, SCALE_LABELS, this.readerPresentation.imageScaleType, (selected: number): void => {
+        this.updateReaderOption((value: NhReaderPresentation): void => { value.imageScaleType = selected })
+      })
+    } else if (key === 'reader_zoom_start') {
+      this.ReaderChoice(key, START_LABELS, this.readerPresentation.zoomStart, (selected: number): void => {
+        this.updateReaderOption((value: NhReaderPresentation): void => { value.zoomStart = selected })
+      })
+    } else if (key === 'reader_manual_crop') {
+      NextNListRow({ title: AppStrings.get(key), onAction: (): void => { this.gallerySettings?.openManualCrop?.() } })
     }
   }
 
@@ -3961,6 +3994,10 @@ export struct SettingsPage {
           this.saveReaderKeepScreenOn(value)
         },
       })
+    } else if (key === 'reader_control_blur') {
+      this.ReaderSwitch(key, this.readerPresentation.readerControlBlur, (checked: boolean): void => {
+        this.updateReaderOption((value: NhReaderPresentation): void => { value.readerControlBlur = checked })
+      })
     }
   }
 
@@ -4103,6 +4140,26 @@ export struct SettingsPage {
           this.saveReaderVolumeKeyTurn(value)
         },
       })
+    } else if (key === 'reader_double_tap_zoom_title') {
+      this.ReaderSwitch(key, this.readerPresentation.doubleTapZoomEnabled, (checked: boolean): void => {
+        this.updateReaderOption((value: NhReaderPresentation): void => { value.doubleTapZoomEnabled = checked })
+      })
+    } else if (key === 'reader_double_tap_interval_title') {
+      this.ReaderChoice(key, [], this.readerPresentation.doubleTapIntervalMs, (selected: number): void => {
+        this.updateReaderOption((value: NhReaderPresentation): void => { value.doubleTapIntervalMs = selected })
+      })
+    } else if (key === 'settings_row_reader_volume_key_behavior_title') {
+      this.ReaderSwitch(key, this.readerPresentation.volumeKeyReverse, (checked: boolean): void => {
+        this.updateReaderOption((value: NhReaderPresentation): void => { value.volumeKeyReverse = checked })
+      }, '', this.readerPresentation.volumeKeyTurn)
+    } else if (key === 'settings_row_reader_eye_gaze_page_turn_title') {
+      this.ReaderSwitch(key, this.readerPresentation.eyeGazePageTurn, (checked: boolean): void => {
+        this.updateReaderOption((value: NhReaderPresentation): void => { value.eyeGazePageTurn = checked })
+      }, 'settings_row_reader_eye_gaze_page_turn_detail')
+    } else if (key === 'settings_row_reader_smart_key_title') {
+      this.ReaderSwitch(key, this.readerPresentation.smartKeyPageTurn, (checked: boolean): void => {
+        this.updateReaderOption((value: NhReaderPresentation): void => { value.smartKeyPageTurn = checked })
+      }, 'settings_row_reader_smart_key_detail')
     }
   }
 
@@ -4161,6 +4218,10 @@ export struct SettingsPage {
         },
         accessibilityLabel: AppStrings.format('settings_reader_preload_pages_a11y', [this.readerPreloadLabel()]),
       })
+    } else if (key === 'reader_preload_wifi_title') {
+      this.ReaderSwitch(key, this.readerPresentation.preloadWifiOnly, (checked: boolean): void => {
+        this.updateReaderOption((value: NhReaderPresentation): void => { value.preloadWifiOnly = checked })
+      }, 'reader_preload_wifi_detail')
     }
   }
 
@@ -4169,8 +4230,51 @@ export struct SettingsPage {
     this.getUIContext().getPromptAction().showToast({ message: AppStrings.get('reader_preset_failed') })
   }
 
+  private updateReaderOption(change: (value: NhReaderPresentation) => void): void {
+    ReaderPresentationService.setExtra(this.context(), this.gallerySettings, change)
+      .catch((): void => { this.readerWriteFailed() })
+  }
+
+  @Builder
+  private ReaderSwitch(key: string, enabled: boolean, change: (checked: boolean) => void,
+    detail: string = '', available: boolean = true) {
+    NextNListRow({ title: AppStrings.get(key), subtitle: detail ? AppStrings.get(detail) : '',
+      subtitleMaxLines: 3, checked: enabled, hasSwitch: true, isEnabled: available, showChevron: false,
+      onAction: (): void => { if (available) change(!enabled) },
+      onSwitchChange: (checked: boolean): void => { if (available && enabled !== checked) change(checked) } })
+  }
+
+  @Builder
+  private ReaderChoiceMenu(labels: string[], current: number, change: (value: number) => void,
+    select: (action: () => void) => void) {
+    Menu() {
+      ForEach(labels.length ? labels.map((_label: string, i: number): number => i + 1) : DOUBLE_TAP_INTERVALS,
+        (value: number) => {
+          MenuItem({ content: labels.length ? AppStrings.get(labels[value - 1]) : value + ' ms',
+            symbolEndIcon: current === value ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined })
+            .onClick((): void => { select((): void => { if (current !== value) change(value) }) })
+        }, (value: number): string => value.toString())
+    }
+  }
+
+  @Builder
+  private ReaderChoice(key: string, labels: string[], current: number, change: (value: number) => void) {
+    NextNListRow({ title: AppStrings.get(key), trailingDropdown: true, dropdownMenuEnabled: true,
+      trailingText: labels.length ? AppStrings.get(labels[current - 1]) : current + ' ms',
+      dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+        this.ReaderChoiceMenu(labels, current, change, select)
+      } })
+  }
+
   private readerOptionKeys(keys: string[], favorite: boolean): string[] {
     return keys.filter((key: string): boolean => {
+      if (key === 'reader_manual_crop' && (!this.gallerySettings?.openManualCrop || favorite ||
+        isNhReaderContinuousMode(this.selectedReaderMode()) ||
+        (this.selectedReaderMode() !== NhReaderMode.PAGED_VERTICAL && this.readerPresentation.doublePageEnabled))) return false
+      if (key === 'settings_row_reader_smart_key_title' && !this.smartKeyAvailable) return false
+      if (!this.supportsHorizontalContinuous() && ['reader_image_scale_type', 'reader_zoom_start',
+        'reader_control_blur', 'reader_double_tap_zoom_title', 'reader_double_tap_interval_title',
+        'settings_row_reader_eye_gaze_page_turn_title', 'settings_row_reader_smart_key_title'].includes(key)) return false
       if (this.readerSettingsBackend === NextNReaderBackend.LEGACY &&
         (key.includes('page_gap') || key.includes('webtoon_') || key.endsWith('_input_percent'))) return false
       return !favorite || this.gallerySettings?.favoriteKeys.includes(key) === true

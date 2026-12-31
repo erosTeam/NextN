@@ -62,8 +62,10 @@ class NextNReaderSuperResolutionPlan implements ReaderVariantAssetPlan {
   private strength: () => string
   private saveUri: string
 
+  private crop: ReaderImageCropSource | null
   constructor(page: ReaderPage, identity: string, path: string, ownerKey: string, originalAvailable: boolean,
-    strength: () => string, saveUri: string) {
+    strength: () => string, saveUri: string, crop: ReaderImageCropSource | null) {
+    this.crop = crop
     this.page = page.copy()
     this.identity = identity
     this.path = path
@@ -83,7 +85,7 @@ class NextNReaderSuperResolutionPlan implements ReaderVariantAssetPlan {
       (): void => { ReaderSuperResolutionService.releaseOwner(this.ownerKey) },
       new ReaderFileInformation(this.path, facts))
     asset.saveUri = this.saveUri
-    asset.crop = new NextNReaderVariantCropSource(this.path, this.strength)
+    asset.crop = this.crop ?? new NextNReaderVariantCropSource(this.path, this.strength)
     asset.originalAvailable = this.originalAvailable
     return asset
   }
@@ -106,6 +108,7 @@ export class NextNReaderSuperResolutionProvider implements ReaderAssetProvider {
   private sourcePaths: Map<string, string> = new Map<string, string>()
   private sourceSaveUris: Map<string, string> = new Map<string, string>()
   private ownerPrefix: string
+  cropSource: ((page: ReaderPage, path: string) => ReaderImageCropSource) | null = null
   private cropStrength: () => string
   private targetWidth: (page: ReaderPage) => number
 
@@ -208,7 +211,7 @@ export class NextNReaderSuperResolutionProvider implements ReaderAssetProvider {
         this.context, page.unit.work, page.sourceIndex, 'applied', identity)
       retained = true
       return new NextNReaderSuperResolutionPlan(page, identity, path, ownerKey,
-        this.provider.prepareOriginal !== undefined, this.cropStrength, saveUri)
+        this.provider.prepareOriginal !== undefined, this.cropStrength, saveUri, this.cropSource?.(page, path) ?? null)
     } catch (error) {
       console.warn(`[NextNSharedSuperResolution] unavailable source=${page.sourceIndex} identity=${identity} error=${String(error)}`)
       connectNextNReaderSuperResolutionProbe().deliver(

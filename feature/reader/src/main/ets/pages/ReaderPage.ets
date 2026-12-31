@@ -1,3 +1,4 @@
+import { ReaderPreloadNetworkMonitor, readerRemotePreloadAllowed } from 'shared'
 import { connectReaderDisplay, ReaderDisplayState, readerImageEffects, ReaderBrightnessController } from 'shared'
 import { ReaderImageEffectsLayer, ReaderLabVisibilityState, connectReaderLabVisibility } from '@reader-kit/ui'
 import { common } from '@kit.AbilityKit'
@@ -3038,6 +3039,7 @@ export struct ReaderPage {
   private readerEnhancementInteractionActive: boolean = false
 
   aboutToAppear(): void {
+    this.syncPreloadNetwork()
     this.displayRouteActive = true
     this.entryDirectionShown = false
     void this.readerDisplay.load(this.context())
@@ -3072,6 +3074,8 @@ export struct ReaderPage {
     this.readerBrightness.update(context, false, this.readerDisplay.settings)
   }
   aboutToDisappear(): void {
+    this.preloadMonitor?.dispose()
+    this.preloadMonitor = null
     this.displayRouteActive = false
     if (this.readerSettingsSheetShown) this.readerDisplay.closePreview()
     this.restoreReaderBrightness()
@@ -3110,6 +3114,18 @@ export struct ReaderPage {
     if (this.readerPresentationReady) {
       this.applyWindowPolicy()
     }
+  }
+
+  private preloadMonitor: ReaderPreloadNetworkMonitor | null = null
+
+  @Monitor('readerPresentation.preloadWifiOnly')
+  syncPreloadNetwork(): void {
+    this.preloadMonitor?.dispose()
+    this.preloadMonitor = this.readerPresentation.preloadWifiOnly ?
+      new ReaderPreloadNetworkMonitor((wifi: boolean): void => {
+        if (wifi) this.onReaderPreloadPresentationChanged()
+      }) : null
+    if (!this.preloadMonitor) this.onReaderPreloadPresentationChanged()
   }
 
   @Monitor('readerPresentation.preloadPages')
@@ -5227,13 +5243,14 @@ export struct ReaderPage {
     }
   }
 
-  /** ErosN parity: volume down advances and volume up returns, only while this route is foreground. */
+  /** By default volume down advances and volume up returns, only while this route is foreground. */
   private turnByVolumeKeyCode(keyCode: number): void {
     if (!this.readerPresentation.volumeKeyTurn || !this.isReaderReadyForCurrentGallery || this.zoomedPageIndex >= 0) {
       return
     }
-    const offset: number = keyCode === KeyCode.KEYCODE_VOLUME_DOWN ? 1 :
-      keyCode === KeyCode.KEYCODE_VOLUME_UP ? -1 : 0
+    const forward: number = this.readerPresentation.volumeKeyReverse ? -1 : 1
+    const offset: number = keyCode === KeyCode.KEYCODE_VOLUME_DOWN ? forward :
+      keyCode === KeyCode.KEYCODE_VOLUME_UP ? -forward : 0
     const target: number = this.readerAdjacentNavigationIndex(this.visiblePageIndex, offset)
     if (offset === 0 || target < 0) {
       return
@@ -6388,6 +6405,7 @@ export struct ReaderPage {
    * byte limits, and atomic file promotion with visible images.
    */
   private scheduleReaderPreload(sourceIndex: number): void {
+    if (!readerRemotePreloadAllowed(this.readerPresentation.preloadWifiOnly)) return
     const preloadPages: number = this.readerTranslationAutoEnabled
       ? Math.max(1, this.readerPresentation.preloadPages)
       : this.readerPresentation.preloadPages

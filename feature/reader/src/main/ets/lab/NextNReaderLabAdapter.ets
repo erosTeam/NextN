@@ -1,3 +1,6 @@
+import { image } from '@kit.ImageKit'
+import { ReaderProcessingCancellation } from '@reader-kit/core'
+import { ReaderCropRule, ReaderCropPreview, readerCropMatchesPageShape } from './ReaderManualCrop'
 import { common } from '@kit.AbilityKit'
 import { uniformTypeDescriptor as utd } from '@kit.ArkData'
 import { fileIo, fileUri } from '@kit.CoreFileKit'
@@ -52,13 +55,34 @@ class NextNReaderCropSource implements ReaderImageCropSource {
   private static sequence: number = 0
   private path: string
   private identity: string
+  private manual: () => ReaderCropRule | undefined
+  private automatic: () => boolean
   private strength: () => string
-  constructor(path: string, strength: () => string) {
+  constructor(path: string, strength: () => string, manual: () => ReaderCropRule | undefined,
+    automatic: () => boolean) {
+    this.manual = manual
+    this.automatic = automatic
     this.path = path
     this.identity = `reader-lab-asset:${++NextNReaderCropSource.sequence}`
     this.strength = strength
   }
   async read(): Promise<ReaderImageCropBounds> {
+    const rule = this.manual()
+    if (rule) {
+      if (!rule.bounds.applied()) return new ReaderImageCropBounds()
+      let source: image.ImageSource | undefined = undefined
+      try {
+        source = image.createImageSource(this.path)
+        const size = (await source.getImageInfo()).size
+        return readerCropMatchesPageShape(rule.pageRatio, size.width / size.height)
+          ? rule.bounds.copy() : new ReaderImageCropBounds()
+      } catch (_) {
+        return new ReaderImageCropBounds()
+      } finally {
+        await source?.release().catch((): void => {})
+      }
+    }
+    if (!this.automatic()) return new ReaderImageCropBounds()
     const strength: string = this.strength()
     const bounds = await ReaderPageCropService.detect(this.path, this.identity, strength)
     // The applied insets are the observable result of the host strength, so the
@@ -112,6 +136,7 @@ export class NextNReaderLabAdapter implements ReaderCatalog, ReaderAssetProvider
     cancellation.check()
     if (detail.id !== id || detail.pages.length === 0) throw new Error('invalid_nh_detail')
     this.details.set(key.unit, detail)
+    this.onLocalGallery(this.source.downloaded === true)
     return new ReaderUnit(key, detail.title, detail.pages.length)
   }
 
@@ -140,6 +165,37 @@ export class NextNReaderLabAdapter implements ReaderCatalog, ReaderAssetProvider
 
   adjacent(_unit: ReaderUnit, _direction: 'next' | 'previous'): ReaderUnitKey | null { return null }
 
+  onLocalGallery: (downloaded: boolean) => void = () => {}
+  remotePreloadAllowed: () => boolean = () => true
+  manualCropRule: (page: ReaderPage) => ReaderCropRule | undefined = () => undefined
+  automaticCropEnabled: () => boolean = () => true
+
+  cropSource(page: ReaderPage, path: string): ReaderImageCropSource {
+    return new NextNReaderCropSource(path, this.cropStrength,
+      (): ReaderCropRule | undefined => this.manualCropRule(page), this.automaticCropEnabled)
+  }
+
+  async cropPreview(unit: ReaderUnit, index: number, cancellation: ReaderCancellation): Promise<ReaderCropPreview> {
+    const page = await this.page(unit, index, cancellation)
+    const asset = await this.load(page, 'original', cancellation, false)
+    try {
+      cancellation.check()
+      const file = await fileIo.open(asset.uri, fileIo.OpenMode.READ_ONLY)
+      try {
+        const source = image.createImageSource(file.fd)
+        try {
+          const size = (await source.getImageInfo()).size
+          cancellation.check()
+          if (size.width <= 0 || size.height <= 0) throw new Error('reader_crop_missing_size')
+          return new ReaderCropPreview(asset.uri, page.key, size.width, size.height, (): void => { asset.release() })
+        } finally { await source.release() }
+      } finally { await fileIo.close(file) }
+    } catch (error) {
+      asset.release()
+      throw error as Error
+    }
+  }
+
   async preload(page: ReaderPage, cancellation: ReaderCancellation): Promise<void> {
     cancellation.check()
     if (page.unit.work === LOCAL_FIXTURE_WORK) {
@@ -153,6 +209,7 @@ export class NextNReaderLabAdapter implements ReaderCatalog, ReaderAssetProvider
       console.info(`[NextNReaderPreload] source=${page.sourceIndex} result=local-skip`)
       return
     }
+    if (!this.remotePreloadAllowed()) return
     const url = NhApiClient.imageUrl(detail.mediaId, page.sourceIndex, source.extension)
     const cacheKey = ReaderImageCacheService.cacheKey(detail.id, detail.mediaId, source.number, source.extension)
     await ReaderImageCacheService.load(this.context, url, cacheKey, false)
@@ -256,8 +313,15 @@ export class NextNReaderLabAdapter implements ReaderCatalog, ReaderAssetProvider
       const facts = new ReaderImageInformation()
       facts.variant = 'source'
       const asset = new ReaderAsset(localUri, () => {}, new ReaderFileInformation(localPath, facts))
-      if (localPath.length > 0) asset.crop = new NextNReaderCropSource(localPath, this.cropStrength)
+      if (localPath.length > 0) asset.crop = this.cropSource(page, localPath)
       return asset
+    }
+    // A queued processing request can be promoted before it reaches the network.
+    // Local archives and user-visible demand always pass.
+    if (cancellation instanceof ReaderProcessingCancellation && cancellation.priority === 'prefetch' &&
+      !this.remotePreloadAllowed()) {
+      cancellation.cancel()
+      cancellation.check()
     }
     if (kind === 'thumbnail') return new ReaderAsset(source.thumbnailUrl)
     const url = NhApiClient.imageUrl(detail.mediaId, page.sourceIndex, source.extension)
@@ -272,7 +336,7 @@ export class NextNReaderLabAdapter implements ReaderCatalog, ReaderAssetProvider
       (): void => { ReaderImageCacheService.release(this.context, lease) },
       new ReaderFileInformation(result.localPath, facts),
       (): void => { ReaderImageCacheService.markPresented(lease) })
-    if (result.localPath.length > 0) asset.crop = new NextNReaderCropSource(result.localPath, this.cropStrength)
+    if (result.localPath.length > 0) asset.crop = this.cropSource(page, result.localPath)
     return asset
   }
 

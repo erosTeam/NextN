@@ -18,6 +18,8 @@ export class ReaderLayout {
   spreadLayoutMode: string
   pageGapPaged: ReaderPageGap
   pageGapContinuous: ReaderPageGap
+  imageScaleType?: number
+  zoomStart?: number
   webtoonWidth: number
   cropBordersPaged: boolean
   cropBordersContinuous: boolean
@@ -30,6 +32,8 @@ export class ReaderLayout {
     this.spreadLayoutMode = state.spreadLayoutMode
     this.pageGapPaged = state.pageGapPaged
     this.pageGapContinuous = state.pageGapContinuous
+    this.imageScaleType = state.imageScaleType
+    this.zoomStart = state.zoomStart
     this.webtoonWidth = state.webtoonWidth
     this.cropBordersPaged = state.cropBordersPaged
     this.cropBordersContinuous = state.cropBordersContinuous
@@ -56,6 +60,8 @@ function validLayout(value: ReaderLayout): boolean {
   const gaps = ['none', 'compact', 'normal', 'wide']
   const strengths = ['conservative', 'standard', 'strong']
   return !!value && modes.includes(value.mode) && ['joined', 'split'].includes(value.spreadLayoutMode) &&
+    (value.imageScaleType === undefined || [1, 2, 3, 4, 5, 6].includes(value.imageScaleType)) &&
+    (value.zoomStart === undefined || [1, 2, 3, 4].includes(value.zoomStart)) &&
     typeof value.doublePageEnabled === 'boolean' && typeof value.cropBordersPaged === 'boolean' &&
     typeof value.cropBordersContinuous === 'boolean' && gaps.includes(value.pageGapPaged) &&
     gaps.includes(value.pageGapContinuous) && strengths.includes(value.cropStrengthPaged) &&

@@ -73,7 +73,7 @@ export class ReaderPresentationService {
 
   static setPreloadPages(context: common.UIAbilityContext, pages: number, scope: ReaderGallerySettings | null = null): Promise<NhReaderPresentation> {
     return ReaderPresentationService.update(context, scope, (presentation: NhReaderPresentation): void => {
-      presentation.preloadPages = ReaderPresentationService.normalizePreloadPages(pages)
+      presentation.preloadPages = ReaderSettingsRepository.normalizePreloadPages(pages)
     }, (presentation: NhReaderPresentation): Promise<void> => {
       return ReaderSettingsRepository.savePreloadPages(context, presentation.preloadPages)
     })
@@ -409,6 +409,15 @@ export class ReaderPresentationService {
       values['reader.ext.v1.superResolutionInputPercent'] = next.superResolutionInputPercent
       values['reader.ext.v1.showReaderClock'] = next.showReaderClock
       values['reader.ext.v1.showReaderBattery'] = next.showReaderBattery
+      values['reader.ext.v1.imageScaleType'] = next.imageScaleType
+      values['reader.ext.v1.zoomStart'] = next.zoomStart
+      values['reader.ext.v1.doubleTapZoomEnabled'] = next.doubleTapZoomEnabled
+      values['reader.ext.v1.doubleTapIntervalMs'] = next.doubleTapIntervalMs
+      values['reader.ext.v1.preloadWifiOnly'] = next.preloadWifiOnly
+      values['reader.ext.v1.volumeKeyReverse'] = next.volumeKeyReverse
+      values['reader.ext.v1.smartKeyPageTurn'] = next.smartKeyPageTurn
+      values['reader.ext.v1.eyeGazePageTurn'] = next.eyeGazePageTurn
+      values['reader.ext.v1.readerControlBlur'] = next.readerControlBlur
       values['reader.ext.v1.showEnhancementIndicator'] = next.showEnhancementIndicator
       commitReaderValues(await preferences.getPreferences(context, 'nextn_settings'), values)
       ReaderPresentationService.state().replace(next)
@@ -440,13 +449,6 @@ export class ReaderPresentationService {
       return mode
     }
     return NhReaderMode.PAGED
-  }
-
-  private static normalizePreloadPages(value: number): number {
-    if (!Number.isFinite(value)) {
-      return 2
-    }
-    return Math.max(0, Math.min(5, Math.round(value)))
   }
 
   private static normalizeImageScalingQuality(value: NhReaderImageScalingQuality): NhReaderImageScalingQuality {

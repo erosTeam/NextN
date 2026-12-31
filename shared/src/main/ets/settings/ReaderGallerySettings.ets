@@ -16,6 +16,9 @@ const FAVORITE_KEY: string = 'reader.favoriteSettings.v1'
 /** A route owns its effective settings. Only explicit edits create per-gallery keys. */
 @ObservedV2
 export class ReaderGallerySettings {
+  // The sheet belongs to this route. Editing requires a live full-page source.
+  openManualCrop: (() => void) | null = null
+  onCropReset: (() => void) | null = null
   readonly mode: ReaderPresentationState = new ReaderPresentationState()
   readonly display: ReaderDisplayState
   readonly prefix: string
@@ -58,6 +61,24 @@ export class ReaderGallerySettings {
     if (typeof showReaderClock === 'boolean') value.showReaderClock = showReaderClock
     const showReaderBattery = store.getSync(prefix + 'showReaderBattery', value.showReaderBattery)
     if (typeof showReaderBattery === 'boolean') value.showReaderBattery = showReaderBattery
+    const imageScaleType = store.getSync(prefix + 'imageScaleType', value.imageScaleType)
+    if (typeof imageScaleType === 'number' && [1, 2, 3, 4, 5, 6].includes(imageScaleType)) value.imageScaleType = imageScaleType
+    const zoomStart = store.getSync(prefix + 'zoomStart', value.zoomStart)
+    if (typeof zoomStart === 'number' && [1, 2, 3, 4].includes(zoomStart)) value.zoomStart = zoomStart
+    const doubleTapZoomEnabled = store.getSync(prefix + 'doubleTapZoomEnabled', value.doubleTapZoomEnabled)
+    if (typeof doubleTapZoomEnabled === 'boolean') value.doubleTapZoomEnabled = doubleTapZoomEnabled
+    const doubleTapIntervalMs = store.getSync(prefix + 'doubleTapIntervalMs', value.doubleTapIntervalMs)
+    if (typeof doubleTapIntervalMs === 'number' && [150, 200, 250, 300, 400, 500].includes(doubleTapIntervalMs)) value.doubleTapIntervalMs = doubleTapIntervalMs
+    const preloadWifiOnly = store.getSync(prefix + 'preloadWifiOnly', value.preloadWifiOnly)
+    if (typeof preloadWifiOnly === 'boolean') value.preloadWifiOnly = preloadWifiOnly
+    const volumeKeyReverse = store.getSync(prefix + 'volumeKeyReverse', value.volumeKeyReverse)
+    if (typeof volumeKeyReverse === 'boolean') value.volumeKeyReverse = volumeKeyReverse
+    const smartKeyPageTurn = store.getSync(prefix + 'smartKeyPageTurn', value.smartKeyPageTurn)
+    if (typeof smartKeyPageTurn === 'boolean') value.smartKeyPageTurn = smartKeyPageTurn
+    const eyeGazePageTurn = store.getSync(prefix + 'eyeGazePageTurn', value.eyeGazePageTurn)
+    if (typeof eyeGazePageTurn === 'boolean') value.eyeGazePageTurn = eyeGazePageTurn
+    const readerControlBlur = store.getSync(prefix + 'readerControlBlur', value.readerControlBlur)
+    if (typeof readerControlBlur === 'boolean') value.readerControlBlur = readerControlBlur
     const showEnhancementIndicator = store.getSync(prefix + 'showEnhancementIndicator', value.showEnhancementIndicator)
     if (typeof showEnhancementIndicator === 'boolean') value.showEnhancementIndicator = showEnhancementIndicator
     // The global extension namespace owns only the fields above. Existing
@@ -133,6 +154,15 @@ export class ReaderGallerySettings {
       if (before.superResolutionInputPercent !== next.superResolutionInputPercent) values[this.prefix + 'superResolutionInputPercent'] = next.superResolutionInputPercent
       if (before.showReaderClock !== next.showReaderClock) values[this.prefix + 'showReaderClock'] = next.showReaderClock
       if (before.showReaderBattery !== next.showReaderBattery) values[this.prefix + 'showReaderBattery'] = next.showReaderBattery
+      if (before.imageScaleType !== next.imageScaleType) values[this.prefix + 'imageScaleType'] = next.imageScaleType
+      if (before.zoomStart !== next.zoomStart) values[this.prefix + 'zoomStart'] = next.zoomStart
+      if (before.doubleTapZoomEnabled !== next.doubleTapZoomEnabled) values[this.prefix + 'doubleTapZoomEnabled'] = next.doubleTapZoomEnabled
+      if (before.doubleTapIntervalMs !== next.doubleTapIntervalMs) values[this.prefix + 'doubleTapIntervalMs'] = next.doubleTapIntervalMs
+      if (before.preloadWifiOnly !== next.preloadWifiOnly) values[this.prefix + 'preloadWifiOnly'] = next.preloadWifiOnly
+      if (before.volumeKeyReverse !== next.volumeKeyReverse) values[this.prefix + 'volumeKeyReverse'] = next.volumeKeyReverse
+      if (before.smartKeyPageTurn !== next.smartKeyPageTurn) values[this.prefix + 'smartKeyPageTurn'] = next.smartKeyPageTurn
+      if (before.eyeGazePageTurn !== next.eyeGazePageTurn) values[this.prefix + 'eyeGazePageTurn'] = next.eyeGazePageTurn
+      if (before.readerControlBlur !== next.readerControlBlur) values[this.prefix + 'readerControlBlur'] = next.readerControlBlur
       if (before.showEnhancementIndicator !== next.showEnhancementIndicator) values[this.prefix + 'showEnhancementIndicator'] = next.showEnhancementIndicator
       if (before.mode !== next.mode) values[this.prefix + 'mode'] = next.mode
       if (before.keepScreenOn !== next.keepScreenOn) values[this.prefix + 'keepScreenOn'] = next.keepScreenOn
@@ -179,6 +209,9 @@ export class ReaderGallerySettings {
       values[this.prefix + 'spreadLayoutMode'] = item.layout.spreadLayoutMode
       values[this.prefix + 'pageGapPaged'] = item.layout.pageGapPaged
       values[this.prefix + 'pageGapContinuous'] = item.layout.pageGapContinuous
+      // Older presets predate these choices. Leave the effective scale and origin intact.
+      if (item.layout.imageScaleType !== undefined) values[this.prefix + 'imageScaleType'] = item.layout.imageScaleType
+      if (item.layout.zoomStart !== undefined) values[this.prefix + 'zoomStart'] = item.layout.zoomStart
       values[this.prefix + 'webtoonWidth'] = item.layout.webtoonWidth
       values[this.prefix + 'cropBordersPaged'] = item.layout.cropBordersPaged
       values[this.prefix + 'cropBordersContinuous'] = item.layout.cropBordersContinuous
@@ -208,6 +241,7 @@ export class ReaderGallerySettings {
       const keys = Object.keys(store.getAllSync()).filter((key: string): boolean => key.startsWith(this.prefix))
       commitReaderValues(store, {}, keys)
       this.hasOverrides = false
+      this.onCropReset?.()
       await this.refresh(context)
     })
   }

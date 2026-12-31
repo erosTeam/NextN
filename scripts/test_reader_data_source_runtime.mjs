@@ -124,11 +124,13 @@ const pageSource = fs.readFileSync(
 const core = load('ReaderSession')
 const { ReaderPagedSession } = load('ReaderPagedSession')
 const adapter = compile(adapterSource, {
+  '@kit.ImageKit': {}, './ReaderManualCrop': {},
   '@kit.ArkData': {}, '@kit.CoreFileKit': {}, '@kit.ShareKit': {}, '@reader-kit/ui': {},
   '@reader-kit/core': core, shared, './NextNReaderFailure': {}, './NextNReaderDataSource': dataSource,
 })
 class Stub {}
-const host = hostFixture(pageSource, ['aboutToAppear', 'ownsTrialWindow'], ['preloadDepth'], {
+const host = hostFixture(pageSource, ['aboutToAppear', 'ownsTrialWindow', 'preloadAllowed'], ['preloadDepth'], {
+  readerRemotePreloadAllowed: wifiOnly => !wifiOnly,
   ...adapter, ...dataSource, ...core, ReaderPagedSession,
   connectReaderOverlayNavigation: () => ({ consumeDetailSeed: () => null }),
   connectNextNReaderLabContextProbe: () => ({ deliver() {} }),
@@ -140,6 +142,7 @@ const host = hostFixture(pageSource, ['aboutToAppear', 'ownsTrialWindow'], ['pre
   },
 }, 'ReaderSurface', ['NextNBookmarkSession'])
 Object.assign(host, {
+  gazePageTurn: { onStateChange() {} },
   request: { productionSources: true, work: '42', readingChrome: true }, labRequest: null, entryTransition: null,
   getUIContext: () => ({ getHostContext: () => ({ ...context, applicationInfo: { debug: false } }) }),
   readerDisplay: { load() {} }, readerPresentation: { preloadPages: 0 }, rootEntryHandoff: { reset() {} },
@@ -152,6 +155,15 @@ host.aboutToAppear()
 const { session } = host
 assert.ok(session instanceof ReaderPagedSession)
 assert.equal(host.inputs().preloadDepth, 0)
+host.readerPresentation.preloadPages = 10
+host.readerPresentation.preloadWifiOnly = true
+host.wifi = false
+host.localGallery = false
+assert.equal(host.inputs().preloadDepth, 0)
+host.wifi = true
+assert.equal(host.inputs().preloadDepth, 10)
+host.wifi = false
+host.readerPresentation.preloadWifiOnly = false
 host.readerPresentation.preloadPages = 1
 session.setNeighborPreload(false)
 session.setPreloadDepth(host.inputs().preloadDepth)
@@ -160,6 +172,8 @@ await new Promise(resolve => setImmediate(resolve))
 assert.equal(session.snapshot().unit.pageCount, 2)
 assert.equal(host.adapter.progressDetail('42'), downloaded)
 assert.deepEqual(calls, ['local:ctx:42:1:png'])
+host.readerPresentation.preloadWifiOnly = true
+assert.equal(host.inputs().preloadDepth, 1, 'completed downloads stay available after Wi-Fi loss')
 session.close()
 
 console.log('PASS production Reader data source, local-page precedence and shared preload wiring')

@@ -93,7 +93,7 @@ async function checkActions() {
   const action = compile(ui('ReaderHostAction'))
   const host = hostFixture(page, ['openHostSettings', 'closeHostSettings', 'hostRouteActive',
     'hostActions', 'translationActions', 'handleHostAction', 'handleTranslationAction', 'currentTranslationTarget',
-    'toggleTranslationAuto', 'processingPreference', 'handleVariantSelection', 'pageIncluded', 'includePage', 'excludePage'],
+    'toggleTranslationAuto', 'processingPreference', 'preloadAllowed', 'handleVariantSelection', 'pageIncluded', 'includePage', 'excludePage'],
     ['hostSettings', 'active', 'hostActions', 'variantPolicy'], {
       ...action, ...core, ...compile(ui('ReaderHostSettings')),
       ...compile(ui('ReaderHostActions'), { './ReaderHostAction': action }),
@@ -102,6 +102,7 @@ async function checkActions() {
     }, 'ReaderSurface', ['NextNHostActions', 'NextNBookmarkSession'])
   Object.assign(host, {
     hostSettingsAvailable, request: { productionSources: true }, readerDisplay: { closePreview() {} },
+    manualCropTarget: null, readerPresentation: { preloadWifiOnly: false },
     embedded: true, externalRouteActive: true, labVisibility: { foreground: true },
     translationAutoEnabled: false, translationPreferenceRevision: 0,
     currentSourceIndex: 0, translationBusyPage: -1, translationHiddenPages: [],

@@ -1,15 +1,21 @@
+import { readerMenuOptions } from './ReaderMenuOptions'
 import { SymbolGlyphModifier } from '@kit.ArkUI'
 import { AppStrings, NhReaderMode, ThemeTokens, appMenuOptions, nhReaderModeLabel, nhReaderModeSymbol } from 'shared'
 
 /** NextN's existing reader-direction control, shared by both reader backends. */
 @ComponentV2
 export struct ReaderModeControl {
+  @Param blurEnabled: boolean = true
   @Param readerMode: NhReaderMode = NhReaderMode.PAGED
   @Param controlEnabled: boolean = true
   @Param supportsHorizontalContinuous: boolean = false
   @Event onModeChange: (mode: NhReaderMode) => void = (_mode: NhReaderMode): void => {}
   @Event onMenuVisible: (visible: boolean) => void = (_visible: boolean): void => {}
   @Local private modeShown: boolean = false
+
+  private menuOptions(options: MenuOptions): MenuOptions {
+    return this.blurEnabled ? appMenuOptions(options) : readerMenuOptions(options, false)
+  }
 
   @Builder
   private ModeItem(mode: NhReaderMode) {
@@ -44,7 +50,7 @@ export struct ReaderModeControl {
     .width(44).height(44).backgroundColor(Color.Transparent).enabled(this.controlEnabled)
     .accessibilityText(AppStrings.format('settings_reader_layout_a11y', [nhReaderModeLabel(this.readerMode)]))
     .onClick((): void => { this.modeShown = true })
-    .bindMenu(this.modeShown, this.ModeMenu, appMenuOptions({
+    .bindMenu(this.modeShown, this.ModeMenu, this.menuOptions({
       placement: Placement.TopRight,
       aboutToAppear: (): void => { this.onMenuVisible(true) },
       onDisappear: (): void => { this.modeShown = false; this.onMenuVisible(false) },

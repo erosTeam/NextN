@@ -230,6 +230,7 @@ for (const [readingChrome, thumbnailEntry] of [[true, false], [true, true], [fal
   const labRequest = { ...request(), readingChrome, thumbnailEntry,
     entryLayout: 'spread', entryDirection: 'rtl' }
   Object.assign(host, { readerDisplay: { load() {} }, rootEntryHandoff: { reset() {} },
+    gazePageTurn: { onStateChange() {} },
     request: labRequest, labRequest, managesTrialWindow: false,
     progressWrites: { open: () => 1 },
     notifyEntrySettled: () => {},
@@ -312,6 +313,7 @@ for (const [mode, extra, expected] of [
   // Index replaces the requested page with the actual clicked source before mounting.
   r.pageIndex = 2
   Object.assign(host, { readerDisplay: { load() {} }, rootEntryHandoff: { reset() {} }, readerPresentation: presentation(mode),
+    gazePageTurn: { onStateChange() {} },
     request: r, labRequest: r, closeRequested: false, hostClosing: false, managesTrialWindow: false,
     progressFlush: null, progressWrites: { open: () => 1, seal() {}, flush: () => Promise.resolve(true) },
     notifyEntrySettled: () => {},

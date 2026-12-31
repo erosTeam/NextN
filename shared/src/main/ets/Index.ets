@@ -949,3 +949,5 @@ export { ThumbnailGridMotionController, ThumbnailGridRect, computeThumbGridRect,
   THUMBNAIL_DEFAULT_LABEL_H } from './state/ThumbnailGridMotion'
 export { ReaderArchiveSource } from './model/ReaderArchiveSource'
 export { ReaderZipArchive } from './services/ReaderZipArchive'
+export { ReaderPreloadNetworkMonitor, readerRemotePreloadAllowed } from './services/ReaderPreloadNetwork'
+export { ReaderSmartKeyNavigation, supportsReaderSmartKeyNavigation } from './services/ReaderSmartKeyNavigation'

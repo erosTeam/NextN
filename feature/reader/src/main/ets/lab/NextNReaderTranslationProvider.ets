@@ -78,7 +78,9 @@ class NextNReaderTranslationPlan implements ReaderVariantAssetPlan {
   private originalAvailable: boolean
   private strength: () => string
 
-  constructor(page: ReaderPage, identity: string, path: string, originalAvailable: boolean, strength: () => string) {
+  private crop: ReaderImageCropSource | null
+  constructor(page: ReaderPage, identity: string, path: string, originalAvailable: boolean, strength: () => string, crop: ReaderImageCropSource | null) {
+    this.crop = crop
     this.page = page.copy()
     this.identity = identity
     this.path = path
@@ -92,7 +94,7 @@ class NextNReaderTranslationPlan implements ReaderVariantAssetPlan {
     facts.variant = 'translated'
     const asset = new ReaderAsset(fileUri.getUriFromPath(this.path), () => {},
       new ReaderFileInformation(this.path, facts))
-    asset.crop = new NextNReaderTranslationCropSource(this.path, this.strength)
+    asset.crop = this.crop ?? new NextNReaderTranslationCropSource(this.path, this.strength)
     asset.originalAvailable = this.originalAvailable
     return asset
   }
@@ -107,6 +109,7 @@ export class NextNReaderTranslationProvider implements ReaderAssetProvider {
   private context: common.UIAbilityContext
   private configuration: (page: ReaderPage) => NextNReaderTranslationConfiguration
   private sourcePaths: Map<string, string> = new Map<string, string>()
+  cropSource: ((page: ReaderPage, path: string) => ReaderImageCropSource) | null = null
   private cropStrength: () => string
   private preloadSource: ((page: ReaderPage, cancellation: ReaderCancellation) => Promise<ReaderAsset>) | null
   private queue: Promise<void> = Promise.resolve()
@@ -197,7 +200,7 @@ export class NextNReaderTranslationProvider implements ReaderAssetProvider {
         console.info(`[NextNSharedTranslation] applied source=${page.sourceIndex} identity=${identity} runtime=local-probe`)
         probe.deliver(this.context, page.unit.work, page.sourceIndex, 'applied', identity)
         return new NextNReaderTranslationPlan(page, identity, localResultPath,
-          this.provider.prepareOriginal !== undefined, this.cropStrength)
+          this.provider.prepareOriginal !== undefined, this.cropStrength, this.cropSource?.(page, localResultPath) ?? null)
       }
       const input = new ComicTranslationReaderPageInput()
       input.projectId = configuration.projectId
@@ -215,7 +218,7 @@ export class NextNReaderTranslationProvider implements ReaderAssetProvider {
       console.info(`[NextNSharedTranslation] applied source=${page.sourceIndex} identity=${identity}`)
       probe.deliver(this.context, page.unit.work, page.sourceIndex, 'applied', identity)
       return new NextNReaderTranslationPlan(page, identity, result.renderedPage.localFilePath,
-        this.provider.prepareOriginal !== undefined, this.cropStrength)
+        this.provider.prepareOriginal !== undefined, this.cropStrength, this.cropSource?.(page, result.renderedPage.localFilePath) ?? null)
     } catch (error) {
       console.warn(`[NextNSharedTranslation] unavailable source=${page.sourceIndex} identity=${identity} error=${String(error)}`)
       connectNextNReaderTranslationProbe().deliver(

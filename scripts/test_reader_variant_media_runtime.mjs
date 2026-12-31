@@ -11,7 +11,7 @@ const ts = require(process.env.READER_KIT_TYPESCRIPT ||
   '/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript')
 const load = require(path.join(root, 'third_party/reader-kit/tests/load-core.cjs'))
 const core = { ...load('ReaderContent'), ...load('ReaderSession'), ...load('ReaderImageInformation'),
-  ...load('ReaderImageCrop'), ...load('ReaderImageShare') }
+  ...load('ReaderImageCrop'), ...load('ReaderImageShare'), ...load('ReaderProcessingCoordinator') }
 
 const readableFiles = new Map([['/generated/translated-old.png', 64]])
 const cacheLoads = []
@@ -39,6 +39,7 @@ vm.runInNewContext(ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText, { exports: output, console, require: name => {
   if (name === '@kit.AbilityKit') return { common: {} }
+  if (name === '@kit.ImageKit' || name === './ReaderManualCrop') return {}
   if (name === '@kit.ArkData') return { uniformTypeDescriptor: { UniformDataType: {
     JPEG: 'jpeg', PNG: 'png', GIF: 'gif', BMP: 'bmp', IMAGE: 'image', HYPERLINK: 'hyperlink',
   } } }
@@ -72,6 +73,22 @@ const sourceHost = { async openDetail() { return detail }, localPageUri() { retu
 const adapter = new Adapter({}, sourceHost)
 const key = new core.ReaderUnitKey('nh', '12', '12')
 const unit = await adapter.open(key, new core.ReaderCancellation())
+
+// A network switch can race work already queued by the session.
+const page = await adapter.page(unit, 0, new core.ReaderCancellation())
+adapter.remotePreloadAllowed = () => false
+await adapter.preload(page, new core.ReaderCancellation())
+const pending = new core.ReaderProcessingCancellation('prefetch')
+await assert.rejects(adapter.preloadAsset(page, pending))
+assert.equal(pending.isCancelled(), true)
+assert.equal(cacheLoads.length, 0)
+const promoted = new core.ReaderProcessingCancellation('prefetch')
+promoted.promote()
+const visible = await adapter.preloadAsset(page, promoted)
+assert.equal(visible.uri, 'file:///cache/canonical.jpg')
+visible.release()
+assert.equal(cacheLoads.length, 1)
+cacheLoads.length = 0
 
 const translated = new core.ReaderImageShareTarget(unit, 0, 4, 'translated',
   'file:///generated/translated-old.png', 73)
