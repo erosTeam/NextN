@@ -1,5 +1,6 @@
 import { ReaderEnhancementModelsState, ReaderSuperResolutionModelService, connectReaderEnhancementModels } from 'shared'
 import { NextNReaderSuperResolutionViewport } from './NextNReaderSuperResolutionViewport'
+import { NextNReaderStatusBarContrast, sampleReaderStatusBarLightIcons } from './NextNReaderStatusBarContrast'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { PageBookmark, PageBookmarkChanges, pageBookmarkChanges, PageBookmarkRepository, PageBookmarkThumbnail,
   PageBookmarkGallery, appMenuOptions } from 'shared'
@@ -161,6 +162,9 @@ export struct NextNReaderLabPage {
   @Local private bookmarkBusy: boolean = false
   @Local private bookmarksLoaded: boolean = false
   @Local private indicatorChromeVisible: boolean = false
+  private statusBarContrast: NextNReaderStatusBarContrast = new NextNReaderStatusBarContrast()
+  @Local private statusBarLightIcons: boolean | null = null
+  private statusBarInteractionBusy: boolean = false
   @Local private gallerySettings: ReaderGallerySettings | null = null
   @Local private readerDisplay: ReaderDisplayState = connectReaderDisplay()
   private readerBrightness: ReaderBrightnessController = new ReaderBrightnessController()
@@ -620,6 +624,7 @@ export struct NextNReaderLabPage {
     this.readerBrightness.update(context, false, this.readerDisplay.settings)
   }
   aboutToDisappear(): void {
+    this.statusBarContrast.cancel()
     if (this.readerSettingsSheetShown) this.readerDisplay.closePreview()
     this.restoreReaderBrightness()
     this.volumeDisposed = true
@@ -669,7 +674,7 @@ export struct NextNReaderLabPage {
 
   private syncChromeVisible(visible: boolean): void {
     this.indicatorChromeVisible = visible
-    if (this.embedded) this.onReaderPresentationChanged(visible, this.readerPresentation.fullscreen, this.readerCanvasDark())
+    if (this.embedded) this.onReaderPresentationChanged(visible, this.readerPresentation.fullscreen, this.windowCanvasDark())
   }
 
 
@@ -749,6 +754,38 @@ export struct NextNReaderLabPage {
     return true
   }
 
+  // Keep the navigation style and ReaderSurface on the same color. Index owns
+  // the controller, including chrome visibility and entry/return ordering.
+  private windowCanvasDark(): boolean {
+    return this.readerPresentation.fullscreen ? this.readerCanvasDark() :
+      (this.statusBarLightIcons ?? this.readerCanvasDark())
+  }
+
+  private canSampleStatusBar(): boolean {
+    return this.request.productionSources === true && this.request.readingChrome && this.session !== null &&
+      !this.readerPresentation.fullscreen && !this.indicatorChromeVisible && !this.statusBarInteractionBusy &&
+      !this.readerSettingsSheetShown && !this.bookmarkSheetShown && this.safeArea.topAvoidHeight > 0 &&
+      readerEntryWindowReady(this.entryTransition, this.rootWindowPresentationSettled()) &&
+      !this.readerThumbnailTransition.opening()
+  }
+
+  private sampleStatusBar = async (current: () => boolean): Promise<void> => {
+    if (!current() || !this.canSampleStatusBar()) return
+    const light = await sampleReaderStatusBarLightIcons(this.getUIContext(), 'rkit-reading-surface',
+      this.safeArea.topAvoidHeight, this.windowCanvasDark())
+    if (current() && this.canSampleStatusBar() && this.statusBarLightIcons !== light) {
+      this.statusBarLightIcons = light
+    }
+  }
+
+  @Monitor('externalRouteActive', 'routeActive', 'labVisibility.foreground', 'hostClosing', 'closeRequested',
+    'entryPhase', 'readerThumbnailTransition.phase', 'readerThumbnailTransition.presentationEpoch',
+    'readerSettingsSheetShown', 'bookmarkSheetShown', 'indicatorChromeVisible', 'safeArea.topAvoidHeight', 'session')
+  private updateStatusBarContrast(): void {
+    if (this.canSampleStatusBar()) this.statusBarContrast.request(this.sampleStatusBar)
+    else this.statusBarContrast.cancel()
+  }
+
   // Mirror the legacy ReaderPage presentation monitors: a fullscreen/background
   // flip must reach the window through the surface's authoritative chrome event,
   // not wait for the next chrome toggle.
@@ -756,6 +793,8 @@ export struct NextNReaderLabPage {
     'themeDisplay.effectiveDark')
   syncReaderPresentationWindow(): void {
     this.chromeRepublishToken += 1
+    this.statusBarLightIcons = null
+    this.updateStatusBarContrast()
   }
 
   private readerCanvasBackground(): ResourceColor {
@@ -1316,6 +1355,7 @@ export struct NextNReaderLabPage {
   }
 
   private observeReaderPosition(position: ReaderObservedPosition): void {
+    this.updateStatusBarContrast()
     this.fillBookmarkImages(position)
     const sourceIndex = position.anchor.sourceIndexHint
     const flight = this.readerThumbnailTransition
@@ -1565,6 +1605,7 @@ export struct NextNReaderLabPage {
                 (enabled, policy): void => { this.persistCrop(enabled, policy) }),
               entryTransition: this.entryTransition,
               onAssetPresented: (slot: number, request: number, success: boolean, width: number, height: number): void => {
+                if (success) this.updateStatusBarContrast()
                 if (!this.rootOwnedEntryTarget || this.entryTransition === null) return
                 console.info(`[NextNReaderEntry] presented id=${this.entryTransition.entryId} ` +
                   `slot=${slot} asset=${request} success=${success} size=${width}x${height} ` +
@@ -1581,7 +1622,7 @@ export struct NextNReaderLabPage {
                 !this.closeRequested && !this.hostClosing,
               closing: this.closeRequested || this.hostClosing,
               windowPresentation: this.ownsTrialWindow() ? this.trialWindow.presentation : this.windowPresentation,
-              windowFullscreen: this.readerPresentation.fullscreen, windowCanvasDark: this.readerCanvasDark(),
+              windowFullscreen: this.readerPresentation.fullscreen, windowCanvasDark: this.windowCanvasDark(),
               topInset: this.safeArea.topAvoidHeight, bottomInset: this.safeArea.bottomAvoidHeight,
               accent: ThemeTokens.BRAND,
               onClose: (context: ReaderCloseContext | null): void => this.closeTrial(false, context),
@@ -1589,7 +1630,11 @@ export struct NextNReaderLabPage {
                 (position: ReaderObservedPosition): void => this.observeReaderPosition(position)),
               activitySink: new ReaderActivitySink(
                 (visible: boolean): void => this.syncChromeVisible(visible),
-                (busy: boolean): void => { this.setEnhancementInteractionBusy(busy) }) })
+                (busy: boolean): void => {
+                  this.statusBarInteractionBusy = busy
+                  this.updateStatusBarContrast()
+                  this.setEnhancementInteractionBusy(busy)
+                }) })
                 .bindSheet($$this.bookmarkSheetShown, this.BookmarkSheet(), appSheetOptions({
                   detents: [SheetSize.LARGE], showClose: false,
                   onDisappear: (): void => { this.bookmarkSheetShown = false },
@@ -1616,6 +1661,7 @@ export struct NextNReaderLabPage {
     .onSizeChange((_, size): void => {
       this.enhancementWidthPx = Math.round(this.getUIContext().vp2px(Number(size.width)))
       this.enhancementHeightPx = Math.round(this.getUIContext().vp2px(Number(size.height)))
+      this.updateStatusBarContrast()
     })
     // Ordinary system entry must already paint its canvas while policy/progress
     // initialize; the mounted surface and thumbnail flights retain their owners.

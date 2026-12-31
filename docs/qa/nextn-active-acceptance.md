@@ -1,5 +1,14 @@
 # 当前运行验收
 
+## 非全屏阅读状态栏图标（2026-12-31，237）
+
+从下载首行进入共享阅读器，展开竖屏 1320×2120，第 1/56 页。前后均为同签 debug 1.0.9（12），设置为黑色背景、全屏关闭。以下为北京时间。整屏原图和布局在 `.hvigor/outputs/nextn-koma/device237__VDE-AL00/unfolded/portrait-1320x2120/acceptance/`，各截图场景的回执为同目录 `run-metadata.json`。
+
+- 原包 `470bec14…`。09:42:53 起 `contrast-origin/original.png` 记录原全屏开启。`contrast-before/off.png` 已关闭全屏。工具栏收起时，09:44:19 的 `fit.png` 顶部为黑边，双击后 09:44:29 的 `zoom.png` 和收起工具栏后的 `hidden.png` 均在浅图上保留白色图标，右侧难辨。再次双击的 `fit-again.png` 是同页深色区域。
+- 单次签名增量构建后同签覆盖，安装输入 SHA-256 为 `468011f4572e4d4682116ec4b93958c1bc66339fdd0d198c28fee0f7c84c9298`。`contrast-after/` 的 `off.png` 保持相同设置。09:47:05 `zoom.png` 浅图深色图标，09:47:14 `tools.png` 展开工具栏变白，09:47:24 `hidden.png` 收起后恢复深色，09:47:29 `dark.png` 同页深图变白。09:48:07 `exit.png` 回到下载列表，浅底深色图标。
+- 09:48:17–09:48:36 `contrast-film/NextN-contrast-film-1231.mp4` 从下载进入再返回，录屏编码 1196×1920。按 `decode/frame-timeline.tsv`，3.360 秒图标变深，5.069 秒开工具栏变白，6.504 秒收起变深，7.821 秒深图变白，16.047 秒已恢复列表深色图标。缩放中可短暂沿用前一颜色（如帧 153–157），沿用取样器的 180 ms 静止等待。录屏与设备侧清理见 `summary.json`、`command-ledger.json`。
+- `contrast-restore/` 冷启后 `fullscreen.png` 状态栏已隐藏，`position.png` 展开工具栏读回 1/56，09:50:00 `saved.png` 确认黑色背景、全屏开启。退出到下载页，09:50:23 读回睡眠和原 10000 ms，09:50:36 释租。保留修复包及正常使用记录。构建、宿主操作与转场检查、释租回执在 `.hvigor/outputs/nextn-koma/contrast-1231/`。本次只验上述路径，未重跑旧阅读器或其他设备。
+
 ## 历史记录返回后的行内容（2026-12-31，197）
 
 证据根为 `.hvigor/outputs/nextn-201-ui/device197__ALN-AL80/`，竖屏路径在 `not-applicable/portrait-1260x2720/ui/`。201 存量签名不同，未覆盖、未启动，已释租。以下均为 197 实测。
