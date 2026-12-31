@@ -46,6 +46,7 @@ import { FAVORITES_TITLE_SEARCH_HEIGHT } from '../components/FavoritesTitleSearc
  */
 @ComponentV2
 export struct FavoritesPage {
+  @Param active: boolean = false
   @Local galleries: NhGallerySummary[] = []
   /** Keep the authenticated GET snapshot separate from local presentation rules. */
   @Local rawGalleries: NhGallerySummary[] = []
@@ -61,6 +62,7 @@ export struct FavoritesPage {
   @Local activeQuery: string = ''
   @Local signedIn: boolean = false
   @Local isResolvingSessionState: boolean = true
+  @Local private awaitingInitialCache: boolean = false
   @Local isInitialLoading: boolean = false
   @Local isRefreshing: boolean = false
   @Local isLoadingMore: boolean = false
@@ -372,6 +374,7 @@ export struct FavoritesPage {
     }
     const generation: number = this.sessionProjectionGeneration + 1
     this.sessionProjectionGeneration = generation
+    this.awaitingInitialCache = false
     this.isResolvingSessionState = !this.accountSession.initialized
     this.reportTitleActions()
     if (!this.accountSession.initialized) {
@@ -434,6 +437,9 @@ export struct FavoritesPage {
   }
 
   private async hydrateCachedFavorites(generation: number): Promise<void> {
+    // A signed-in tab can paint before page one starts. An unresolved cache
+    // is not an empty result, including when only retained data is available.
+    this.awaitingInitialCache = this.rawGalleries.length === 0
     try {
       const cached: NhGallerySummary[] | null = await GalleryListCacheRepository.load(
         this.context(),
@@ -453,6 +459,8 @@ export struct FavoritesPage {
       this.totalPages = 1
     } catch (_error) {
       DiagnosticLogger.warn('favorites', 'cache_hydrate_failed', '')
+    } finally {
+      if (generation === this.sessionProjectionGeneration) this.awaitingInitialCache = false
     }
   }
 
@@ -742,7 +750,7 @@ export struct FavoritesPage {
           PageLoadingState({ text: AppStrings.get('favorites_checking_session') })
         } else if (!this.signedIn) {
           PageEmptyState({ message: AppStrings.get('favorites_sign_in_settings') })
-        } else if (this.isInitialLoading && this.galleries.length === 0) {
+        } else if ((this.awaitingInitialCache || this.isInitialLoading) && this.galleries.length === 0) {
           PageLoadingState({ text: AppStrings.get('favorites_loading') })
         } else if (this.errorMessage.length > 0 && this.galleries.length === 0) {
           PageErrorState({
@@ -751,14 +759,9 @@ export struct FavoritesPage {
               this.refresh()
             },
           })
-        } else if (this.galleries.length === 0) {
-          PageEmptyState({
-            message: this.hasActiveSearch()
-              ? AppStrings.get('favorites_search_empty')
-              : AppStrings.get('favorites_empty'),
-          })
         } else {
           GalleryCollectionBody({
+            active: this.active,
             galleries: this.galleries,
             isInitialLoading: this.isInitialLoading,
             isRefreshing: this.isRefreshing,

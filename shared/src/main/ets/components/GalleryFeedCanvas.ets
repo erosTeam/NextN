@@ -1,3 +1,4 @@
+import { PageEmptyState } from './PageStates'
 import { ContentSidePadding, CutoutRect, viewportFromArea } from '../utils/ContentCutout'
 import { common } from '@kit.AbilityKit'
 import { systemDateTime } from '@kit.BasicServicesKit'
@@ -56,6 +57,7 @@ export struct GalleryFeedCanvas {
   @Param highlightPrimary: boolean = true
   @Param selectedGalleryId: number = 0
   @Param refreshEnabled: boolean = true
+  @Require @Param emptyMessage: string
   @BuilderParam footerContent: () => void
   @Event populationVersion: () => number = () => 0
   @Event populationScope: () => string = () => ''
@@ -1589,8 +1591,18 @@ export struct GalleryFeedCanvas {
   }
 
   build() {
+    // Only the canvas knows when the last painted departure has actually finished.
+    if (!this.feed.rows.size && !this.cells.length && !this.leaving.length) {
+      PageEmptyState({ message: this.emptyMessage })
+    } else {
+      this.ListSurface()
+    }
+  }
+
+  @Builder
+  private ListSurface() {
     NextNPullRefresh({
-      refreshEnabled: this.refreshEnabled,
+      refreshEnabled: this.refreshEnabled && this.feed.rows.size > 0,
       scroller: this.scroller,
       controller: this.controller,
       indicatorTop: this.layout.topAvoidHeight + T.TITLE_BAR_HEIGHT / 2 + this.topPadding,
@@ -1634,11 +1646,13 @@ export struct GalleryFeedCanvas {
                 this.mounted && this.active && this.feed.rows.get(gid)?.mediaId === mediaId)
             })
           }, (cell: FeedCell): string => this.scope + ':' + cell.id)
-          Column() {
-            this.footerContent()
+          if (this.feed.rows.size > 0) {
+            Column() {
+              this.footerContent()
+            }
+            .width('100%')
+            .position({ x: 0, y: this.footer })
           }
-          .width('100%')
-          .position({ x: 0, y: this.footer })
         }
         .width('100%')
         .height(this.extent)

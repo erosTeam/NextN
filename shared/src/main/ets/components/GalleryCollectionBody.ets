@@ -100,7 +100,7 @@ export struct GalleryCollectionBody {
   @Local listContentWidth: number = 0
   private transitionScope: string = GalleryDetailTransitionCoordinator.allocateScope('collection')
   private coverPrefetcher: GalleryCoverPrefetcher = new GalleryCoverPrefetcher()
-  browsePresentation: BrowsePresentationState = connectBrowsePresentation()
+  @Local browsePresentation: BrowsePresentationState = connectBrowsePresentation()
 
   private effectivePresentation(): NhBrowsePresentation {
     return this.presentationOverride === null ? this.browsePresentation.mode : this.presentationOverride
@@ -641,11 +641,10 @@ export struct GalleryCollectionBody {
             this.requestRetry()
           },
         })
-      } else if (this.galleries.length === 0) {
-        PageEmptyState({ message: this.emptyMessage })
       } else {
         if (this.normalizedLeadingItemCount() === 0 && isGalleryFeedMode(this.effectivePresentation())) {
           GalleryFeedCanvas({
+            emptyMessage: this.emptyMessage,
             feed: this.feed, scope: this.transitionScope, scroller: this.scroller,
             controller: this.controller, refreshEnabled: this.refreshEnabled,
             selectedGalleryId: this.selectedGalleryId, active: this.active,
@@ -671,6 +670,8 @@ export struct GalleryCollectionBody {
               }
             },
           })
+        } else if (this.galleries.length === 0) {
+          PageEmptyState({ message: this.emptyMessage })
         } else {
           this.CollectionContent()
         }

@@ -2,13 +2,15 @@ import { ContentSidePadding, CutoutRect, viewportFromArea, LayoutSafeAreaState, 
 import { AppStorageV2 } from '@kit.ArkUI'
 import {
   AppStrings,
+  appMotion,
+  MotionPolicy,
   NhDownloadTaskProjection,
   ThemeTokens,
 } from 'shared'
 
 /**
  * Keep the HDS mirror the same height as the lifecycle header rendered by the
- * queue ListItemGroup. The mirror is passive and does not change queue state.
+ * queue ListItemGroup. Both headers toggle the same view state, never the queue.
  */
 export const DOWNLOAD_PINNED_GROUP_HEADER_HEIGHT: number =
   ThemeTokens.FONT_SIZE_BODY + ThemeTokens.SPACE_MD + ThemeTokens.SPACE_XS
@@ -38,8 +40,24 @@ export class DownloadPinnedGroupHeaderState {
     return (this.folded & (1 << group)) !== 0
   }
 
-  toggle(group: number): void {
-    if (group >= 0 && group < 4) this.folded ^= 1 << group
+  private foldSerial: number = 0
+  foldTransitioning: boolean = false
+
+  toggle(group: number, ui: UIContext): void {
+    if (group < 0 || group >= NhDownloadTaskProjection.GROUP_COUNT) return
+    const serial = ++this.foldSerial
+    this.foldTransitioning = MotionPolicy.animated()
+    if (!this.foldTransitioning) {
+      this.folded ^= 1 << group
+      return
+    }
+    ui.animateTo({
+      duration: appMotion().duration(300),
+      curve: Curve.EaseInOut,
+      onFinish: (): void => {
+        if (serial === this.foldSerial) this.foldTransitioning = false
+      },
+    }, (): void => { this.folded ^= 1 << group })
   }
 
   @Trace group: number = -1
@@ -103,7 +121,7 @@ export struct DownloadPinnedGroupHeader {
         .accessibilityRole(AccessibilityRoleType.BUTTON)
         .accessibilityDescription(this.state.isFolded(this.state.group) ?
           $r('app.string.download_group_expand') : $r('app.string.download_group_collapse'))
-        .onClick((): void => { this.state.toggle(this.state.group) })
+        .onClick((): void => { this.state.toggle(this.state.group, this.getUIContext()) })
       }
     }
     .width('100%')

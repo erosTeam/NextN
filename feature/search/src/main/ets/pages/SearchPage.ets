@@ -36,7 +36,6 @@ import {
   NextNListRow,
   NextNModalScaffold,
   NextNSectionHeader,
-  PageEmptyState,
   PageErrorState,
   PageLoadingState,
   QuickSearchRepository,
@@ -109,6 +108,7 @@ export struct SearchPage {
   @Param initialQuery: string = ''
   @Param chrome: SearchChromeState = new SearchChromeState()
   @Local query: string = ''
+  @Local private searchVisible: boolean = false
   @Local activeQuery: string = ''
   @Local jumpPageText: string = ''
   @Local jumpPageError: string = ''
@@ -2224,10 +2224,9 @@ export struct SearchPage {
                 this.runSearch()
               },
             })
-          } else if (this.galleries.length === 0) {
-            PageEmptyState({ message: AppStrings.get('search_empty') })
           } else {
             GalleryCollectionBody({
+              active: this.searchVisible,
               galleries: this.galleries,
               isInitialLoading: this.isInitialLoading,
               isRefreshing: this.isRefreshing,
@@ -2277,6 +2276,8 @@ export struct SearchPage {
         showClose: false,
       }))
     }
+    .onShown((): void => { this.searchVisible = true })
+    .onHidden((): void => { this.searchVisible = false })
     .titleBar(this.searchTitleBar())
     .dynamicHideTitleBar({
       hideTitleArea: true,

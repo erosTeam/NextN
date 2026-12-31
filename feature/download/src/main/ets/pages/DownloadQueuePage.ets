@@ -176,6 +176,8 @@ export struct DownloadQueuePage {
   private handledTitleActionSeq: number = 0
   private downloadListGlobalY: number = -1
   private pinnedGroupSyncTimer: number = -1
+  private projectionTimer: number = -1
+  private queueSnapshotPending: boolean = false
 
   aboutToAppear(): void {
     // Do not replay an old retained title command when this page is recreated.
@@ -186,6 +188,9 @@ export struct DownloadQueuePage {
   }
 
   aboutToDisappear(): void {
+    if (this.projectionTimer !== -1) clearTimeout(this.projectionTimer)
+    this.projectionTimer = -1
+    this.queueSnapshotPending = false
     this.reorderSeq++
     this.releaseDeparture()
     if (this.pinnedGroupSyncTimer >= 0) {
@@ -199,6 +204,26 @@ export struct DownloadQueuePage {
 
   @Monitor('queueSignal.version')
   onQueueChanged(): void {
+    this.queueSnapshotPending = true
+    this.scheduleProjection()
+  }
+
+  // Projection can flush native layout for a reorder. Leave Monitor first and
+  // combine queue and filter changes into one read of the latest view.
+  private scheduleProjection(): void {
+    if (this.projectionTimer !== -1) return
+    this.projectionTimer = setTimeout((): void => {
+      this.projectionTimer = -1
+      if (this.queueSnapshotPending) {
+        this.queueSnapshotPending = false
+        this.refreshQueueSnapshot()
+      } else {
+        this.rebuildTaskProjection()
+      }
+    }, 0)
+  }
+
+  private refreshQueueSnapshot(): void {
     // The signal is published after every in-memory queue replacement,
     // including per-page progress. Rebuild the retained page's local
     // projection without re-reading durable storage.
@@ -306,11 +331,14 @@ export struct DownloadQueuePage {
 
   @Monitor('titleActions.searchText', 'sortMode')
   onLocalPresentationChanged(): void {
-    this.rebuildTaskProjection()
+    this.scheduleProjection()
   }
 
   @Monitor('pinnedGroupHeader.folded')
   onGroupFoldChanged(): void {
+    // Invalidate staged offsets. The next publication measures the live List
+    // from its folded membership, so there is no cached baseline to replay.
+    this.reorderSeq++
     this.reportVisibleEligibility()
     this.publishSelection()
     this.schedulePinnedGroupSync()
@@ -722,6 +750,7 @@ export struct DownloadQueuePage {
     const keys: string[] = []
     groups.forEach((rows: NhDownloadTask[], group: number): void => {
       if (rows.length > 0) keys.push(this.headerKey(group))
+      if (this.pinnedGroupHeader.isFolded(group)) return
       for (const row of rows) keys.push(this.taskKey(row))
     })
     return keys
@@ -787,7 +816,8 @@ export struct DownloadQueuePage {
     const groups = NhDownloadTaskProjection.build(this.tasks, this.titleActions.searchText, this.sortMode).groups
     // A progress publication updates the live labels. Only changed membership
     // or order should sample components and take ownership of row movement.
-    const motion = this.active && connectMotionSettings().layoutMotion !== 'off'
+    const motion = this.active && !this.pinnedGroupHeader.foldTransitioning &&
+      connectMotionSettings().layoutMotion !== 'off'
     const prior = motion ? this.projectedKeys(this.taskGroups) : []
     const next = motion ? this.projectedKeys(groups) : []
     const changed = prior.length > 0 && prior.join('|') !== next.join('|')
@@ -1435,7 +1465,7 @@ export struct DownloadQueuePage {
     .accessibilityRole(AccessibilityRoleType.BUTTON)
     .accessibilityDescription(this.pinnedGroupHeader.isFolded(group) ?
       $r('app.string.download_group_expand') : $r('app.string.download_group_collapse'))
-    .onClick((): void => { this.pinnedGroupHeader.toggle(group) })
+    .onClick((): void => { this.pinnedGroupHeader.toggle(group, this.getUIContext()) })
     .width('100%')
     .height(DOWNLOAD_PINNED_GROUP_HEADER_HEIGHT)
     .id(this.headerKey(group))

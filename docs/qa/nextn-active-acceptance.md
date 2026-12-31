@@ -23,6 +23,16 @@
 
 恢复。修复包冷启后 `final/history` 读回 #686370 为 1/11、#686744 为 2/2。`final/prefs.png`、`density.json` 读回均衡、错峰、胶囊、自动旋转及原列宽 151。未改系统旋转锁。保留普通浏览记录、使用时间和修复包，未清数据。已回桌面，`retire` 读回竖屏 1260×2720、睡眠和原 10000 ms 覆盖值，197 已释租。
 
+## NextE 六处补齐（2026-12-31，197，部分验收）
+
+用户指定同步目标，执行时按当时 Git 选取 NextE `ec8445fd` 对照 NextN `e61fed61`，实际集成基线为 `7c531603`。改动范围见[界面记录](nextn-ui-change-ledger.md)。证据根为 `.hvigor/outputs/nextn-koma/six-1231/`，下列设备场景在 `device197__ALN-AL80/not-applicable/portrait-1260x2720/qa/`。横屏以场景内显示读回为准。
+
+- 首包 `190fa6cd…`。在 `queue`、`filter` 中，已完成组可从普通及吸顶组头收展，排序由添加时间最新切至标题 A 到 Z，再恢复原顺序。`sheets` 的供应商选择与漫画翻译新建配置弹层均经系统模拟 90° 和 270° 横屏，居中显示，回到 0° 后取消。未实测物理旋转、正文与挖孔实际相交、键盘编辑或保存。首包 `fold-film` 第 540 帧在收藏首载时误显“还没有收藏”。`build.log` 另有 GalleryCollectionBody 布局监听未绑定状态的警告。
+- 末包 `build-final.log` 签名构建成功，上述监听警告未再出现。`candidate.sha256` 的安装输入为 `187bbb460cb06177d77d5cc6cf7a02c798a234bc1d94b92eb7fde7e13acfb7c1`，`final-start` 记录覆盖安装成功，读回 debug 1.0.9（12）。`final-film` 从下载切到收藏，出现加载指示后展示列表，本次未见首包误报。收藏与浏览均有进入详情及返回画面，另见 `final-return` 的收藏、详情和返回截图。未实测双栏、转场中断和连续快速重进。
+- 末包 `final-film`、`fast-film`、`off-film` 记录均衡与错峰、快速与错峰、快速与关闭下的下载分组收展和滚动。排序切换见 `final-film`、`off-film`。`fast-off/filtered` 显示“没有匹配的下载”，关闭筛选后恢复列表。未证明指定关键词精确命中、下载进度与筛选并发更新、搜索页和收藏页清空最后一行或后台切换布局的真机效果。
+- `check-final.log` 的宿主方法检查通过，覆盖侧边避让计算、折叠与队列更新合并、详情帧回调与取消、画布离场和收藏缓存时序。`tests.log` 共 16 项，15 通过、1 失败。`scripts/test_download_queue_integrity_contract.mjs:76` 要求 `download_delete_task` 与“删除下载”同在一行，中文资源实际分行。`baseline-integrity.log` 在基线也报同一断言，留存脚本和输入与 `7c531603` 一致。未改测试或资源。
+- 恢复见 `settings-restored`。对照 `final-return/prefs`，恢复均衡、错峰，冷启后仍为原值，方向为自动旋转，下载首行与原最新排序一致。录屏后该场景结束时仍为唤醒、覆盖值 180000 ms。收尾受检协议 `restore-power` 写前已读到睡眠，故跳过写入。复读与初始 `display-check` 一致，默认 120000 ms、覆盖 10000 ms、旋转 0°、1260×2720。保留末包及正常使用记录。10:23:59 释租，见根目录 `lease-release.log`。
+
 ## NextE 至 ec8445fd 的 Koma 同步（2026-12-31，部分验收）
 
 以 f1a67cc5 为基线，分批签名增量构建并同签覆盖。末包为 dca4c076 对应的 debug HAP，SHA-256 为 `bb64fd7945969b22f453f3b6867ef502f26fe8ebffca99e2072a49a19f9f4526`。早期场景使用同轮较早的组合包，不能视为末包全部重跑。原图、布局、录屏和协议回执在 `.hvigor/outputs/nextn-koma/` 下各设备的 `acceptance` 目录。

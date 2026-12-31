@@ -1233,6 +1233,7 @@ struct Index {
   @Local private galleryDirectLaunch: GalleryDirectLaunchState = connectGalleryDirectLaunch()
   @Local private loginRecoveryLaunch: LoginRecoveryLaunchState = connectLoginRecoveryLaunch()
   /** Reactive chrome owner for the sole route in HDS's current secondary branch. */
+  @Local private rootTabsVisible: boolean = true
   @Local private rootFirstSecondaryRoute: string = ''
   // HDS keeps the scrollable reference it is bound to.  Rebind it explicitly
   // on every root-tab switch, as NextE does, rather than deriving a temporary
@@ -4570,6 +4571,22 @@ struct Index {
     this.galleryDetailTransitionSerial += 1
     const duration: number = appMotion().duration(GALLERY_DETAIL_TRANSITION_DURATION_MS)
     const transitionSerial: number = this.galleryDetailTransitionSerial
+    const routeToken = isPush ? toTransitionToken : fromTransitionToken
+    let ended = false
+    // Hand the rendered final pose to Navigation. Cancellation or a newer route
+    // invalidates an already posted frame, including a second visit to the same work.
+    const finishAfterFrame = (proxy: NavigationTransitionProxy): void => {
+      const current = (): boolean => !ended && transitionSerial === this.galleryDetailTransitionSerial &&
+        routeToken === this.galleryDetailTransition.routeToken
+      if (!current()) return
+      this.getUIContext().postFrameCallback(new GalleryDetailPreparedPopFrameCallback((): void => {
+        if (!current()) return
+        if (isPush) {
+          UIUtils.applySync((): void => { this.galleryDetailTransition.markPushSettled(true) })
+        }
+        proxy.finishTransition()
+      }))
+    }
     return {
       timeout: duration * 12,
       transition: (proxy: NavigationTransitionProxy): void => {
@@ -4588,9 +4605,7 @@ struct Index {
             duration: duration,
             curve: GALLERY_DETAIL_OPEN_CURVE,
             onFinish: (): void => {
-              if (transitionSerial === this.galleryDetailTransitionSerial) {
-                proxy.finishTransition()
-              }
+              finishAfterFrame(proxy)
             },
           }, (): void => {
             UIUtils.applySync((): void => {
@@ -4693,9 +4708,7 @@ struct Index {
         }
         const startPopAnimation: () => void = (): void => {
           this.galleryDetailTransition.beginPop()
-          animatePopSurface((): void => {
-            proxy.finishTransition()
-          })
+          animatePopSurface((): void => { finishAfterFrame(proxy) })
         }
         const startIndependentPopAnimation: () => void = (): void => {
           this.galleryDetailTransition.beginPop()
@@ -4763,6 +4776,7 @@ struct Index {
         startPopAnimation()
       },
       onTransitionEnd: (success: boolean): void => {
+        ended = true
         if (transitionSerial !== this.galleryDetailTransitionSerial) {
           return
         }
@@ -4846,6 +4860,7 @@ struct Index {
         if (!this.safeMode.restricted()) {
           TabContent() {
             FavoritesPage({
+              active: this.rootTabsVisible && this.activeTab === this.physicalTabForLogical(1),
               scroller: this.rootTabScrollers[1],
               onOpenGallery: (galleryId: number, seed?: NhGallerySummary): void => {
                 this.pushGallery(galleryId, seed)
@@ -4983,6 +4998,8 @@ struct Index {
       // The root shell owns the optional large-screen split. Root tabs remain
       // the primary pane; detail routes stay on this existing root stack.
       .mode(this.rootNavigationMode())
+      // In split mode the root tab can remain visible beside a destination.
+      .onNavBarStateChange((visible: boolean): void => { this.rootTabsVisible = visible })
       // NavigationMode.Auto is a policy request, not proof of a physical
       // split. Publish the HDS-resolved result for destination layout caches.
       .onNavigationModeChange((mode: NavigationMode): void => {

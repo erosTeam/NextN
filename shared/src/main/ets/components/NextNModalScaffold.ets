@@ -1,5 +1,6 @@
 import { deviceInfo } from '@kit.BasicServicesKit'
 import { BottomBuilderParams, HdsNavigation, HdsNavigationTitleMode, IconStyleMode, ScrollEffectType, BlurStrategy, hdsMaterial } from '@kit.UIDesignKit'
+import { ContentSidePadding, CutoutRect, viewportFromArea } from '../utils/ContentCutout'
 import { AppPrompt } from '../utils/AppPrompt'
 import { ThemeTokens } from '../theme/ThemeTokens'
 import { connectLayoutSafeArea, LayoutSafeAreaState } from '../state/LayoutSafeAreaState'
@@ -41,6 +42,14 @@ export struct NextNModalScaffold {
   @Event onSecondary?: () => void
   layout: LayoutSafeAreaState = connectLayoutSafeArea()
 
+  @Local private bodyViewport: CutoutRect | undefined = undefined
+
+  private contentSides(): ContentSidePadding {
+    // The native sheet already owns vertical insets. Only protect the measured List.
+    const base = this.contentHorizontalPadding
+    return this.bodyViewport ? this.layout.sidePadding(base, this.bodyViewport, false) : { left: base, right: base }
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       HdsNavigation() {
@@ -62,7 +71,8 @@ export struct NextNModalScaffold {
           .height('100%')
           .width('100%')
           .backgroundColor(AppPrompt.modalContentBackgroundColor(this.contentBackgroundColor))
-          .padding({ left: this.contentHorizontalPadding, right: this.contentHorizontalPadding })
+          .padding(this.contentSides())
+          .onAreaChange((_old: Area, area: Area): void => { this.bodyViewport = viewportFromArea(area) })
           .scrollBar(BarState.Off)
           // Keep outgoing rows visible beneath the native HDS title gradient.
           .clip(false)
