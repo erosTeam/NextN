@@ -162,7 +162,7 @@ export class ImmersiveMaterialSettings {
   }
 
   @Available({ minApiVersion: '26.0.0' })
-  private static systemMaterialStyle(
+  static systemMaterialStyle(
     level: string,
     adaptiveStyle: uiMaterial.ImmersiveStyle,
   ): uiMaterial.ImmersiveStyle {

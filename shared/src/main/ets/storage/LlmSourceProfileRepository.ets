@@ -203,9 +203,9 @@ export class LlmSourceProfileRepository {
       if (isolated.sourceProfileId.length > 0 && index < 0) {
         throw new Error('LLM source binding references a missing profile')
       }
-      if (selected !== undefined && selected.sourceProfileId === isolated.sourceProfileId &&
-        isolated.modelId.length > 0) {
-        if (index < 0 || profiles[index].sourceRevision !== selected.sourceRevision ||
+      if (selected !== undefined) {
+        if (selected.sourceProfileId !== isolated.sourceProfileId || !isolated.modelId ||
+          index < 0 || profiles[index].sourceRevision !== selected.sourceRevision ||
           profiles[index].modelDisabled(isolated.modelId)) {
           throw new Error('LLM model selection changed')
         }
@@ -223,24 +223,16 @@ export class LlmSourceProfileRepository {
         routes.flushSync()
       }
       const keys: string[] = LlmSourceProfileRepository.bindingKeys(isolated.consumerId)
-      if (isolated.sourceProfileId.length > 0) {
-        store.putSync(keys[0], isolated.sourceProfileId)
-        if (isolated.modelId.length === 0) {
-          store.deleteSync(keys[1])
-        } else {
-          store.putSync(keys[1], isolated.modelId)
-        }
-        if (isolated.reasoningEffort.length === 0) {
-          store.deleteSync(keys[2])
-        } else {
-          store.putSync(keys[2], isolated.reasoningEffort)
-        }
-      } else {
-        store.deleteSync(keys[0])
-        store.deleteSync(keys[1])
-        store.deleteSync(keys[2])
+      const previous = keys.map((key: string): string => store.getSync(key, '') as string)
+      const values = [isolated.sourceProfileId, isolated.modelId, isolated.reasoningEffort]
+      // putSync changes the live Preferences cache even if flushSync fails.
+      // Restore all three keys before allowing a later save or restore to run.
+      try {
+        LlmSourceProfileRepository.writeBinding(store, keys, values)
+      } catch (error) {
+        LlmSourceProfileRepository.writeBinding(store, keys, previous)
+        throw error as Error
       }
-      store.flushSync()
       LlmSourceProfileRepository.applyBinding(isolated)
     })
   }
@@ -332,6 +324,17 @@ export class LlmSourceProfileRepository {
     return LlmSourceProfileCodec.decode(
       store.getSync(TranslationKeys.LLM_SOURCE_PROFILES, '') as string,
     )
+  }
+
+  private static writeBinding(store: preferences.Preferences, keys: string[], values: string[]): void {
+    for (let index = 0; index < keys.length; index++) {
+      if (values[index].length > 0) {
+        store.putSync(keys[index], values[index])
+      } else {
+        store.deleteSync(keys[index])
+      }
+    }
+    store.flushSync()
   }
 
   private static readBinding(

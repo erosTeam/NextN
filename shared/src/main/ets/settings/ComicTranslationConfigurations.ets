@@ -121,7 +121,13 @@ export class ComicTranslationConfigurations {
     return raw.replace(/[\r\n\t]/g, '').trim().slice(0, MAX_COMIC_TRANSLATION_CONFIGURATION_NAME)
   }
 
-  static async load(
+  // Migration and active-ID repair can write too. A reopened page must wait for the
+  // previous editor's pending save before reading either the named or the flat values.
+  static load(context: common.UIAbilityContext): Promise<ComicTranslationConfigurationsSnapshot> {
+    return ComicTranslationConfigurations.enqueue(() => ComicTranslationConfigurations.readSnapshot(context))
+  }
+
+  private static async readSnapshot(
     context: common.UIAbilityContext,
   ): Promise<ComicTranslationConfigurationsSnapshot> {
     const store: preferences.Preferences = await preferences.getPreferences(
@@ -164,29 +170,136 @@ export class ComicTranslationConfigurations {
     return snap
   }
 
+  // Saving an editor is scoped to its original configuration. Keep the legacy sidecar
+  // separate from the Web account, and never rewrite the latter on unrelated edits.
+  static async saveActive(
+    context: common.UIAbilityContext,
+    expectedId: string,
+    snapshot: ComicVisualProviderSettingsSnapshot,
+    koharuToken: string,
+    toriiKey: string,
+    web?: MangaWebSettingsSnapshot,
+    account?: MangaTranslatorUiAccount,
+  ): Promise<ComicTranslationConfigurationsSnapshot> {
+    const visual = snapshot.copy()
+    visual.assertValid()
+    const torii = new ToriiWholePageCredential()
+    torii.toriiApiKey = toriiKey.trim()
+    ToriiWholePageCredential.serialize(torii)
+    const address = web?.copy()
+    address?.assertValid()
+    const login = account?.copy()
+    if (login) {
+      MangaTranslatorUiAccount.serialize(login)
+    }
+    return ComicTranslationConfigurations.enqueue(async (): Promise<ComicTranslationConfigurationsSnapshot> => {
+      const snap = await ComicTranslationConfigurations.readForEdit(context, expectedId)
+      const before = await ComicVisualProviderSettings.load(context)
+      const oldToken = await ComicVisualProviderSettings.readKoharuToken(context)
+      const oldTorii = await ToriiWholePageSecretStore.read(context)
+      const oldAddress = address ? await MangaWebSettings.load(context) : undefined
+      const oldLogin = login ? await MangaTranslatorUiAccountStore.read(context) : undefined
+      try {
+        await ComicVisualProviderSettings.save(context, visual)
+        await ComicVisualProviderSettings.saveKoharuToken(context, koharuToken)
+        await ToriiWholePageSecretStore.save(context, torii)
+        if (address) {
+          await MangaWebSettings.save(context, address)
+        }
+        if (login) {
+          await MangaTranslatorUiAccountStore.save(context, login)
+        }
+        return await ComicTranslationConfigurations.mirrorActive(context, snap)
+      } catch (error) {
+        await ComicTranslationConfigurations.restoreLive(context, before, oldToken, oldTorii, oldAddress, oldLogin)
+        throw error as Error
+      }
+    })
+  }
+
+  // A failed store must not prevent restoration of independent stores. Keep
+  // the write queue occupied until every affected value has been attempted.
+  private static async restoreLive(
+    context: common.UIAbilityContext,
+    visual: ComicVisualProviderSettingsSnapshot,
+    token: string,
+    torii: ToriiWholePageCredential,
+    address?: MangaWebSettingsSnapshot,
+    account?: MangaTranslatorUiAccount,
+    binding?: LlmConsumerBinding,
+  ): Promise<void> {
+    let failed = false
+    try { await ComicVisualProviderSettings.save(context, visual) } catch (_) { failed = true }
+    try { await ComicVisualProviderSettings.saveKoharuToken(context, token) } catch (_) { failed = true }
+    try { await ToriiWholePageSecretStore.save(context, torii) } catch (_) { failed = true }
+    if (address) {
+      try { await MangaWebSettings.save(context, address) } catch (_) { failed = true }
+    }
+    if (account) {
+      try { await MangaTranslatorUiAccountStore.save(context, account) } catch (_) { failed = true }
+    }
+    if (binding) {
+      try { await LlmSourceProfileRepository.saveBinding(context, binding) } catch (_) { failed = true }
+    }
+    if (failed) throw new Error('Comic translation rollback incomplete')
+  }
+
+  static saveActiveBinding(
+    context: common.UIAbilityContext,
+    expectedId: string,
+    binding: LlmConsumerBinding,
+    selected?: LlmSourceProfile,
+  ): Promise<ComicTranslationConfigurationsSnapshot> {
+    const next = binding.copy()
+    const source = selected?.copy()
+    return ComicTranslationConfigurations.enqueue(async (): Promise<ComicTranslationConfigurationsSnapshot> => {
+      const snap = await ComicTranslationConfigurations.readForEdit(context, expectedId)
+      if (next.consumerId !== LLM_CONSUMER_MANGA_TRANSLATION) {
+        throw new Error('Invalid comic translation binding')
+      }
+      const previous = LlmSourceProfileRepository.currentBinding(next.consumerId)
+      await LlmSourceProfileRepository.saveBinding(context, next, source)
+      try {
+        return await ComicTranslationConfigurations.mirrorActive(context, snap)
+      } catch (error) {
+        await LlmSourceProfileRepository.saveBinding(context, previous)
+        throw error as Error
+      }
+    })
+  }
+
+  private static async readForEdit(
+    context: common.UIAbilityContext,
+    expectedId: string,
+  ): Promise<ComicTranslationConfigurationsSnapshot> {
+    const snap = await ComicTranslationConfigurations.readSnapshot(context)
+    if (snap.activeId !== expectedId) {
+      throw new Error('Comic translation configuration changed')
+    }
+    return snap
+  }
+
   static syncActive(context: common.UIAbilityContext): Promise<void> {
     return ComicTranslationConfigurations.enqueue(async (): Promise<void> => {
-      const snap: ComicTranslationConfigurationsSnapshot =
-        await ComicTranslationConfigurations.load(context)
-      const store: preferences.Preferences = await preferences.getPreferences(
-        context,
-        TranslationKeys.VISUAL_STORE,
-      )
-      const secrets: SecretMap = ComicTranslationConfigurations.readSecrets(store)
-      const idx: number = ComicTranslationConfigurations.indexOfId(snap.items, snap.activeId)
-      if (idx < 0) {
-        return
-      }
-      const existing: ComicTranslationConfiguration = snap.items[idx]
-      snap.items[idx] = await ComicTranslationConfigurations.captureLiveMetadata(
-        context,
-        existing.configurationId,
-        existing.configurationName,
-      )
-      secrets[existing.configurationId] =
-        await ComicTranslationConfigurations.captureLiveSecrets(context)
-      await ComicTranslationConfigurations.writeAll(store, snap.items, snap.activeId, secrets)
+      const snap = await ComicTranslationConfigurations.readSnapshot(context)
+      await ComicTranslationConfigurations.mirrorActive(context, snap)
     })
+  }
+
+  private static async mirrorActive(
+    context: common.UIAbilityContext,
+    snap: ComicTranslationConfigurationsSnapshot,
+  ): Promise<ComicTranslationConfigurationsSnapshot> {
+    const store = await preferences.getPreferences(context, TranslationKeys.VISUAL_STORE)
+    const secrets = ComicTranslationConfigurations.readSecrets(store)
+    const index = ComicTranslationConfigurations.indexOfId(snap.items, snap.activeId)
+    const existing = snap.items[index]
+    snap.items[index] = await ComicTranslationConfigurations.captureLiveMetadata(
+      context, snap.activeId, existing.configurationName,
+    )
+    secrets[snap.activeId] = await ComicTranslationConfigurations.captureLiveSecrets(context)
+    await ComicTranslationConfigurations.writeAll(store, snap.items, snap.activeId, secrets)
+    return snap
   }
 
   static async switchTo(
@@ -197,7 +310,7 @@ export class ComicTranslationConfigurations {
       new ComicTranslationConfigurationsSnapshot()
     await ComicTranslationConfigurations.enqueue(async (): Promise<void> => {
       const snap: ComicTranslationConfigurationsSnapshot =
-        await ComicTranslationConfigurations.load(context)
+        await ComicTranslationConfigurations.readSnapshot(context)
       if (targetId === snap.activeId) {
         result = snap
         return
@@ -242,7 +355,7 @@ export class ComicTranslationConfigurations {
       new ComicTranslationConfigurationsSnapshot()
     await ComicTranslationConfigurations.enqueue(async (): Promise<void> => {
       const snap: ComicTranslationConfigurationsSnapshot =
-        await ComicTranslationConfigurations.load(context)
+        await ComicTranslationConfigurations.readSnapshot(context)
       if (snap.items.length >= MAX_COMIC_TRANSLATION_CONFIGURATIONS) {
         throw new Error('Configuration limit reached')
       }
@@ -290,7 +403,7 @@ export class ComicTranslationConfigurations {
       new ComicTranslationConfigurationsSnapshot()
     await ComicTranslationConfigurations.enqueue(async (): Promise<void> => {
       const snap: ComicTranslationConfigurationsSnapshot =
-        await ComicTranslationConfigurations.load(context)
+        await ComicTranslationConfigurations.readSnapshot(context)
       const idx: number = ComicTranslationConfigurations.indexOfId(snap.items, id)
       if (idx < 0) {
         throw new Error('Comic translation configuration not found')
@@ -315,7 +428,7 @@ export class ComicTranslationConfigurations {
       new ComicTranslationConfigurationsSnapshot()
     await ComicTranslationConfigurations.enqueue(async (): Promise<void> => {
       const snap: ComicTranslationConfigurationsSnapshot =
-        await ComicTranslationConfigurations.load(context)
+        await ComicTranslationConfigurations.readSnapshot(context)
       if (snap.items.length <= 1) {
         throw new Error('Cannot delete the last configuration')
       }
@@ -366,13 +479,14 @@ export class ComicTranslationConfigurations {
         }
       }
     } catch (_) {
-      return false
+      // An unreadable configuration cannot prove a source is safe to remove.
+      return true
     }
     return false
   }
 
-  private static enqueue(task: () => Promise<void>): Promise<void> {
-    const next: Promise<void> = ComicTranslationConfigurations.writeTail.then(task, task)
+  private static enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const next: Promise<T> = ComicTranslationConfigurations.writeTail.then(task, task)
     ComicTranslationConfigurations.writeTail = next.then(() => {}, () => {})
     return next
   }
@@ -467,20 +581,24 @@ export class ComicTranslationConfigurations {
   private static readItems(store: preferences.Preferences): ComicTranslationConfiguration[] {
     try {
       const raw: string = store.getSync(TranslationKeys.COMIC_TRANSLATION_CONFIGURATIONS, '') as string
-      if (raw.length === 0 || raw.length > MAX_CONFIGURATIONS_CHARS) {
+      if (raw === '') {
         return []
       }
+      if (typeof raw !== 'string' || raw.length > MAX_CONFIGURATIONS_CHARS) {
+        throw new Error('Invalid configuration data')
+      }
       const parsed: Object = JSON.parse(raw) as Object
-      if (!Array.isArray(parsed)) {
-        return []
+      if (!Array.isArray(parsed) || parsed.length > MAX_COMIC_TRANSLATION_CONFIGURATIONS) {
+        throw new Error('Invalid configuration list')
       }
       const out: ComicTranslationConfiguration[] = []
       const seen: Set<string> = new Set<string>()
-      for (let i: number = 0; i < parsed.length && out.length < MAX_COMIC_TRANSLATION_CONFIGURATIONS; i++) {
+      for (let i: number = 0; i < parsed.length; i++) {
         const entry: ComicTranslationConfiguration = parsed[i] as ComicTranslationConfiguration
         if (!entry || typeof entry.configurationId !== 'string' ||
-          entry.configurationId.length === 0 || seen.has(entry.configurationId)) {
-          continue
+          entry.configurationId.length === 0 || entry.configurationId === '__proto__' ||
+          seen.has(entry.configurationId)) {
+          throw new Error('Invalid configuration identity')
         }
         seen.add(entry.configurationId)
         const item: ComicTranslationConfiguration = new ComicTranslationConfiguration()
@@ -519,7 +637,8 @@ export class ComicTranslationConfigurations {
       }
       return out
     } catch (_) {
-      return []
+      // A damaged list is not a first run. Do not migrate over recoverable data.
+      throw new Error('Comic translation configurations are invalid')
     }
   }
 
@@ -541,7 +660,7 @@ export class ComicTranslationConfigurations {
       const out: SecretMap = {}
       for (const key of Object.keys(parsed)) {
         const entry = parsed[key]
-        if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+        if (!key || key === '__proto__' || !entry || typeof entry !== 'object' || Array.isArray(entry) ||
           typeof entry.toriiApiKey !== 'string' || typeof entry.koharuToken !== 'string' ||
           typeof entry.selfHostedUsername !== 'string' || typeof entry.selfHostedPassword !== 'string' ||
           (entry.selfHostedUsername.length === 0) !== (entry.selfHostedPassword.length === 0)) {
@@ -577,9 +696,13 @@ export class ComicTranslationConfigurations {
     const keys: string[] = [TranslationKeys.COMIC_TRANSLATION_CONFIGURATIONS,
       TranslationKeys.COMIC_TRANSLATION_ACTIVE_CONFIGURATION_ID, TranslationKeys.COMIC_TRANSLATION_CONFIGURATION_SECRETS]
     const previous = keys.map((key: string): string => store.getSync(key, '') as string)
-    const live = context && activate
-      ? await ComicTranslationConfigurations.captureLiveMetadata(context, '', '') : undefined
-    const current = context && activate ? await ComicTranslationConfigurations.captureLiveSecrets(context) : undefined
+    const switching = context && activate ? context : undefined
+    const visual = switching ? await ComicVisualProviderSettings.load(switching) : undefined
+    const token = switching ? await ComicVisualProviderSettings.readKoharuToken(switching) : ''
+    const torii = switching ? await ToriiWholePageSecretStore.read(switching) : undefined
+    const address = switching ? await MangaWebSettings.load(switching) : undefined
+    const account = switching ? await MangaTranslatorUiAccountStore.read(switching) : undefined
+    const binding = switching ? LlmSourceProfileRepository.currentBinding(LLM_CONSUMER_MANGA_TRANSLATION) : undefined
     try {
       if (context && activate) {
         await ComicTranslationConfigurations.applyToLive(context, activate,
@@ -594,17 +717,20 @@ export class ComicTranslationConfigurations {
       }
       store.flushSync()
     } catch (error) {
+      let failed = false
       for (let i = 0; i < keys.length; i++) {
-        if (previous[i].length > 0) {
-          store.putSync(keys[i], previous[i])
-        } else {
-          store.deleteSync(keys[i])
-        }
+        try {
+          if (previous[i].length > 0) store.putSync(keys[i], previous[i])
+          else store.deleteSync(keys[i])
+        } catch (_) { failed = true }
       }
-      if (context && live && current) {
-        await ComicTranslationConfigurations.applyToLive(context, live, current)
+      if (switching && visual && torii) {
+        try {
+          await ComicTranslationConfigurations.restoreLive(switching, visual, token, torii, address, account, binding)
+        } catch (_) { failed = true }
       }
-      store.flushSync()
+      try { store.flushSync() } catch (_) { failed = true }
+      if (failed) throw new Error('Comic translation rollback incomplete')
       throw error as Error
     }
   }

@@ -125,7 +125,7 @@ export class NextNReaderLabAdapter implements ReaderCatalog, ReaderAssetProvider
     const detail = this.details.get(unit.unit)
     const page = detail?.pages[index]
     if (!this.source.downloaded || !detail || !page || pageKey !== detail.id + ':' + page.number) return ''
-    return this.source.localPageUri(detail, index)
+    return this.source.archiveBookmarkUri?.(index) ?? this.source.localPageUri(detail, index)
   }
 
   transitionPage(work: string, sourceIndex: number): NhGalleryPage | null {

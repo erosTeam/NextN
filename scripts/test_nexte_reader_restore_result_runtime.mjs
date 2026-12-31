@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
@@ -7,6 +8,9 @@ import { fileURLToPath } from 'node:url'
 const require = createRequire(import.meta.url)
 const ts = require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript')
 const base = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../NextE/shared/src/main/ets')
+const loadCore = require('../../NextE/third_party/reader-kit/tests/load-core.cjs')
+const core = { ...loadCore('ReaderDisplayMap'), ...loadCore('ReaderPageCropBounds') }
+const compiled = new Map()
 function fixture(options = {}) {
   const cache = new Map(), states = new Map(), events = []
   const store = {
@@ -26,11 +30,18 @@ function fixture(options = {}) {
     const filename = path.resolve(base, relative)
     if (cache.has(filename)) return cache.get(filename)
     const exports = {}; cache.set(filename, exports)
-    const source = fs.readFileSync(filename + '.ets', 'utf8')
-    const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2020, experimentalDecorators: true } }).outputText
-    vm.runInNewContext(code, { exports, ObservedV2: x => x, Trace() {}, console, setTimeout, clearTimeout,
+    if (!compiled.has(filename)) {
+      const source = fs.readFileSync(filename + '.ets', 'utf8')
+      const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2020, experimentalDecorators: true } }).outputText
+      compiled.set(filename, new vm.Script(code, { filename }))
+    }
+    compiled.get(filename).runInNewContext({ exports, ObservedV2: x => x, Trace() {}, console, setTimeout, clearTimeout,
       require(name) {
+        // The model registry imports native constants. This fixture never runs inference.
+        if (name === 'libreader_enhancement.so') return { default: {} }
+        if (name === '@reader-kit/core') return core
+        if (name === '@kit.ArkTS') return { util: { generateRandomUUID: () => randomUUID() } }
         if (name === '@kit.ArkUI') return { AppStorageV2: { connect(type, keyOrCreate, factory) { const create = factory ?? keyOrCreate; if (!states.has(type)) states.set(type, create()); return states.get(type) } } }
         if (name === '@kit.ArkData') return { preferences: { async getPreferences() { if (options.preferenceFailure) throw Error('preferences'); return store } } }
         if (name.endsWith('/DiagnosticLogger')) return { DiagnosticLogger: { warn() { events.push('warn') } } }
@@ -39,7 +50,7 @@ function fixture(options = {}) {
         assert.ok(name.startsWith('.'), name)
         return load(path.relative(base, path.resolve(path.dirname(filename), name)))
       },
-    }, { filename })
+    })
     return exports
   }
   const mode = load('settings/ReadModeSettings').ReadModeSettings
@@ -50,7 +61,7 @@ function fixture(options = {}) {
   // Use the actual key rather than assuming the persisted spelling.
   const get = store.getSync
   store.getSync = (key, fallback) => key === keys.READING_PROGRESS && !options.readFailure ? (options.legacy ?? '') : get(key, fallback)
-  return { mode, gallery, modeState, galleryState, events, options }
+  return { mode, gallery, modeState, galleryState, events, options, readMode: load('state/ReadModeState') }
 }
 for (const kind of ['mode', 'gallery']) {
   const f = fixture(), state = f[kind + 'State']
@@ -114,16 +125,16 @@ function compile(source, globals = {}, dependencies = {}) {
     require: name => { assert.ok(name in dependencies, name); return dependencies[name] } })
   return exports
 }
-const core = require('../../reader-kit/tests/load-core.cjs')('ReaderDisplayMap')
 const enums = { ReadMode: { LTR: 'ltr', RTL: 'rtl', TOP_TO_BOTTOM: 'topToBottom', VERTICAL: 'vertical' },
   ReadColumnMode: { EVEN_LEFT: 'evenLeft', ODD_LEFT: 'oddLeft' }, ReadSpreadLayout: { SPLIT: 'split', JOINED: 'joined' } }
 const lab = path.resolve(base, '../../../../feature/reader/src/main/ets/lab')
 const helper = compile(fs.readFileSync(path.join(lab, 'NextEReaderInitialPolicy.ets'), 'utf8'), {}, {
-  '@reader-kit/core': core, shared: enums,
+  '@reader-kit/core': core, shared: fixture().readMode,
 }).NextEReaderInitialPolicy
 for (const mode of Object.values(enums.ReadMode)) for (const doublePageEnabled of [false, true]) {
   for (const column of ['oddLeft', 'evenLeft']) for (const spreadLayoutMode of ['joined', 'split']) {
-    const request = { pageIndex: 7 }, p = helper.resolve({ mode, doublePageEnabled, spreadLayoutMode }, column, request)
+    const request = { pageIndex: 7 }, p = helper.resolve({ mode, doublePageEnabled, spreadLayoutMode }, column,
+      request.entryLayoutOverride, request.entryDirectionOverride)
     assert.equal(p.layout, mode === 'vertical' ? 'continuous' : ['ltr', 'rtl'].includes(mode) && doublePageEnabled ? 'spread' : 'single')
     assert.equal(p.pagingAxis, mode === 'topToBottom' ? 'vertical' : 'horizontal')
     assert.equal(p.direction, mode === 'rtl' ? 'rtl' : 'ltr')
@@ -136,13 +147,30 @@ for (const [override, layout, direction, axis] of [
   [{ entryDirectionOverride: 'rtl' }, 'single', 'rtl', 'vertical'],
   [{ entryLayoutOverride: 'bad', entryDirectionOverride: 'bad' }, 'single', 'ltr', 'vertical'],
 ]) {
-  const p = helper.resolve({ mode: 'topToBottom', doublePageEnabled: true }, 'oddLeft', override)
+  const p = helper.resolve({ mode: 'topToBottom', doublePageEnabled: true }, 'oddLeft',
+    override.entryLayoutOverride, override.entryDirectionOverride)
   assert.equal(p.layout, layout); assert.equal(p.direction, direction); assert.equal(p.pagingAxis, axis)
 }
 const source = fs.readFileSync(path.join(lab, 'NextEReaderLabPage.ets'), 'utf8')
 const tree = ts.createSourceFile('host.ts', source.replace('export struct NextEReaderLabPage', 'export class NextEReaderLabPage'), ts.ScriptTarget.Latest, true)
-const cls = tree.statements.find(ts.isClassDeclaration)
+const cls = tree.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'NextEReaderLabPage')
 const method = name => cls.members.find(m => m.name?.getText(tree) === name).getText(tree)
+// Keep the actual restore, policy, publication and close methods. Supply the UI, media
+// and lifecycle collaborators that normally come from ArkUI property initializers.
+class Stub {}
+const appearance = {
+  ReaderKeepScreenOn: Stub, ReaderUnitKey: Stub, NextEReaderLabAdapter: Stub, NextEReaderCropPolicy: Stub,
+  ReaderLabShareProbe: Stub, ReaderSystemImageSaveHost: Stub, ReaderLabAssetProbe: Stub, ReaderMediaActions: Stub,
+  NextEReaderImageBlockProvider: Stub, NextEReaderSuperResolutionProvider: Stub, NextEReaderTranslationProvider: Stub,
+  NextEReaderSourcePreloadHost: Stub, connectNextEReaderTranslationProbe: () => ({ bindAction() {} }),
+}
+function hostDefaults() {
+  return {
+    volumeInput: { connect() {} }, readerDisplay: { async load() {} }, gazePageTurn: { onStateChange() {} },
+    rootEntryHandoff: { reset() {}, requestReverse() { return false } }, resetObservedSessionTracking() {},
+    clearSystemEntryWindowPresentation() {}, syncPreloadNetwork() {}, refreshManualCrop() {}, async loadPageBookmarks() {},
+  }
+}
 function hostFixture(modeResult = 'applied', galleryResult = 'applied') {
   const events = []
   const Host = compile(`export class Host { ${method('initializeSession')} ${method('closeTrial')} }`, {
@@ -151,7 +179,7 @@ function hostFixture(modeResult = 'applied', galleryResult = 'applied') {
       getColumnMode: () => { events.push('column'); return 'evenLeft' } }),
   }).Host
   const host = new Host()
-  Object.assign(host, { readMode: { restoreResult: modeResult, hadSuccessfulRestore: true, mode: 'rtl', doublePageEnabled: true },
+  Object.assign(host, hostDefaults(), { readMode: { restoreResult: modeResult, hadSuccessfulRestore: true, mode: 'rtl', doublePageEnabled: true },
     request: { work: '7' }, volumeDisposed: false, closeRequested: false, hostClosing: false,
     managesTrialWindow: false, routeActive: false, onClose: () => events.push('close') })
   Object.defineProperty(host, 'session', { set(value) { events.push('publish'); host.published = value } })
@@ -202,19 +230,17 @@ const cancelled = probe.arm('7', () => assert.fail('cancelled receiver'))
 probe.cancel(cancelled); probe.deliver('7', debugContext)
 for (const [readingChrome, thumbnailEntry, debug] of [[true, false, true], [true, true, true], [false, false, true], [true, false, false]]) {
   const events = []
-  class Stub {}
   class Session { setPolicy(p) { assert.equal(p.layout, 'spread'); assert.equal(p.direction, 'rtl'); events.push('policy') } }
   const Host = compile(`export class Host { ${method('aboutToAppear')} }`, {
     connectNextEReaderLabContextProbe: () => { assert.equal(debug, true, 'non-debug must not access probe'); return probe },
-    ReaderKeepScreenOn: Stub, ReaderUnitKey: Stub, NextEReaderLabAdapter: Stub,
-    ReaderLabShareProbe: Stub, ReaderSystemImageSaveHost: Stub, ReaderPagedSession: Session,
-    ReaderLabAssetProbe: Stub, ReaderDisplayPolicy: core.ReaderDisplayPolicy,
+    ...appearance, NextEBookmarkSession: Session,
   }).Host
   const host = new Host()
-  Object.assign(host, { request: { readingChrome, thumbnailEntry, work: '7', entryLayout: 'spread', entryDirection: 'rtl' },
+  Object.assign(host, hostDefaults(), { request: { readingChrome, thumbnailEntry, work: '7', entryLayout: 'spread', entryDirection: 'rtl' },
     entrySite: 'eh', managesTrialWindow: false,
     getUIContext: () => ({ getHostContext: () => ({ applicationInfo: { debug } }) }),
     initializeSession: () => events.push('initialize') })
+  host.labRequest = host.request
   Object.defineProperty(host, 'session', { set() { events.push('publish') } })
   let handoffs = 0
   const epoch = probe.arm('7', value => { assert.equal(value.applicationInfo.debug, true); handoffs++ })
@@ -232,19 +258,17 @@ for (const [mode, override, expected] of [
   ['rtl', { entryLayoutOverride: 'single' }, ['single', 'horizontal', 'rtl']],
 ]) for (const ready of [true, false]) {
   const events = []
-  class Stub {}
   class Session { setPolicy(p) { this.policy = p; events.push('policy') } }
   const Host = compile(`export class Host { ${method('aboutToAppear')} ${method('initializeSession')} ${method('closeTrial')} }`, {
     connectNextEReaderLabContextProbe: () => probe,
-    ReaderKeepScreenOn: Stub, ReaderUnitKey: Stub, NextEReaderLabAdapter: Stub,
-    ReaderLabShareProbe: Stub, ReaderSystemImageSaveHost: Stub, ReaderPagedSession: Session, ReaderLabAssetProbe: Stub,
+    ...appearance, NextEBookmarkSession: Session,
     NextEReaderInitialPolicy: helper,
     connectGalleryReadProgress: () => ({ restoreResult: ready ? 'applied' : 'pending',
       getColumnMode: () => { events.push('column'); return 'evenLeft' } }),
   }).Host
   const host = new Host(), r = { readingChrome: true, thumbnailEntry: true, work: '7', pageIndex: 2,
     entryLayout: 'single', entryDirection: 'ltr', ...override }
-  Object.assign(host, { request: r, entrySite: 'eh', managesTrialWindow: false, closeRequested: false, hostClosing: false,
+  Object.assign(host, hostDefaults(), { request: r, labRequest: r, entrySite: 'eh', managesTrialWindow: false, closeRequested: false, hostClosing: false,
     readMode: { restoreResult: 'applied', mode, doublePageEnabled: true, spreadLayoutMode: 'split' },
     getUIContext: () => ({ getHostContext: () => debugContext }), onClose: () => events.push('close') })
   Object.defineProperty(host, 'session', { set(s) { this.published = s; events.push('publish') } })

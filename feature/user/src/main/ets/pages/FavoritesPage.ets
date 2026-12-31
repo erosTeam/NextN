@@ -761,6 +761,7 @@ export struct FavoritesPage {
           })
         } else {
           GalleryCollectionBody({
+            populationKey: this.favoritesCacheKey() + ':' + this.accountSession.revision + ':' + this.activeQuery,
             active: this.active,
             galleries: this.galleries,
             isInitialLoading: this.isInitialLoading,

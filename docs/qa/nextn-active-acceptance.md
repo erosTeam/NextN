@@ -2,6 +2,74 @@
 
 本次同步界面的旧验收结论全部撤销。下方原始观察只用于历史对照，未列新证据的路径均待复验。
 
+## b0217da1 主仓续作（2026-12-31，已收口本地提交，保留未验边界）
+
+本机根目录 `.hvigor/outputs/`。以下路径均相对于此目录。`本轮离线目录/` 是离线产物目录名，不代表 折叠屏测试机 设备结果。入场差异在该目录的 `incoming.diff`、`untracked.tar`，两处用户文件由 `protected.sha1` 校验。
+
+- 离线下载的 `runtime/selection-after.log` 复现重分组将 [1,3] 排成 [3,1]，`runtime/selection-final.log` 用原断言重验。两条外仓夹具的首次失败保留。
+- `runtime/test_koma_reader_initial_policy_runtime.mjs.log` 仍失败。旧脚本取首类，实际 KomaReaderCropTarget 位于 KomaReaderLabPage 前，未取得宿主方法。本轮未改此夹具或 Koma。
+- `runtime/test_nexte_reader_restore_result_runtime.mjs.log` 由 ec8445fd 的 ReaderLayoutPresets 引入 @kit.ArkTS 后首次失败。补运行环境后，`runtime/restore-{arkts,core,native,host}.log` 分别记录共享裁边、增强库、旧调用签名、缺宿主依赖。NextE 5d670e51 已分开传布局和方向，Index 的调试入口同时传 request 和 labRequest。按真实入口接线，取具名宿主与 NextE 自带 reader-kit，替身只提供平台、存储和外围依赖。`runtime/restore-recheck.log` 原断言通过，涵盖真实还原、迁移、失效、初始化和关闭，不代表设备结果。
+- `continuation.log` 使用本端发送、接收、准备和打开方法，隔离系统与目录。过期结果未覆盖新请求，旧阅读器退场后按较短目录收边，空目录及准备中关闭接续保留当前阅读。未实测跨设备传输。
+- `queue-runtime.log` 在临时目录运行页面单项及批量五格式导出，系统面板为替身。单项只发开始提示，批量更新 1/2、2/2，跳过未完成项。取消、失败后重入与关闭读回仅验证方法回调。真机弹窗和本机面板待核。
+- `build-8.log` 增量签名完成。含裁边英文 Frame 和三语中键短标签，四套资源各 1687 键，见 `runtime/crop-locales8.log`。签名与摘要在 `直屏测试机目录/verify8.log`、`signed8.sha256`。本端预设名字首次聚焦、点按、键盘输入保存与重开待实测，onDidAppear 的调用本身不作通过依据。
+- `export-before.log`、`shrink-before.log` 与 `export-v6.log`、`shrink-v6.log`、`containers-v6.log` 对照真实导出方法，文件系统和 taskpool 由宿主适配。覆盖 CBZ、ZIP、EPUB、HTMLZ、PDF 写入不足、源提前结束、首检后源缩短、异常、重名、发布失败和缓存回读。独立检查四种容器各条目 CRC 与 PDF 对象偏移，未替代系统分享实测。
+- `truncated-v6.log` 打开截断包读 22 字节即换旧包，正常打开只读尾记录和目录。第二页数据损坏跳过异源候选，从相符旧包恢复，第三页仍用主包。`reclaim-injected.log` 和 `reclaim-after.log` 记录同页双请求在 read、checksum、close 期间调用原 remove 和 reclaimGallery 的前后差异。队列持久层为替身，真实临时目录中原先回收后重建 .p0.jpg，修正后为空。缺图复用本路由已读页，未访问下载旁路。
+- `rollback-disk-before-full.log` 和 `rollback-disk-full.log` 使用隔离磁盘 SQLite、JPEG 和实际备份本地段导入导出，后段失败由假存储触发。仅偏好和旧备份缺段时原本各写两次，现零写。显式空段及替换后失败读回原时钟、墓碑、原图路径和字节。成功提交后才移除废弃图片。未操作用户库，未验证进程死亡。
+- `comic-before.log`、`comic-after.log`、`comic-switch-before.log`、`comic-switch-after.log` 使用页面保存、消失、重读和切换方法与配置类，存储均为虚构值。旧写入延迟后再次编辑再退出重开、切换后返回均读到新值。原来恢复首项失败会跳过后续项，修正后其余项全部尝试，故障项仍未恢复，操作返回失败。`preset-host.log` 覆盖预设重排读回、写失败回退、旧格式应用及单书重置，不代表原生拖动已验。
+- `llm-binding.log` 在隔离目录调用模型目录和绑定仓库方法，模拟连接与存储。延迟旧请求没有覆盖新目录，刷新失败保留旧目录。漫画与评论各试连接错配、版本过期和禁用项，分别在绑定的三个键和刷新操作注入一次故障，旧值可读，随后可重写、解除。没有调用实际供应商。
+- `row-runtime.log` 用隔离状态执行 ReaderPreferenceRow 选项、开关与 ReaderPresentationService、ReaderGallerySettings 写入和回填。缩放、起点、双击缩放与间隔、仅 Wi-Fi、音量键反转、智控键、眼动和模糊分别核对全局、单书、重开、重置和回填。关闭音量键翻页时反转不可编辑且原值保留。间隔写入失败未替换原值。此处不含硬件触发与实际界面。
+- `crop-runtime.log` 的第一轮注入使用了非产品枚举 gentle，保留记录。`crop-strength.log` 改用 reader-kit 实际枚举 conservative 和 strong。原页、增强及翻译复用本端适配器裁边源，分页、纵向连续和横向连续读到对应强度。核对画廊模板、不同宽高比、单页覆盖、零边距豁免、取消覆盖、暂停及双页。图像尺寸、自动检测结果和存储为隔离替身。
+- `未授权离线设备目录/qa/idle01/` 实测休眠，安装证书异签，未唤醒或覆盖。`备用测试机目录/qa/` 的 idle01、idleData 为同签预检，未确定可用下载。queue01 在系统解锁阶段因本机未配置设备凭据停止，安装和页面路径未执行。sleepCheck 读回 SLEEP，超时 600000 ms、覆盖 10000 ms。两台各自目录根的 `release.log` 均为 released，status 退出码 1。
+
+### 直屏测试机 本轮实机记录
+
+证据根 `.hvigor/outputs/直屏测试机目录/qa/`。直屏测试机，1260×2720，debug 1.0.9（12），HAP SHA-256 `97897cc6e9acee308e562eaa905a6bb1fa082521ebc16ee4da989228ff3c55c5`。按路径核 `protocol-manifest.json`、`runner.log`、`run-metadata.json`、`device.log`、`route.status` 和原件。以下不作整体验收判定。
+
+- `idle01` 两次休眠和同签。原超时 120000 ms，覆盖值 10000 ms。`downloads01` 完成覆盖安装，前台 NextN；未取得布局和内层退出记录，失败。`downloads02` 的 `cancel-formats.png`、`canceled.png`、`one-formats.png`、`one-busy.png`、`one-panel.png` 和 `nb021-single-1798716736.mp4` 记录五格式展开、取消、重开及 46 页单项 CBZ 普通开始提示、本机面板。原脚本误认面板包名，实际窗口仍为 nextn0，布局有 share_card；内层 1。`batch03` 再次唤醒时面板已不在，未执行后续动作，内层 1。
+- `batch04` 运行时 TCP 断开，原 runner 的 pack、receive、restore 虽退出零，正文均为 E001005，恢复读回失败。保留 TCP 租约后另锁同机 USB，`idleTransport` 核对型号、签名、安装时间、焦点窗口 502 和原现场。原设备脚本已结束。`batchRecovery` 取回同一路径原件，shell.status、route.status 均为 0，device.log 末尾为 ROUTE_DONE 与 ROUTE_EXIT=0；补恢复并读回覆盖值 10000 ms。
+- `batchRecovery/nb021-reentry-1798717015.mp4` 单项 #686744 CBZ 本机面板返回再开五格式，`nb021-batch-1798717075.mp4` 选 #556817、#673999，取消格式选择后再次导出 ZIP，60–63 秒可见弹窗由第 1 / 2 项刷新到第 2 / 2 项，`film/center-01.jpg` 和 `center-05.jpg` 为同片局部。原图 `multi-panel.png` 显示 2 个文件，`multi-queue.png`、`reenter-formats.png`、`queue.png` 记录返回重入和退出选择。未外发。两路五种格式均见菜单，真机实际生成范围为单项 CBZ 与批量 ZIP。没有把离线其余格式记为设备结果。
+
+- `marks05` 从下载 #556817 第 46/46 页进入。原 `empty.png` 为 0，自建 P1–P15（`added`）。两段原片 `nb021-original-1798717599.mp4`、`nb021-opposite-1798717905.mp4` 共 1015、1028 帧。按时间核对原片并看原图。浅色和深色在明暗缩略图上均可见原生轮廓，正文和图标随主题变色，滚动时底图透入材质，未见额外黑矩形。零选禁用的删除图标和文字明显变淡。原分辨率局部见 `film/light-native.png`、`film/dark-native.png`。
+- 同目录两套文件前缀为 `original` 和 `opposite`。长按 P1 开菜单并选择后，one、blocked、long 均为 1，计数区触控没有选到底图，多选中长按 P2 没有新增选中。two、zero、nine、ten、nineAgain、all 对应 2、0、9、10、9、15。滚动 last 可见末行 P15 和底部留白，top 回首行，finished 退栏，reopenedgrid 重进。点在计数区不等于已验证全部透明空隙。
+- `marks05` 宿主 820 秒超时，首包止于 cleanupmenu，runner 原超时已恢复。`idleCheck05` 只读确认原脚本仍在运行，未重发删除。后续 `marks05-early/restored.json`（位于 直屏测试机目录 根下）记录第 46/46 页，设备锁屏时未找到界面入口，内层返回 1。
+- `marks05/film/*-roll-*.jpg` 按两段原片的 130–155 秒顺序放大检查浮栏局部，包含滑到底部、回滚、点击完成和退场。深色模式压在亮图上时白色文字以及图标的对比度减弱，品牌色“完成”在部分帧偏淡，轮廓仍随底图明暗变化。未据此增加底色、强制反色或改全局材质。
+- `marksReturn` 收回原脚本的 `clearedReopen.png`、`restored.png`、`route.status` 及 `device.log`。日志止于 STOP missing 界面、ROUTE_EXIT=1，无 shell.status。另跑 `marksRestore06`，重开 `restoredReader.png` 为 46/46，`persisted.png`、`empty.png` 显示页书签 (0) 并再次打开为空，`returned.png` 已回下载，重进界面 `readback.png` 确认深色模式跟随系统。该次 shell.status、route.status 和 ROUTE_EXIT 均为 0，超时恢复读回。
+- `idleHandoff01/run-metadata.json` 逐项核实本轮五个录屏的设备相册副本已移除，保留本机原片。交接前 SLEEP，超时 120000 ms、覆盖 10000 ms。20:03:51 交接。上级产物根 `直屏测试机目录/usb-release1.log` 和 `current-release1.log` 分别为 USB、TCP 的 released 回执，status 各退出 1。`others-200420.log` 记录 未授权离线设备、未授权离线设备、备用测试机 再连接后仍 Offline，均释租。
+
+- `idleRestart01` 接回后两次休眠、安装时间与指纹一致。`presets07` 的 `opened86171.png`、`focus86171.png` 及同名布局显示输入框触摸前后均有焦点，输入法区域空白，未取得数字键。原片 `nb021-create-1798719683.mp4`，内层 STOP noKey 8，返回 1。
+- `presetResume08` 从空草稿取消重开。两次新建和一次改名在触摸后仍无数字按键，三次均使用 uiInput text，未把它当作软键盘按键实测。原片 `nb021-create-1798719799.mp4`、`nb021-sort-1798720099.mp4`。原图 direction、options、applied、persisted、reset 对应从右向左、两项可选、套用 86171 恢复从左向右、重进读回和恢复全局。management、edit861713、renamed、sorted、reopened 记录将 86171 改为 861713，原生拖动后重开仍为 86172 在前、861713 在后。仅删自建，count 和 readback 均为未创建，returned 回下载。shell.status、route.status 和 ROUTE_EXIT 均为 0。
+- `idleHandoff02` 读回三份本轮原片的设备相册副本已移除、SLEEP，120000 ms 和 10000 ms。20:32:33 第二次交接，`直屏测试机目录/usb-release2.log`、`current-release2.log` 两份 released，status 各退出 1。
+
+- `adjacent09` 内层 0，跨页跳转取证失败。保留 `input.sh` 中按全文匹配 2 / 2 的误判。原片 `nb021-focus-1798720553.mp4` 和 adjacent、shown、focused、unfocused、page、same、opposite、anotherPage、one、jumpPosition 显示上页聚焦、邻页模糊与关闭后复原。图片信息分别为 1、2，收藏、重开和点击的都是 P1。shown 的无 ID 下载行在 [358,572] 仍为 2 / 2，前台页码和滑块在点击前后均为 1 / 2 和 1。上级目录 `neighbor-local.log` 按可见控件 ID 回放，拒绝了该次跳转。zero 与 restored 记录已删除自建项、恢复 2 / 2、从左到右和跟随全局。
+
+- `crop10` 经应用语言菜单依次选简体中文、English、日本語，均从下载 #686744 进书内设置和裁边。`zh`、`en`、`ja` 各自的 editor、original、frame 三张原图和 `film/*-bar.png` 原尺寸局部显示「查看原图 / 显示裁框、套用画廊」「Original / Frame、Gallery」「原画像 / 枠を表示、全ページ」，无截断。原片 `nb021-zhcrop-1798721019.mp4`、`nb021-encrop-1798721178.mp4`、`nb021-jacrop-1798721336.mp4` 各 269、268、266 帧。三次取消均读到前台页码 2 / 2、滑块 2。未保存裁框。`priorLanguage` 与 `readback` 均为跟随系统，`check` 回下载，内层 0。只记录本机当时字号和三动作布局。
+
+- `neighbor11` 失败，`check.png` 同时出现「画像操作」和「页书签 (0)」，内层因未找到「图片操作」退出 1，未写书签。语言行恢复后的同进程仍有混排。`LanguageSettings.apply` 从 d8291aac 起直接更新 AppStrings，reader-kit 的 ReaderChrome:715、916 用 `$r`，未改公共语言逻辑或共享依赖。
+- `neighbor12` 从原现场按控件 ID 进入。`adjacent` 常驻页码 1 / 2，`shown` 工具栏 1 / 2、滑块 1。收栏复核 1 / 2 后长按下页 (630,2242)，`focused` 上页模糊、下页清晰，`unfocused` 复原。`page` 是第 2 页，`same` 显示取消收藏此页，`opposite` 上页仍为收藏此页，`anotherPage` 是第 1 页。两页信息均为 JPEG、增强图 5040×7060。`markCount` 进度仍为 1 / 2、滑块 1，`one` 仅 P2 且缩略图相符。点击后 `jumpPosition` 工具栏 2 / 2、滑块 2，收栏后 `afterJump` 常驻 2 / 2。`removed` 仅删除自建 P2，重开 `zero` 与 `restored` 读回 0 书签、2 / 2、单页从左到右、跟随全局，`check` 回下载。原片 `nb021-focus-1798721614.mp4` 共 1210 帧，内层 0。
+
+- `edge13` 仅重启 NextN，未清数据。下载 #556817 原书签 0，`added` 记录本次自建 P1–P15。`selected` 的完成按钮右界为 1010，origBounds 右界为 1023。在 y=2512 分别点 x=1020、1033，位于可点未选 P15 的 [844,2470][1221,2720] 内。`gap`、`padding` 和 `film/*-edge.png` 核对两次均落在文字、图标右侧留白，计数保持 1，仅 P1 有勾。`clearedSelection` 反选后 0，删除禁用。`done` 退栏，点 P8 后 `page8` 前台页码 8 / 46、滑块 8，`reopened` 缩略图与 P8 内容相符。仅删除本次 15 张，`clearedReopen` 空，`persisted` 和 `absent` 为 46 / 46、滑块 46、页书签 (0)，内层 0。`nb021-blank-1798722290.mp4` 共 485 帧。
+
+- `neighbor12/focused` 同一菜单出现中文「收藏此页」和日文「画像情報」。`page`、`anotherPage` 标题和正文为日文，普通退出阅读器重开后 `zero` 仍混排。宿主 `NextNReaderLabPage.bookmarkLabel` 走 AppStrings 覆盖语言，`ReaderChrome` 与 `ReaderSurface:1036` 用 `$r`，后者正文从 `ReaderSurface:889` 读宿主资源管理器。对照 5555745a 前的 bdfca32f 至 568657df，图片信息标题和正文的取词方式未变。`edge13` 冷启动后进程从 10956 改为 63629，`menuLanguage` 恢复中文。
+- `locale14/coldLanguage` 读回跟随系统，#686744 连续从下载进入、退出再进入。first 和 second 各自的 actions、menu、info 均为中文「图片操作」「收藏此页」「图片信息 · 第 2 页」，正文、确定按钮也恢复中文。两次 2 / 2、滑块 2、书签 0，均返回下载。原片 `nb021-lang-1798722618.mp4` 共 858 帧，内层 0。`system-locale` 返回 1002，`system-language` 为空。未操作系统语言。结果指向同进程的资源状态与应用覆盖值不同步，不能确认具体缓存层或归因于本轮绑定。
+
+- `keyboard15` 为不录屏的键盘对照，未输入任何内容。`opened`、`touched` 的 `nextn-preset-name` 为可见、启用、可点且 focused=true，`searchTouched` 的下载搜索框 `nextn-app-search-field-0` 也为 focused=true。触摸后均出现原生编辑菜单，输入法区域均为灰色，无可辨识按键。`cancelled` 仍未创建，`returned` 已关闭搜索，内层 0。不能据此推断实体设备屏幕上是否有被采集隐藏的按键，未验证触摸软键录入，未变更系统输入法。
+
+- `settings16` 从我的进入全局阅读，`top` 为未创建预设，分页缩放适应屏幕、起始位置自动。`volumeBefore` 音量键翻页关、反转禁用，`volumePressed` 开启后反转可用且未选，`volumeRestored` 关闭后再禁用，退回重进 `volumeReadback` 保持原值。`nb021-global-1798722949.mp4` 共 1153 帧，内层 0。没有尝试硬件按键、摄像头授权或修改其余开关。
+
+- `archive17/options` 冷启后没有归档入口，内层 1，`nb021-archive-1798723111.mp4` 80 帧。此前 `batchRecovery/retry.files` 和 `multi.files` 有刚生成的 CBZ、ZIP。`EntryAbility:279` → `restoreAtBootstrap` → `DownloadQueueService.restoreInternal:575` → `pruneExpired`，a55ecaea 的过期判断将秒当作毫秒。SDK `@kit.CoreFileKit` 引入 `@ohos.file.fs.d.ts:4909` 所示 Stat.mtime。`本轮离线目录/cold-ttl-before.log` 用真实导出和回收方法、秒级 stat 的隔离文件系统复现 1 秒和 86399 秒均被清除。仅换算单位后 `cold-ttl-after.log` 读回两包各两页的原始字节，满 86400 秒与遗留 .part 回收，在用项跳过，结束使用后可回收，无关文件保留。
+- `tour18` 由下载封面、历史记录分别进入 #686744，返回后对应行仍显示，历史时间从 21:19 到 21:21，未回写旧时间。`nb021-queue-1798723180.mp4` 535 帧，`nb021-history-1798723261.mp4` 480 帧。内层 0。预览和评论同时有「查看全部」，`thumbs.png` 实为评论空页，未输入或提交，不能作全页缩略图证据。
+
+- 归档时间修正后 `本轮离线目录/build-9.log` 是同版本增量签名，50 项执行、71 项复用。`直屏测试机目录/verify9.log` 首次验证参数大小写错误，`verify9-retry.log` 用 `-outCertChain` 通过，证书链同 build 8。`signed9.sha256` 为 `41f91baf2f9b2ab450bd490c4d0581c9de3de752e2360b6253880b7e3dda6d56`。以下从 archive19 起使用此包。
+- `archive19` 同签覆盖后 `before.files` 空。单项导出 #686744 CBZ 和 #556817 ZIP，仅本机分享面板返回。`createdCbz-panel`、`createdZip-panel` 可见文件名。`processBefore` 13876 → `processAfter` 15246，`generated.files` 与 `cold.files` 相同，分别 429306 及 14673890 字节。两次通过「阅读导出归档」，`cbzbar`、`zipbar` 显示 2 / 2 和 46 / 46、滑块 2 和 46，`cbzinfo`、`zipinfo` 为第 2、46 页增强图。`zipread.files` 两个包外仅有 2 页与 6 页本地化缓存，`finalQueue` 仍七项已完成。`nb021-new-1798723382.mp4` 627 帧、`nb021-reopen-1798723495.mp4` 835 帧，内层 0。实机冷启只验证未过期文件保留，整天边界和异常清理由隔离方法验证。
+
+- `preview20` 仅补缺失的全页预览。`detail` 上预览标题中线 y=1786，点击同一行的查看全部 (1070,1787)。`allPages` 为独立预览页，两张图标号 1、2，布局含 all-thumbnails 对应第 0、1 项。`detailAgain` 返回详情，`returned` 回下载，内层 0。`nb021-thumbnails-1798723787.mp4` 227 帧。各条原片都保留在对应目录，`film` 含按帧时间和顺序的缩略图，关键节点另看截图或原尺寸局部，未将每一帧都按原尺寸检查。
+- `idleHandoff03/run-metadata.json` 按 archive19 生成前、冷启前后与读页后的目录记录，仅移除名称、类型和字节数匹配的两份本轮导出和八个派生页。读回目录仅有 . 和 ..，未删下载或清空应用数据。14 份本轮录屏经文件名和 URI 核对后移除相册副本，逐份回执 absent。SLEEP，超时 120000 ms、覆盖 10000 ms。
+
+- `idleReturnFiles` 对比设备脚本和取回包的 SHA-256，按本机包内文件名回收设备临时副本。最初 19 个目录读回不存在，downloads01 的 out 仍有迟到的两份文件。`idleLate01` 取回 `route.status` 为 143 和 `check.png` 浏览页，补充首包失败记录。`idleReturnLast` 比对原件后回收该目录并读回不存在。共 20 个目录，本机原件保留。末次 SLEEP，120000 ms 和 10000 ms。21:33:04 复核 `直屏测试机目录/usb-release3.log` 与 `current-release3.log` 均为 released，status 均退出 1。未操作 折叠屏测试机 或 HDC 服务。
+- 本端交回前复核 `直屏测试机目录/e-prior-213313`，NextE 963cd8a73369ec0d501a4a4905d4ea65857cd07d 工作区已跟踪差异 SHA-1 为 f3ffd30087ea7ab9a3209632cbad5f1290475ae4，另两份未跟踪组件摘要在同一记录。入口对照见 `本轮离线目录/entry-map.txt`。未把本端结果外推到其他设备、未实测的材质档位、硬件控制、全部列表布局、详情旧菜单失效、真实供应商与用户库、跨设备或进程死亡恢复。
+
+- 已补齐 `persistence-dataset-inventory.md` CI 门禁登记与 `ReaderCropEditor` 加载态禁用保存保护；双版本 Node 下全部 6 项 CI 门禁通过。直屏测试机完成单协议手动裁边复验：切页加载瞬间三按钮变灰禁用，拖动后可保存，放弃返回无草稿残留；保留原安装数据，已恢复休眠并释租。既有未验边界仍保留。
+
 ## 同步重验（2026-12-31）
 
 197 的本次原片在 `.hvigor/outputs/ui-ace2/device197__ALN-AL80/not-applicable/portrait-1260x2720/qa/`。从下载进入阅读，safe 修正手势区重叠、长按删除颜色。night、touch 是短按不生效的反例。direct 短按第二项后计数从 1 变 2，反选回 1，空选 0，完成后可跳页。rows 仅证明该次有 15 张且末行可滚出，contrast 只验证了暗色空白区域。读回、补图、复杂背景的判断须另看后续批次。

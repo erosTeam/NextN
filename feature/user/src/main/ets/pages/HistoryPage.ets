@@ -152,6 +152,7 @@ export struct HistoryPage {
   @Local loadMoreErrorMessage: string = ''
   @Param scroller: Scroller = new Scroller()
   @Param clearVersion: number = 0
+  @Param destinationShown: boolean = false
   @Event onOpenGallery?: (galleryId: number, seed?: NhGallerySummary) => void
   @Event onDidScroll?: (offset: number, state: ScrollState) => void
   @Local private history: ReadingHistoryState = connectReadingHistory()
@@ -266,8 +267,21 @@ export struct HistoryPage {
     return out
   }
 
+  // The retained destination still receives history writes under the reader.
+  // Only measure origins at rest, once HDS has completed the return transition.
+  @Monitor('destinationShown')
+  private historyVisibilityChanged(): void {
+    this.reorderSeq++
+    this.reorderBaseline.clear()
+    if (!this.destinationShown) return
+    this.refreshReorderBaseline()
+    this.schedulePinnedDaySync()
+  }
+
   private refreshReorderBaseline(): void {
-    this.reorderBaseline = this.measureVisibleHistory()
+    if (this.isVisible && this.destinationShown && connectMotionSettings().layoutMotion !== 'off') {
+      this.reorderBaseline = this.measureVisibleHistory()
+    }
   }
 
   // New visible order across day groups, used for the staggered start rank only.
@@ -288,38 +302,24 @@ export struct HistoryPage {
     }
   }
 
-  // Compare the geometry stored before the data change with the freshly laid-out geometry: survivors
-  // spring from their old spot to the new one, fresh ids fade in at their landing spot. Deferred one
-  // tick so the new layout has been measured. A first load (no baseline) fades nothing in.
+  // Only a replacement or removal can move existing rows. A cursor append
+  // updates the sticky day mirror without animating rows into the viewport.
   private scheduleHistoryReorder(): void {
-    if (connectMotionSettings().layoutMotion === 'off') {
+    const seq = ++this.reorderSeq
+    if (!this.destinationShown || connectMotionSettings().layoutMotion === 'off') {
       this.reorderBaseline.clear()
       return
     }
-    const before: Map<string, ReorderRect> = this.reorderBaseline
-    this.reorderSeq = this.reorderSeq + 1
-    const seq: number = this.reorderSeq
-    setTimeout(() => {
-      if (seq !== this.reorderSeq) {
-        return
-      }
-      if (!this.isVisible) {
-        // Reload happened behind another destination: leave the last visible baseline alone; the
-        // next onShown re-measures once the destination is back at rest.
-        return
-      }
-      const after: Map<string, ReorderRect> = this.measureVisibleHistory()
+    const before = this.reorderBaseline
+    setTimeout((): void => {
+      if (seq !== this.reorderSeq || !this.isVisible || !this.destinationShown ||
+        connectMotionSettings().layoutMotion === 'off') return
+      const after = this.measureVisibleHistory()
       if (before.size > 0 && after.size > 0) {
         this.listReorder.apply(this.getUIContext(), before, after, this.reorderRankOf())
       }
       this.reorderBaseline = after
     }, 0)
-  }
-
-  @Monitor('items')
-  onHistoryPresentationChanged(): void {
-    this.scheduleHistoryReorder()
-    this.schedulePinnedDaySync()
   }
 
   @Monitor('pinnedDayHeader.pinSurfaceTopY')
@@ -370,7 +370,8 @@ export struct HistoryPage {
       0,
       ThemeTokens.THUMB_RADIUS,
       this.galleryDetailSourceSurfaceId(),
-      (): boolean => this.isVisible && this.items.some((row: NhReadingHistoryItem): boolean => row.galleryId === seed.id),
+      (): boolean => this.isVisible && this.destinationShown &&
+        this.items.some((row: NhReadingHistoryItem): boolean => row.galleryId === seed.id && row.thumbnailUrl === seed.thumbnailUrl),
       seed, 'simple_list',
     )
   }
@@ -427,6 +428,7 @@ export struct HistoryPage {
       }
       this.items = page.items
       this.resetDayGroups(page.items)
+      this.scheduleHistoryReorder()
       this.cursor = page.nextCursor
       this.hasMore = page.hasMore
       refreshOutcome = 'success'
@@ -463,17 +465,13 @@ export struct HistoryPage {
     }
   }
 
+  private canLoadMore(): boolean {
+    return !this.isInitialLoading && !this.isRefreshing && !this.isLoadingMore &&
+      this.loadMoreErrorMessage.length === 0 && this.hasMore && this.cursor !== null
+  }
+
   private async loadMore(): Promise<void> {
-    if (
-      this.isInitialLoading ||
-      this.isRefreshing ||
-      this.isLoadingMore ||
-      this.loadMoreErrorMessage.length > 0 ||
-      !this.hasMore ||
-      this.cursor === null
-    ) {
-      return
-    }
+    if (!this.canLoadMore() || this.cursor === null) return
     const generation: number = this.requestGeneration
     const requestedCursor: HistoryCursor = this.cursor
     this.isLoadingMore = true
@@ -551,6 +549,7 @@ export struct HistoryPage {
         candidate.galleryId !== item.galleryId,
       )
       this.removeFromDayGroups(item.galleryId)
+      this.scheduleHistoryReorder()
       this.errorMessage = ''
       this.historyLoaded = true
       this.observedHistoryRevision = this.history.revision
@@ -581,6 +580,8 @@ export struct HistoryPage {
       }
       this.items = []
       this.loadedDayGroups = []
+      this.reorderSeq++
+      this.reorderBaseline.clear()
       this.cursor = null
       this.hasMore = false
       this.errorMessage = ''
@@ -1015,12 +1016,14 @@ export struct HistoryPage {
         onRefresh: async (): Promise<void> => {
           await this.reload(true)
         },
+        canStartBottomRefresh: (): boolean => this.canLoadMore(),
+        onBottomRefresh: (): Promise<void> => this.loadMore(),
         onReachEnd: (): void => {
           this.loadMore()
         },
         onDidScroll: (offset: number, state: ScrollState): void => {
           this.syncPinnedDayHeader()
-          if (state === ScrollState.Idle && connectMotionSettings().layoutMotion !== 'off') {
+          if (state === ScrollState.Idle) {
             this.refreshReorderBaseline()
           }
           if (this.onDidScroll) {

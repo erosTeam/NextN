@@ -1240,6 +1240,7 @@ struct Index {
   // array value during build.
   @Local private titleScroller: Scroller = this.rootTabScrollers[0]
   @Local private historyClearVersion: number = 0
+  @Local private historyShown: boolean = false
   @Local private localUserTagsAddRequestVersion: number = 0
   @Local private accountApiKeyManualBindRequestVersion: number = 0
   @Local private favoritesActions: FavoritesActionState = connectFavoritesActions()
@@ -1273,7 +1274,7 @@ struct Index {
   private randomGalleryActionEpoch: number = 0
   private rootNavigationEpoch: number = 0
   private galleryDetailTransitionSerial: number = 0
-  private coverPopDispatching: boolean = false
+  private preparedGalleryPop: GalleryRouteParams | null = null
   private readerBackRequest: (() => boolean) | null = null
   private readerDestinationCloseDispatched: boolean = false
 
@@ -1904,6 +1905,22 @@ struct Index {
     return connectReaderPresentation().readerImplementation === NhReaderImplementation.LEGACY
       ? NextNReaderBackend.LEGACY
       : NextNReaderBackend.SHARED
+  }
+
+  private galleryIsOnTop(route: GalleryRouteParams): boolean {
+    const paths = this.stack.getAllPathName()
+    const top = paths.length - 1
+    return top >= 0 && paths[top] === ROUTE_GALLERY && this.galleryParamsAt(this.stack, top) === route
+  }
+
+  // A bookmark has an explicit page but no thumbnail snapshot or proxy. Use
+  // the selected production backend just like Continue, without its -1 marker.
+  private openGalleryBookmark(route: GalleryRouteParams, galleryId: number, page: number): void {
+    if (this.safeMode.restricted() || this.readerOverlay.visible || !this.readerEntryVisibility.foreground ||
+      this.readerTrialRequest !== null || this.readerTrialClosing !== null || this.readerEntryClaim !== null ||
+      !this.galleryIsOnTop(route) || galleryId !== route.galleryId || page < 0) return
+    if (this.productionReaderEntryActive()) this.retireProductionReaderEntry()
+    this.openReaderOverlay(new ReaderRouteParams(galleryId, page, 0, this.resolveProductionReaderBackend()))
   }
 
   private pushReader(galleryId: number, initialPageIndex: number = -1, animated: boolean = true): void {
@@ -3280,6 +3297,9 @@ struct Index {
       this.closeReaderDestination(true)
       return true
     }
+    // An explicit pop waits for a rendered frame. Another Back during this
+    // interval must not allow HDS to pop the underlying destination.
+    if (this.preparedGalleryPop === route) return true
     const alreadyActive: boolean = this.galleryDetailTransition.eligible &&
       route.transitionToken === this.galleryDetailTransition.routeToken
     // A Gallery opened in Stack keeps its transition token when Auto later
@@ -3296,7 +3316,6 @@ struct Index {
       return true
     }
     if (
-      this.coverPopDispatching ||
       route.transitionToken.length === 0 ||
       !GalleryDetailTransitionCoordinator.activateRouteTransition(route.transitionToken) ||
       !this.galleryDetailTransition.eligible ||
@@ -3304,23 +3323,31 @@ struct Index {
     ) {
       return false
     }
-    if (!this.galleryDetailTransition.isCoverExpand()) {
-      if (alreadyActive) {
-        return false
-      }
-      this.coverPopDispatching = true
+    if (alreadyActive && !this.galleryDetailTransition.isCoverExpand()) return false
+    this.preparedGalleryPop = route
+    const valid = (): boolean => {
+      if (this.preparedGalleryPop !== route) return false
+      if (this.galleryIsOnTop(route) && !this.readerOverlay.visible &&
+        route.transitionToken === this.galleryDetailTransition.routeToken) return true
+      this.preparedGalleryPop = null
+      return false
+    }
+    const dispatch = (): void => {
+      if (!valid()) return
+      this.preparedGalleryPop = null
+      this.stack.pop()
+    }
+    const afterFrame = (run: () => void): void => {
       this.getUIContext().postFrameCallback(new GalleryDetailPreparedPopFrameCallback((): void => {
-        this.stack.pop()
-        this.coverPopDispatching = false
+        if (valid()) run()
       }))
+    }
+    if (!this.galleryDetailTransition.isCoverExpand()) {
+      afterFrame(dispatch)
       return true
     }
-    this.coverPopDispatching = true
     const captureAndDispatch: () => void = (): void => {
-      if (route.transitionToken !== this.galleryDetailTransition.routeToken) {
-        this.coverPopDispatching = false
-        return
-      }
+      if (!valid()) return
       const coverTargetVisible: boolean = this.syncGalleryDetailCoverTarget()
       let detailSnapshot: image.PixelMap | undefined = undefined
       if (coverTargetVisible) {
@@ -3336,22 +3363,19 @@ struct Index {
         }
       }
       this.galleryDetailTransition.prepareCoverPop(coverTargetVisible, detailSnapshot)
-      this.getUIContext().postFrameCallback(new GalleryDetailPreparedPopFrameCallback((): void => {
-        this.stack.pop()
-        this.coverPopDispatching = false
-      }))
+      afterFrame(dispatch)
     }
     const prepareAndDispatchPop = (): void => {
       this.beginGalleryHeading(true)
       if (this.galleryDetailTransition.heading.active) {
         // Snapshot only after the live heading has handed its pixels to the root.
-        this.getUIContext().postFrameCallback(new GalleryDetailPreparedPopFrameCallback(captureAndDispatch))
+        afterFrame(captureAndDispatch)
       } else {
         captureAndDispatch()
       }
     }
     if (!alreadyActive) {
-      this.getUIContext().postFrameCallback(new GalleryDetailPreparedPopFrameCallback(prepareAndDispatchPop))
+      afterFrame(prepareAndDispatchPop)
       return true
     }
     prepareAndDispatchPop()
@@ -3379,6 +3403,10 @@ struct Index {
             .hitTestBehavior(HitTestMode.None)
         }
         GalleryDetailPage({
+          bookmarkAccess: !this.safeMode.restricted(),
+          onOpenBookmark: (galleryId: number, page: number): void => {
+            this.openGalleryBookmark(this.galleryParams(param), galleryId, page)
+          },
           galleryId: this.galleryParams(param).galleryId,
           seed: this.galleryParams(param).seed,
           chrome: this.galleryParams(param).chrome,
@@ -4114,6 +4142,7 @@ struct Index {
       HistoryPage({
         scroller: this.historyScroller,
         clearVersion: this.historyClearVersion,
+        destinationShown: this.historyShown,
         onOpenGallery: (galleryId: number, seed?: NhGallerySummary): void => {
           this.pushGallery(galleryId, seed)
         },
@@ -4122,6 +4151,8 @@ struct Index {
     .titleBar(this.historyDestinationTitleBar())
     .hideBackButton(this.rootDestinationBackButtonHidden(ROUTE_HISTORY))
     .bindToScrollable([this.historyScroller])
+    .onShown((): void => { this.historyShown = true })
+    .onHidden((): void => { this.historyShown = false })
     .backgroundColor(ThemeTokens.SURFACE)
   }
 
@@ -4820,6 +4851,7 @@ struct Index {
   }
 
   private clearGalleryDetailTransitionOwnership(): void {
+    this.preparedGalleryPop = null
     GalleryDetailTransitionCoordinator.cancelPendingOpen()
     this.galleryDetailTransition.reset()
     GalleryDetailTransitionCoordinator.clearRetainedTransitions()

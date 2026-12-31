@@ -1,3 +1,4 @@
+import { ReaderSelectionToolbar, ReaderSelectionToolbarAction, SELECTION_TOOLBAR_CLEARANCE } from 'shared'
 import { ReaderCancellation, ReaderImageCropBounds } from '@reader-kit/core'
 import { AppStrings, ThemeTokens, AppIconButton } from 'shared'
 import { ReaderCropEdits, ReaderCropPreview, ReaderCropRule, ReaderManualCrop,
@@ -39,6 +40,7 @@ export struct ReaderCropEditor {
   @Param saving: boolean = false
   @Param topInset: number = 0
   @Param bottomInset: number = 0
+  @Param blurEnabled: boolean = true
   @Event loadPage: (index: number, cancellation: ReaderCancellation) => Promise<ReaderCropPreview> =
     async () => { throw new Error('reader_crop_preview_unavailable') }
   @Event onSave: (edits: ReaderCropEdits) => void = () => {}
@@ -290,17 +292,22 @@ export struct ReaderCropEditor {
     }.width(this.imageWidth + HANDLE_SIZE).height(this.imageHeight + HANDLE_SIZE)
   }
 
-  // The preview becomes editable after decode. Resolve the action state at render and at tap time.
-  @Builder private CropAction(label: () => string, icon: () => Resource, enabled: () => boolean, action: () => void) {
-    Button({ type: ButtonType.Capsule }) {
-      Column({ space: 2 }) {
-        SymbolGlyph(icon()).fontSize(20).fontColor([Color.White])
-        Text(AppStrings.get(label())).fontSize(11).fontColor(Color.White).textAlign(TextAlign.Center)
-          .maxLines(2).minFontSize(ThemeTokens.FONT_SIZE_TINY).maxFontSize(11)
-          .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
-      }
-    }.layoutWeight(1).height(52).padding(0).backgroundColor(Color.Transparent)
-      .enabled(enabled()).onClick((): void => { if (enabled()) action() }).accessibilityText(AppStrings.get(label()))
+  private toolbarActions(): ReaderSelectionToolbarAction[] {
+    const originalLabel = AppStrings.get(this.original ? 'reader_manual_crop_show_frame' : 'reader_manual_crop_show_original')
+    const actions: ReaderSelectionToolbarAction[] = [{ id: 'reader-crop-original',
+      label: this.original ? AppStrings.get('reader_manual_crop_show_frame_short') : originalLabel,
+      accessibilityText: originalLabel, icon: this.original ? $r('sys.symbol.crop') : $r('sys.symbol.arrow_outward_and_rectangle'),
+      enabled: this.editable(), onClick: (): void => { this.original = !this.original } }]
+    if (this.pageCount > 1) {
+      // The fixed-width toolbar uses a short scope label. Keep the full action for screen readers.
+      actions.push({ id: 'reader-crop-stage-gallery', label: AppStrings.get('reader_manual_crop_stage_gallery_short'),
+        accessibilityText: AppStrings.get('reader_manual_crop_stage_gallery'),
+        icon: $r('sys.symbol.book'), enabled: this.editable(), onClick: (): void => { this.stageGallery() } })
+    }
+    const save = AppStrings.get('common_save')
+    actions.push({ id: 'reader-crop-save', label: save, accessibilityText: save, icon: $r('sys.symbol.checkmark'),
+      enabled: this.dirty && !this.saving && !this.loading, onClick: (): void => { this.onSave(this.edits.copy()) } })
+    return actions
   }
 
   @Builder private ReaderHeader() {
@@ -352,22 +359,12 @@ export struct ReaderCropEditor {
             this.areaWidth = Number(size.width)
             this.areaHeight = Number(size.height)
           })
-        Row() {
-          this.CropAction((): string => this.original ? 'reader_manual_crop_show_frame' : 'reader_manual_crop_show_original',
-            (): Resource => this.original ? $r('sys.symbol.crop') : $r('sys.symbol.arrow_outward_and_rectangle'),
-            (): boolean => this.editable(), (): void => { this.original = !this.original })
-          if (this.pageCount > 1) {
-            this.CropAction((): string => 'reader_manual_crop_stage_gallery', (): Resource => $r('sys.symbol.book'),
-              (): boolean => this.editable(), (): void => { this.stageGallery() })
-          }
-          this.CropAction((): string => 'common_save', (): Resource => $r('sys.symbol.checkmark'),
-            (): boolean => this.dirty && !this.saving, (): void => { this.onSave(this.edits.copy()) })
-        }.width(ThemeTokens.readerToolbarWidth(this.pageCount > 1 ? 3 : 2))
-          .constraintSize({ maxWidth: '100%' }).alignSelf(ItemAlign.Center)
-          .padding({ left: ThemeTokens.READER_TOOLBAR_INSET, right: ThemeTokens.READER_TOOLBAR_INSET })
-          .height(56).borderRadius(28).backgroundColor('#FF323236').margin({ top: 8, bottom: 8 })
+        Blank().height(SELECTION_TOOLBAR_CLEARANCE)
       }.width('100%').height('100%').padding({ top: this.topInset, bottom: this.bottomInset })
         .backgroundColor(Color.Black)
+      ReaderSelectionToolbar({ actions: this.toolbarActions(), bottomInset: this.bottomInset,
+        availableWidth: this.areaWidth, blurEnabled: this.blurEnabled, contentColor: Color.White,
+        disabledContentColor: '#99FFFFFF', fallbackSurfaceColor: '#FF303030' })
     }.width('100%').height('100%').id('nextn-reader-manual-crop-editor')
   }
 }

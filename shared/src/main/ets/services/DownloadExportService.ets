@@ -7,7 +7,7 @@ import { systemShare } from '@kit.ShareKit'
 import { uniformTypeDescriptor as utd } from '@kit.ArkData'
 import { NhDownloadTask } from '../model/NhDownloadTask'
 import { NhDownloadExportCacheService } from './NhDownloadExportCacheService'
-import { NhDownloadCbzExportService } from './NhDownloadCbzExportService'
+import { CbzSourceEntry, NhDownloadCbzExportService } from './NhDownloadCbzExportService'
 
 export class DownloadExportFormat {
   static readonly ZIP: string = 'zip'
@@ -30,11 +30,13 @@ export class DownloadBatchExportResult {
 }
 
 class DownloadExportEntry {
+  size: number = 0
   sourcePath: string = ''
   entryName: string = ''
 }
 
 class ZipStoreEntry {
+  sourceSize: string = ''
   name: string = ''
   sourcePath: string = ''
   contentText: string = ''
@@ -63,7 +65,7 @@ class PdfImageInfo {
 }
 
 @Concurrent
-function writeZipStoreFileTask(filePath: string, entriesJson: string): string {
+function writeZipStoreFileTask(filePath: string, entriesJson: string): number {
   const fileChunkSize: number = 256 * 1024
   const rawEntries: Record<string, string>[] = JSON.parse(entriesJson) as Record<string, string>[]
   const crcTable: number[] = []
@@ -92,12 +94,8 @@ function writeZipStoreFileTask(filePath: string, entriesJson: string): string {
     return (updateCrc(0xffffffff, bytes) ^ 0xffffffff) >>> 0
   }
   const writeBytes = (file: fileIo.File, bytes: Uint8Array): void => {
-    if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
-      fileIo.writeSync(file.fd, bytes.buffer)
-      return
-    }
-    const exact: Uint8Array = bytes.slice(0, bytes.byteLength)
-    fileIo.writeSync(file.fd, exact.buffer)
+    const data = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer
+    if (fileIo.writeSync(file.fd, data) !== bytes.byteLength) throw new Error('Incomplete ZIP record')
   }
   const put16 = (bytes: Uint8Array, offset: number, value: number): void => {
     bytes[offset] = value & 0xff
@@ -159,47 +157,33 @@ function writeZipStoreFileTask(filePath: string, entriesJson: string): string {
     put16(bytes, 20, 0)
     return bytes
   }
-  const fileStats = (path: string): number[] => {
-    let source: fileIo.File | null = null
+  // Both passes must see the entire verified page. Matching lengths alone
+  // cannot detect a replacement between the header and the data pass.
+  const scanPage = (path: string, size: number, out: fileIo.File | null): number => {
+    if (!Number.isSafeInteger(size) || size <= 0) throw new Error('Invalid ZIP source length')
+    const source = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY)
     try {
-      source = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY)
-      const buffer: ArrayBuffer = new ArrayBuffer(fileChunkSize)
-      let crc: number = 0xffffffff
-      let size: number = 0
-      while (true) {
-        const bytesRead: number = fileIo.readSync(source.fd, buffer, { length: fileChunkSize })
-        if (bytesRead <= 0) {
-          break
+      const buffer = new ArrayBuffer(fileChunkSize)
+      let crc = 0xffffffff
+      let remaining = size
+      while (remaining > 0) {
+        const length = Math.min(fileChunkSize, remaining)
+        const read = fileIo.readSync(source.fd, buffer, { length: length })
+        if (read <= 0 || read > length) throw new Error('Incomplete ZIP source')
+        crc = updateCrc(crc, new Uint8Array(buffer, 0, read))
+        if (out !== null && fileIo.writeSync(out.fd, buffer, { length: read }) !== read) {
+          throw new Error('Incomplete ZIP data')
         }
-        crc = updateCrc(crc, new Uint8Array(buffer, 0, bytesRead))
-        size += bytesRead
+        remaining -= read
       }
-      return [(crc ^ 0xffffffff) >>> 0, size]
+      if (fileIo.statSync(source.fd).size !== size) throw new Error('ZIP source length changed')
+      return (crc ^ 0xffffffff) >>> 0
     } finally {
-      if (source !== null) {
-        fileIo.closeSync(source)
-      }
-    }
-  }
-  const writeFileContent = (out: fileIo.File, sourcePath: string): void => {
-    let source: fileIo.File | null = null
-    try {
-      source = fileIo.openSync(sourcePath, fileIo.OpenMode.READ_ONLY)
-      const buffer: ArrayBuffer = new ArrayBuffer(fileChunkSize)
-      while (true) {
-        const bytesRead: number = fileIo.readSync(source.fd, buffer, { length: fileChunkSize })
-        if (bytesRead <= 0) {
-          break
-        }
-        fileIo.writeSync(out.fd, buffer, { length: bytesRead })
-      }
-    } finally {
-      if (source !== null) {
-        fileIo.closeSync(source)
-      }
+      fileIo.closeSync(source)
     }
   }
 
+  if (!rawEntries.length || rawEntries.length >= 0xffff) throw new Error('ZIP entry limit')
   let file: fileIo.File | null = null
   try {
     file = fileIo.openSync(filePath, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC)
@@ -220,11 +204,10 @@ function writeZipStoreFileTask(filePath: string, entriesJson: string): string {
         writeBytes(file, localHeader(nameBytes, crc, size))
         writeBytes(file, contentBytes)
       } else {
-        const stats: number[] = fileStats(sourcePath)
-        crc = stats[0]
-        size = stats[1]
+        size = Number(raw.sourceSize)
+        crc = scanPage(sourcePath, size, null)
         writeBytes(file, localHeader(nameBytes, crc, size))
-        writeFileContent(file, sourcePath)
+        if (scanPage(sourcePath, size, file) !== crc) throw new Error('ZIP source changed')
       }
       centralRecords.push(centralHeader(nameBytes, crc, size, offset))
       offset += 30 + nameBytes.byteLength + size
@@ -235,13 +218,16 @@ function writeZipStoreFileTask(filePath: string, entriesJson: string): string {
       writeBytes(file, centralRecords[i])
       centralSize += centralRecords[i].byteLength
     }
+    const total = centralOffset + centralSize + 22
+    if (total > 0xffffffff) throw new Error('ZIP size limit')
     writeBytes(file, endRecord(rawEntries.length, centralSize, centralOffset))
+    fileIo.fsyncSync(file.fd)
+    return total
   } finally {
     if (file !== null) {
       fileIo.closeSync(file)
     }
   }
-  return ''
 }
 
 export class DownloadExportService {
@@ -258,29 +244,44 @@ export class DownloadExportService {
     task: NhDownloadTask,
     format: string,
   ): Promise<DownloadExportFile> {
-    const entries: DownloadExportEntry[] = DownloadExportService.pathEntries(NhDownloadCbzExportService.verifiedPaths(context, task))
+    const entries = DownloadExportService.pathEntries(NhDownloadCbzExportService.verifiedEntries(context, task))
     if (entries.length === 0) {
       throw new Error('no downloaded files')
     }
     const ext: string = DownloadExportService.exportExt(format)
     const title: string = task.title
-    const fileName = 'nextn-gallery-' + task.galleryId + '-' + Date.now() + '.' + ext
+    if (!context.cacheDir) throw new Error('Export cache unavailable')
     const root = context.cacheDir + '/nextn-download-exports'
     if (!fileIo.accessSync(root)) fileIo.mkdirSync(root, true)
+    // The gallery lease excludes a second writer. Skip existing names, including
+    // interrupted attempts, and never replace a published file on promotion.
+    let stamp = Date.now()
+    const prefix = 'nextn-gallery-' + task.galleryId + '-'
+    let fileName = prefix + stamp + '.' + ext
+    while (fileIo.accessSync(root + '/' + fileName) || fileIo.accessSync(root + '/' + fileName + '.part')) {
+      stamp++
+      fileName = prefix + stamp + '.' + ext
+    }
     const filePath = root + '/' + fileName
+    const temporary = filePath + '.part'
+    let promoted = false
     try {
+      let expected: number
       if (format === DownloadExportFormat.PDF) {
-        await PdfImageWriter.write(filePath, entries)
-      } else if (format === DownloadExportFormat.EPUB) {
-        await ZipStoreWriter.write(filePath, DownloadExportService.epubZipEntries(title, entries))
-      } else if (format === DownloadExportFormat.HTMLZ) {
-        await ZipStoreWriter.write(filePath, DownloadExportService.htmlZipEntries(title, entries))
+        expected = await PdfImageWriter.write(temporary, entries)
       } else {
-        await ZipStoreWriter.write(filePath, DownloadExportService.galleryZipEntries(entries))
+        const content = format === DownloadExportFormat.EPUB ? DownloadExportService.epubZipEntries(title, entries) :
+          format === DownloadExportFormat.HTMLZ ? DownloadExportService.htmlZipEntries(title, entries) :
+          DownloadExportService.galleryZipEntries(entries)
+        expected = await ZipStoreWriter.write(temporary, content)
       }
+      if (expected <= 0 || fileIo.statSync(temporary).size !== expected) throw new Error('Incomplete export')
+      fileIo.moveFileSync(temporary, filePath, 1)
+      promoted = true
+      if (fileIo.statSync(filePath).size !== expected) throw new Error('Invalid published size')
     } catch (error) {
-      DownloadExportService.unlinkIfExists(filePath)
-      throw new Error((error as Error).message)
+      DownloadExportService.unlinkIfExists(promoted ? filePath : temporary)
+      throw error as Error
     }
     return DownloadExportService.exportFile(fileName, filePath, title)
   }
@@ -334,12 +335,13 @@ export class DownloadExportService {
     })
   }
 
-  private static pathEntries(paths: string[]): DownloadExportEntry[] {
+  private static pathEntries(pages: CbzSourceEntry[]): DownloadExportEntry[] {
     const entries: DownloadExportEntry[] = []
-    for (let i: number = 0; i < paths.length; i++) {
+    for (let i: number = 0; i < pages.length; i++) {
       const entry: DownloadExportEntry = new DownloadExportEntry()
-      entry.sourcePath = paths[i]
-      entry.entryName = `${DownloadExportService.pageName(i + 1)}${DownloadExportService.fileExt(paths[i])}`
+      entry.sourcePath = pages[i].sourcePath
+      entry.size = pages[i].byteSize
+      entry.entryName = `${DownloadExportService.pageName(i + 1)}${DownloadExportService.fileExt(entry.sourcePath)}`
       entries.push(entry)
     }
     return entries
@@ -368,6 +370,7 @@ export class DownloadExportService {
       const entry: ZipStoreEntry = new ZipStoreEntry()
       entry.name = source.entryName
       entry.sourcePath = source.sourcePath
+      entry.sourceSize = String(source.size)
       zipEntries.push(entry)
     }
     return zipEntries
@@ -386,6 +389,7 @@ export class DownloadExportService {
       const imageEntry: ZipStoreEntry = new ZipStoreEntry()
       imageEntry.name = `images/${source.entryName}`
       imageEntry.sourcePath = source.sourcePath
+      imageEntry.sourceSize = String(source.size)
       zipEntries.push(imageEntry)
     }
     return zipEntries
@@ -412,6 +416,7 @@ export class DownloadExportService {
       const imageEntry: ZipStoreEntry = new ZipStoreEntry()
       imageEntry.name = `OEBPS/content/resources/${source.entryName}`
       imageEntry.sourcePath = source.sourcePath
+      imageEntry.sourceSize = String(source.size)
       zipEntries.push(imageEntry)
       zipEntries.push(DownloadExportService.textEntry(
         `OEBPS/content/page_${DownloadExportService.pageName(i + 1)}.xhtml`,
@@ -573,23 +578,6 @@ export class DownloadExportService {
     } catch (_error) {
     }
   }
-
-  private static async copyFile(sourcePath: string, targetPath: string): Promise<void> {
-    let src: fileIo.File | null = null
-    let dest: fileIo.File | null = null
-    try {
-      src = fileIo.openSync(sourcePath, fileIo.OpenMode.READ_ONLY)
-      dest = fileIo.openSync(targetPath, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC)
-      await fileIo.copyFile(src.fd, dest.fd)
-    } finally {
-      if (src !== null) {
-        fileIo.closeSync(src)
-      }
-      if (dest !== null) {
-        fileIo.closeSync(dest)
-      }
-    }
-  }
 }
 
 class PdfImageWriter {
@@ -597,7 +585,7 @@ class PdfImageWriter {
   private static readonly KIND_JPEG: string = 'jpeg'
   private static readonly KIND_PNG: string = 'png'
 
-  static async write(filePath: string, entries: DownloadExportEntry[]): Promise<void> {
+  static async write(filePath: string, entries: DownloadExportEntry[]): Promise<number> {
     const images: PdfImageInfo[] = []
     for (let i: number = 0; i < entries.length; i++) {
       try {
@@ -626,6 +614,7 @@ class PdfImageWriter {
         const alphaId: number = PdfImageWriter.alphaObjectId(i)
         const contentId: number = PdfImageWriter.contentObjectId(i)
         const imageInfo: PdfImageInfo = images[i]
+        if (fileIo.statSync(imageInfo.sourcePath).size !== entries[i].size) throw new Error('PDF source changed')
         offset = PdfImageWriter.writeObject(file, offsets, pageId, offset,
           PdfImageWriter.pageObject(imageInfo, imageId, contentId))
         offset = await PdfImageWriter.writeImageObject(file, offsets, imageId, alphaId, offset, imageInfo)
@@ -641,6 +630,8 @@ class PdfImageWriter {
       }
       offset += PdfImageWriter.writeAscii(file,
         `trailer\n<< /Size ${objectCount + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`)
+      fileIo.fsyncSync(file.fd)
+      return offset
     } finally {
       if (file !== null) {
         fileIo.closeSync(file)
@@ -695,13 +686,15 @@ class PdfImageWriter {
     let next: number = offset
     next += PdfImageWriter.writeAscii(file, `${objectId} 0 obj\n`)
     next += PdfImageWriter.writeAscii(file, PdfImageWriter.imageHeader(imageInfo, alphaObjectId))
+    const start = next
     if (imageInfo.useDecodedRgba) {
       next += await PdfImageWriter.writeDecodedRgb(file, imageInfo)
     } else if (imageInfo.kind === PdfImageWriter.KIND_PNG) {
       next += PdfImageWriter.writePngIdat(file, imageInfo)
     } else {
-      next += PdfImageWriter.writeFileBytes(file, imageInfo.sourcePath)
+      next += PdfImageWriter.writeFileBytes(file, imageInfo.sourcePath, imageInfo.streamLength)
     }
+    if (next - start !== imageInfo.streamLength) throw new Error('Incomplete PDF image')
     next += PdfImageWriter.writeAscii(file, '\nendstream\nendobj\n')
     return next
   }
@@ -722,7 +715,9 @@ class PdfImageWriter {
     next += PdfImageWriter.writeAscii(file,
       `<< /Type /XObject /Subtype /Image /Width ${imageInfo.width} /Height ${imageInfo.height} ` +
         `/ColorSpace /DeviceGray /BitsPerComponent 8 /Length ${imageInfo.alphaStreamLength} >>\nstream\n`)
-    next += await PdfImageWriter.writeDecodedAlpha(file, imageInfo)
+    const alphaLength = await PdfImageWriter.writeDecodedAlpha(file, imageInfo)
+    if (alphaLength !== imageInfo.alphaStreamLength) throw new Error('Incomplete PDF alpha')
+    next += alphaLength
     next += PdfImageWriter.writeAscii(file, '\nendstream\nendobj\n')
     return next
   }
@@ -1001,7 +996,7 @@ class PdfImageWriter {
           if (read <= 0) {
             throw new Error('PNG stream read failed')
           }
-          fileIo.writeSync(file.fd, buffer, { length: read })
+          PdfImageWriter.writeChunk(file, buffer, read)
           position += read
           remaining -= read
           written += read
@@ -1015,18 +1010,17 @@ class PdfImageWriter {
     }
   }
 
-  private static writeFileBytes(file: fileIo.File, path: string): number {
+  private static writeFileBytes(file: fileIo.File, path: string, expected: number): number {
     let source: fileIo.File | null = null
     try {
       source = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY)
       const buffer: ArrayBuffer = new ArrayBuffer(PdfImageWriter.CHUNK_SIZE)
       let written: number = 0
-      while (true) {
-        const read: number = fileIo.readSync(source.fd, buffer, { length: PdfImageWriter.CHUNK_SIZE })
-        if (read <= 0) {
-          break
-        }
-        fileIo.writeSync(file.fd, buffer, { length: read })
+      while (written < expected) {
+        const length = Math.min(expected - written, PdfImageWriter.CHUNK_SIZE)
+        const read = fileIo.readSync(source.fd, buffer, { length: length })
+        if (read <= 0 || read > length) throw new Error('Incomplete JPEG stream')
+        PdfImageWriter.writeChunk(file, buffer, read)
         written += read
       }
       return written
@@ -1069,6 +1063,9 @@ class PdfImageWriter {
       await pixelMap.readPixelsToBuffer(inputBuffer)
       const input: Uint8Array = new Uint8Array(inputBuffer)
       const stride: number = Math.max(Math.floor(info.stride), width * 4)
+      if (!Number.isFinite(stride) || input.length < (height - 1) * stride + width * 4) {
+        throw new Error('Incomplete decoded image')
+      }
       const bytesPerPixel: number = alphaOnly ? 1 : 3
       const rowsPerChunk: number = Math.max(1, Math.floor(PdfImageWriter.CHUNK_SIZE / (width * bytesPerPixel)))
       const output: Uint8Array = new Uint8Array(rowsPerChunk * width * bytesPerPixel)
@@ -1092,7 +1089,7 @@ class PdfImageWriter {
             }
           }
         }
-        fileIo.writeSync(file.fd, output.buffer, { length: outputOffset })
+        PdfImageWriter.writeChunk(file, output.buffer as ArrayBuffer, outputOffset)
         written += outputOffset
         row += chunkRows
       }
@@ -1177,7 +1174,12 @@ class PdfImageWriter {
 
   private static writeBytes(file: fileIo.File, bytes: Uint8Array): number {
     const buffer: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-    return fileIo.writeSync(file.fd, buffer)
+    return PdfImageWriter.writeChunk(file, buffer, bytes.byteLength)
+  }
+
+  private static writeChunk(file: fileIo.File, buffer: ArrayBuffer, length: number): number {
+    if (fileIo.writeSync(file.fd, buffer, { length: length }) !== length) throw new Error('Incomplete PDF write')
+    return length
   }
 
   private static pageObjectId(index: number): number {
@@ -1228,8 +1230,8 @@ class PdfImageWriter {
 }
 
 class ZipStoreWriter {
-  static async write(filePath: string, entries: ZipStoreEntry[]): Promise<void> {
+  static async write(filePath: string, entries: ZipStoreEntry[]): Promise<number> {
     const payload: string = JSON.stringify(entries)
-    await taskpool.execute<[string, string], string>(writeZipStoreFileTask, filePath, payload)
+    return await taskpool.execute<[string, string], number>(writeZipStoreFileTask, filePath, payload)
   }
 }

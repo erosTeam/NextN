@@ -75,6 +75,50 @@ export function connectDownloadPinnedGroupHeader(): DownloadPinnedGroupHeaderSta
   )!
 }
 
+// The HDS mirror supplies window insets. The scrolling copy inherits list insets.
+@ComponentV2
+export struct DownloadGroupCaption {
+  @Require @Param state: DownloadPinnedGroupHeaderState
+  @Require @Param group: number
+  @Require @Param count: number
+  @Param sides: ContentSidePadding = { left: ThemeTokens.SPACE_SM, right: ThemeTokens.SPACE_SM }
+
+  build() {
+    Row({ space: ThemeTokens.SPACE_XS }) {
+      Text(downloadTaskGroupTitle(this.group))
+        .fontSize(ThemeTokens.FONT_SIZE_BODY)
+        .fontColor(ThemeTokens.BRAND)
+        .fontWeight(FontWeight.Medium)
+      Text(`${this.count}`)
+        .fontSize(ThemeTokens.FONT_SIZE_TINY)
+        .fontColor(ThemeTokens.TEXT_ON_BRAND)
+        .fontWeight(FontWeight.Medium)
+        .padding({
+          left: ThemeTokens.SPACE_XS,
+          right: ThemeTokens.SPACE_XS,
+          top: ThemeTokens.SPACE_XS / 2,
+          bottom: ThemeTokens.SPACE_XS / 2,
+        })
+        .borderRadius(ThemeTokens.RADIUS_ROUND)
+        .backgroundColor(ThemeTokens.BRAND)
+      Blank()
+      SymbolGlyph($r('sys.symbol.chevron_down'))
+        .fontSize(ThemeTokens.FONT_SIZE_BODY)
+        .fontColor([ThemeTokens.TEXT_SECONDARY])
+        .rotate({ angle: this.state.isFolded(this.group) ? 0 : 180 })
+    }
+    .width('100%')
+    .height('100%')
+    .padding(this.sides)
+    .alignItems(VerticalAlign.Center)
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityDescription(this.state.isFolded(this.group) ?
+      $r('app.string.download_group_expand') : $r('app.string.download_group_collapse'))
+    .onClick((): void => { this.state.toggle(this.group, this.getUIContext()) })
+  }
+}
+
 @ComponentV2
 export struct DownloadPinnedGroupHeader {
   @Param state: DownloadPinnedGroupHeaderState = new DownloadPinnedGroupHeaderState()
@@ -90,38 +134,9 @@ export struct DownloadPinnedGroupHeader {
   build() {
     Column() {
       if (this.state.visible) {
-        Row({ space: ThemeTokens.SPACE_XS }) {
-          Text(downloadTaskGroupTitle(this.state.group))
-            .fontSize(ThemeTokens.FONT_SIZE_BODY)
-            .fontColor(ThemeTokens.BRAND)
-            .fontWeight(FontWeight.Medium)
-          Text(`${this.state.count}`)
-            .fontSize(ThemeTokens.FONT_SIZE_TINY)
-            .fontColor(ThemeTokens.TEXT_ON_BRAND)
-            .fontWeight(FontWeight.Medium)
-            .padding({
-              left: ThemeTokens.SPACE_XS,
-              right: ThemeTokens.SPACE_XS,
-              top: ThemeTokens.SPACE_XS / 2,
-              bottom: ThemeTokens.SPACE_XS / 2,
-            })
-            .borderRadius(ThemeTokens.RADIUS_ROUND)
-            .backgroundColor(ThemeTokens.BRAND)
-          Blank()
-          SymbolGlyph($r('sys.symbol.chevron_down'))
-            .fontSize(ThemeTokens.FONT_SIZE_BODY)
-            .fontColor([ThemeTokens.BRAND])
-            .rotate({ angle: this.state.isFolded(this.state.group) ? -90 : 0 })
-        }
-        .width('100%')
-        .height('100%')
-        .padding(this.captionSides())
-        .alignItems(VerticalAlign.Center)
-        .accessibilityGroup(true)
-        .accessibilityRole(AccessibilityRoleType.BUTTON)
-        .accessibilityDescription(this.state.isFolded(this.state.group) ?
-          $r('app.string.download_group_expand') : $r('app.string.download_group_collapse'))
-        .onClick((): void => { this.state.toggle(this.state.group, this.getUIContext()) })
+        DownloadGroupCaption({
+          state: this.state, group: this.state.group, count: this.state.count, sides: this.captionSides(),
+        })
       }
     }
     .width('100%')

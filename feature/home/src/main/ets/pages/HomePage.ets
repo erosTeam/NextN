@@ -715,6 +715,7 @@ export struct LatestSourcePage {
 
   build() {
     GalleryCollectionBody({
+      populationKey: this.homeCacheKey(),
       active: this.isActive(),
       galleries: this.galleries,
       selectedGalleryId: this.homeGallerySelection.selectedGalleryId,

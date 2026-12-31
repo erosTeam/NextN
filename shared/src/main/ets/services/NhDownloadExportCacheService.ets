@@ -13,13 +13,21 @@ const EXPORT_FILE_PATTERN: RegExp = /^nextn-gallery-([1-9][0-9]*)-[1-9][0-9]*\.(
 export class NhDownloadExportCacheService {
   private static activeGalleryIds: Set<number> = new Set<number>()
 
-  static latestArchive(context: common.UIAbilityContext, galleryId: number): string {
-    if (NhDownloadExportCacheService.activeGalleryIds.has(galleryId)) return ''
-    let newest = ''
+  // Final files from earlier releases may be truncated. Return candidates
+  // newest first, never partials, page caches, or another gallery's files.
+  static archives(context: common.UIAbilityContext, galleryId: number): string[] {
+    const names: string[] = []
+    if (NhDownloadExportCacheService.activeGalleryIds.has(galleryId)) return names
     NhDownloadExportCacheService.forEachOwnedFile(context, (name: string, owner: number): void => {
-      if (owner === galleryId && /\.(cbz|zip)$/.test(name) && name > newest) newest = name
+      if (owner === galleryId && /\.(cbz|zip)$/.test(name)) names.push(name)
     })
-    return newest ? NhDownloadExportCacheService.directory(context) + '/' + newest : ''
+    const root = NhDownloadExportCacheService.directory(context)
+    return names.sort((a: string, b: string): number => b.length - a.length || b.localeCompare(a))
+      .map((name: string): string => root + '/' + name)
+  }
+
+  static latestArchive(context: common.UIAbilityContext, galleryId: number): string {
+    return NhDownloadExportCacheService.archives(context, galleryId)[0] ?? ''
   }
 
   static beginUse(galleryId: number): boolean {
@@ -102,8 +110,9 @@ export class NhDownloadExportCacheService {
 
   private static isExpired(path: string, now: number): boolean {
     try {
-      const mtime: number = fileIo.statSync(path).mtime
-      return mtime <= 0 || now - mtime >= EXPORT_MAX_AGE_MS
+      // Stat.mtime is in seconds. Cold restore must keep handoffs younger than 24 hours.
+      const modifiedAtMs: number = fileIo.statSync(path).mtime * 1000
+      return modifiedAtMs <= 0 || now - modifiedAtMs >= EXPORT_MAX_AGE_MS
     } catch (_error) {
       return true
     }

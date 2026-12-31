@@ -61,6 +61,8 @@ import {
   NextNPullRefreshController,
   nextNHdsCapsuleActivityHeight,
   NextNGroupedListSection,
+  PageBookmark, PageBookmarkChanges, pageBookmarkChanges, PageBookmarkGallery, PageBookmarkRepository,
+  ReaderPresentationState, connectReaderPresentation,
   NextNModalScaffold,
   PullRefreshListScaffold,
   TagTranslationRepository,
@@ -246,6 +248,46 @@ class GalleryTitleTranslationState {
   loading: boolean = false
 }
 
+// Keep these values reactive. A multi-argument builder previously froze the
+// disabled download chip at the seed frame, before the detail was verified.
+@ComponentV2
+struct GalleryDetailActionChip {
+  @Require @Param icon: Resource
+  @Require @Param label: string
+  @Param available: boolean = true
+  @Event action: () => void = () => {}
+
+  build() {
+    Button({ type: ButtonType.Capsule }) {
+      Row({ space: ThemeTokens.DETAIL_ACTION_CHIP_GAP }) {
+        SymbolGlyph(this.icon)
+          .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+          .fontColor([this.available ? ThemeTokens.BRAND : ThemeTokens.TEXT_SECONDARY])
+        Text(this.label)
+          .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.available ? ThemeTokens.BRAND : ThemeTokens.TEXT_SECONDARY)
+          .maxLines(1)
+          .minFontSize(10)
+          .maxFontSize(ThemeTokens.FONT_SIZE_CAPTION)
+          .flexShrink(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .width('100%')
+      .height(ThemeTokens.DETAIL_ACTION_CHIP_HEIGHT)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+      .padding({ left: ThemeTokens.SPACE_SM, right: ThemeTokens.SPACE_MD })
+    }
+    .width('100%')
+    .height(ThemeTokens.DETAIL_ACTION_CHIP_HEIGHT)
+    .backgroundColor(ThemeTokens.SURFACE_SUB)
+    .enabled(this.available)
+    .accessibilityText(this.label)
+    .onClick((): void => { this.action() })
+  }
+}
+
 @ComponentV2
 export struct GalleryDetailPage {
   @Require @Param galleryId: number
@@ -271,6 +313,16 @@ export struct GalleryDetailPage {
    * the native sheet so drag/back dismissal cannot leave stale local state.
    */
   @Local fullTitleSheetShown: boolean = false
+  @Param bookmarkAccess: boolean = false
+  @Local private readerPresentation: ReaderPresentationState = connectReaderPresentation()
+  @Local private bookmarkChanges: PageBookmarkChanges = pageBookmarkChanges
+  @Local private pageBookmarks: PageBookmark[] = []
+  @Local private bookmarkSheetShown: boolean = false
+  private bookmarkOwnerAlive: boolean = false
+  private bookmarkLoad: number = 0
+  private pendingBookmark: PageBookmark | null = null
+  private pendingBookmarkRestore: number = -1
+  @Event onOpenBookmark?: (galleryId: number, page: number) => void
   @Local selectedTag: NhTag = new NhTag()
   @Local selectedTagDisplay: string = ''
   @Local tagInfoSheetShown: boolean = false
@@ -404,6 +456,8 @@ export struct GalleryDetailPage {
   private appliedCompactPreviewPages: NhGalleryPage[] | undefined = undefined
 
   aboutToAppear(): void {
+    this.bookmarkOwnerAlive = true
+    void this.refreshBookmarks()
     this.syncCompactPreviewPages()
     this.resetNavigationChromeForCurrentRoute()
     this.publishWideThumbnailActionAvailability()
@@ -416,6 +470,8 @@ export struct GalleryDetailPage {
   }
 
   aboutToDisappear(): void {
+    this.bookmarkOwnerAlive = false
+    this.clearBookmarkOwner()
     // A pushed Reader keeps this detail destination alive on the navigation
     // stack.  Cancel an in-flight response, but do not revoke the already
     // verified detail: returning from Reader must leave its Read action ready.
@@ -435,8 +491,60 @@ export struct GalleryDetailPage {
     this.titleTranslationEpoch += 1
   }
 
+  private clearBookmarkOwner(): void {
+    this.bookmarkLoad++
+    this.pendingBookmark = null
+    this.bookmarkSheetShown = false
+    this.pageBookmarks = []
+  }
+
+  @Monitor('bookmarkAccess', 'bookmarkChanges.restoring')
+  private bookmarkAccessChanged(): void {
+    if (!this.bookmarkAccess || this.bookmarkChanges.restoring) this.clearBookmarkOwner()
+    else void this.refreshBookmarks()
+  }
+
+  @Monitor('bookmarkChanges.revision')
+  private async refreshBookmarks(): Promise<void> {
+    if (!this.bookmarkOwnerAlive || !this.bookmarkAccess || this.bookmarkChanges.restoring) return
+    const gid = this.galleryId.toString()
+    const generation = ++this.bookmarkLoad
+    const restore = PageBookmarkRepository.restoreRevision
+    try {
+      const rows = await PageBookmarkRepository.list(this.context(), gid)
+      if (generation === this.bookmarkLoad && this.bookmarkOwnerAlive && this.bookmarkAccess &&
+        !this.bookmarkChanges.restoring && restore === PageBookmarkRepository.restoreRevision &&
+        gid === this.galleryId.toString()) this.pageBookmarks = rows
+    } catch (_) {
+      if (generation === this.bookmarkLoad) console.warn('Unable to load detail page bookmarks')
+    }
+  }
+
+  private currentBookmark(mark: PageBookmark): boolean {
+    return this.bookmarkOwnerAlive && this.bookmarkAccess && !this.bookmarkChanges.restoring &&
+      this.canOpenReader() && mark.gid === this.detail.id.toString() && mark.pageIndex >= 0 &&
+      mark.pageIndex < this.detail.pages.length && this.pageBookmarks.some((row: PageBookmark): boolean =>
+        row.pageIndex === mark.pageIndex && row.pageKey === mark.pageKey && row.updatedAt === mark.updatedAt)
+  }
+
+  private bookmarkSheetClosed(): void {
+    this.bookmarkSheetShown = false
+    const mark = this.pendingBookmark
+    this.pendingBookmark = null
+    if (!mark || !this.currentBookmark(mark) || this.pendingBookmarkRestore !== PageBookmarkRepository.restoreRevision ||
+      !this.onOpenBookmark) return
+    this.readerOverlay.stageDetailSeed(this.detail)
+    try {
+      this.onOpenBookmark(this.detail.id, mark.pageIndex)
+    } finally {
+      this.readerOverlay.discardStagedDetailSeed(this.detail.id)
+    }
+  }
+
   @Monitor('galleryId')
   onGalleryChanged(): void {
+    this.clearBookmarkOwner()
+    void this.refreshBookmarks()
     // `loadDetail` classifies this as ROUTE_CHANGE before starting the
     // request, so stale route actions cannot remain interactive while the
     // retained destination resolves the replacement Gallery.
@@ -2238,65 +2346,18 @@ export struct GalleryDetailPage {
 
   /** Compact in-card action chip, matching NextE's sub-background capsule family. */
   @Builder
-  private GalleryActionChip(icon: Resource, label: string, enabled: boolean, action: () => void) {
-    Button({ type: ButtonType.Capsule }) {
-      Row({ space: ThemeTokens.DETAIL_ACTION_CHIP_GAP }) {
-        SymbolGlyph(icon)
-          .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-          .fontColor([enabled ? ThemeTokens.BRAND : ThemeTokens.TEXT_SECONDARY])
-        Text(label)
-          .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(enabled ? ThemeTokens.BRAND : ThemeTokens.TEXT_SECONDARY)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      .width('100%')
-      .height(ThemeTokens.DETAIL_ACTION_CHIP_HEIGHT)
-      .justifyContent(FlexAlign.Center)
-      .alignItems(VerticalAlign.Center)
-      .padding({ left: ThemeTokens.SPACE_SM, right: ThemeTokens.SPACE_MD })
-    }
-    .width('100%')
-    .height(ThemeTokens.DETAIL_ACTION_CHIP_HEIGHT)
-    .backgroundColor(ThemeTokens.SURFACE_SUB)
-    .enabled(enabled)
-    .onClick(action)
-  }
-
-  /**
-   * Stateful download chip mirrors NextE's zero-argument DownloadActionChip:
-   * a multi-argument @Builder freezes by-value parameters at first render
-   * (ArkUI does not rebuild multi-argument builder calls), which left the
-   * seed-frame disabled state stuck after the verified detail arrived.
-   * Reading page state inside this builder keeps enabled/label live.
-   */
-  @Builder
-  private DownloadActionChip() {
-    Button({ type: ButtonType.Capsule }) {
-      Row({ space: ThemeTokens.DETAIL_ACTION_CHIP_GAP }) {
-        SymbolGlyph($r('sys.symbol.arrow_down_to_line'))
-          .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-          .fontColor([this.downloadChipEnabled() ? ThemeTokens.BRAND : ThemeTokens.TEXT_SECONDARY])
-        Text(this.downloadActionTitle())
-          .fontSize(ThemeTokens.FONT_SIZE_CAPTION)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.downloadChipEnabled() ? ThemeTokens.BRAND : ThemeTokens.TEXT_SECONDARY)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      .width('100%')
-      .height(ThemeTokens.DETAIL_ACTION_CHIP_HEIGHT)
-      .justifyContent(FlexAlign.Center)
-      .alignItems(VerticalAlign.Center)
-      .padding({ left: ThemeTokens.SPACE_SM, right: ThemeTokens.SPACE_MD })
-    }
-    .width('100%')
-    .height(ThemeTokens.DETAIL_ACTION_CHIP_HEIGHT)
-    .backgroundColor(ThemeTokens.SURFACE_SUB)
-    .enabled(this.downloadChipEnabled())
-    .onClick((): void => {
-      this.handleDownloadAction()
+  private BookmarkSheet() {
+    PageBookmarkGallery({
+      active: this.bookmarkSheetShown && this.bookmarkAccess && !this.bookmarkChanges.restoring,
+      marks: this.pageBookmarks,
+      blurEnabled: this.readerPresentation.readerControlBlur,
+      close: (): void => { this.bookmarkSheetShown = false },
+      openPage: (mark: PageBookmark): void => {
+        if (!this.bookmarkSheetShown || !this.currentBookmark(mark)) return
+        this.pendingBookmark = mark
+        this.pendingBookmarkRestore = PageBookmarkRepository.restoreRevision
+        this.bookmarkSheetShown = false
+      },
     })
   }
 
@@ -2306,7 +2367,7 @@ export struct GalleryDetailPage {
     if (this.detail.id === this.galleryId) {
       Row({ space: ThemeTokens.SPACE_MD }) {
         Column() {
-          NextNGroupedListSection({ inset: ThemeTokens.SPACE_MD }) {
+          NextNGroupedListSection({ surfaceColor: $r('app.color.gallery_detail_card_background'), inset: ThemeTokens.SPACE_MD }) {
             Flex({ wrap: FlexWrap.Wrap }) {
               if (this.galleryLanguageText().length > 0) {
                 this.GalleryMetaItem($r('sys.symbol.translate'), this.galleryLanguageText())
@@ -2333,22 +2394,37 @@ export struct GalleryDetailPage {
         .layoutWeight(1)
 
         Column({ space: ThemeTokens.DETAIL_ACTION_CHIP_STACK_GAP }) {
-          this.DownloadActionChip()
-          this.GalleryActionChip(
-            $r('sys.symbol.link'),
-            AppStrings.get('action_torrent'),
-            this.detail.id === this.galleryId,
-            (): void => {
-              this.requestTorrentFileExport()
-            },
-          )
+          if (this.bookmarkAccess && (this.pageBookmarks.length > 0 || this.bookmarkSheetShown)) {
+            GalleryDetailActionChip({
+              icon: $r('sys.symbol.bookmark'),
+              label: AppStrings.get('page_bookmarks') + ' (' + this.pageBookmarks.length + ')',
+              available: this.canOpenReader() && !this.bookmarkChanges.restoring,
+              action: (): void => { this.bookmarkSheetShown = true },
+            })
+          }
+          GalleryDetailActionChip({
+            icon: $r('sys.symbol.arrow_down_to_line'),
+            label: this.downloadActionTitle(),
+            available: this.downloadChipEnabled(),
+            action: (): void => { this.handleDownloadAction() },
+          })
+          GalleryDetailActionChip({
+            icon: $r('sys.symbol.link'),
+            label: AppStrings.get('action_torrent'),
+            action: (): void => { this.requestTorrentFileExport() },
+          })
         }
+        // Keep the native sheet bound to the card even after the last mark is removed.
+        .bindSheet($$this.bookmarkSheetShown, this.BookmarkSheet(), appSheetOptions({
+          detents: [SheetSize.LARGE], showClose: false,
+          onDisappear: (): void => { this.bookmarkSheetClosed() },
+        }))
         .width(ThemeTokens.DETAIL_ACTION_CARD_WIDTH)
         .constraintSize({ minHeight: ThemeTokens.DETAIL_ACTION_CARD_MIN_HEIGHT })
         .alignSelf(ItemAlign.Stretch)
         .justifyContent(FlexAlign.SpaceBetween)
         .padding(ThemeTokens.DETAIL_ACTION_CARD_PADDING)
-        .backgroundColor(ThemeTokens.CARD_BACKGROUND)
+        .backgroundColor($r('app.color.gallery_detail_card_background'))
         .borderRadius(ThemeTokens.DETAIL_ACTION_CARD_RADIUS)
         .clip(true)
       }
@@ -2444,7 +2520,7 @@ export struct GalleryDetailPage {
 
   @Builder
   private GalleryHero() {
-    NextNGroupedListSection({ inset: ThemeTokens.SPACE_MD }) {
+    NextNGroupedListSection({ surfaceColor: $r('app.color.gallery_detail_card_background'), inset: ThemeTokens.SPACE_MD }) {
       Row({ space: ThemeTokens.SPACE_MD }) {
         Stack({ alignContent: Alignment.Center }) {
           Stack({ alignContent: Alignment.Center }) {
@@ -3309,7 +3385,7 @@ export struct GalleryDetailPage {
 
   @Builder
   private GalleryTags() {
-    NextNGroupedListSection({ inset: ThemeTokens.SPACE_MD }) {
+    NextNGroupedListSection({ surfaceColor: $r('app.color.gallery_detail_card_background'), inset: ThemeTokens.SPACE_MD }) {
       Column({ space: ThemeTokens.SPACE_SM }) {
         Text(AppStrings.get('gallery_section_tags'))
           .fontSize(ThemeTokens.FONT_SIZE_TITLE)
@@ -3369,7 +3445,7 @@ export struct GalleryDetailPage {
 
   @Builder
   private CompactPreviewPeek() {
-    NextNGroupedListSection({ inset: 0 }) {
+    NextNGroupedListSection({ surfaceColor: $r('app.color.gallery_detail_card_background'), inset: 0 }) {
       Column({ space: ThemeTokens.SPACE_SM }) {
         Row({ space: ThemeTokens.SPACE_XS }) {
           SymbolGlyph($r('sys.symbol.square_fill_grid_2x2'))
@@ -3450,7 +3526,7 @@ export struct GalleryDetailPage {
 
   @Builder
   private CompactPreviewLoading() {
-    NextNGroupedListSection({ inset: 0 }) {
+    NextNGroupedListSection({ surfaceColor: $r('app.color.gallery_detail_card_background'), inset: 0 }) {
       Column({ space: ThemeTokens.SPACE_SM }) {
         Row({ space: ThemeTokens.SPACE_XS }) {
           SymbolGlyph($r('sys.symbol.square_fill_grid_2x2'))

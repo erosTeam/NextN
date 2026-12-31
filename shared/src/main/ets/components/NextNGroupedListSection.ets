@@ -11,6 +11,7 @@ import { ThemeTokens } from '../theme/ThemeTokens'
 @ComponentV2
 export struct NextNGroupedListSection {
   @BuilderParam content: () => void
+  @Param surfaceColor: ResourceColor | undefined = undefined
   @Param inModal: boolean = false
   @Param inset: number = ThemeTokens.SPACE_XS
   @Param radius: number = ThemeTokens.RADIUS_CARD
@@ -25,8 +26,8 @@ export struct NextNGroupedListSection {
     .borderRadius(this.radius)
     .clip(true)
     .padding(this.inset)
-    .backgroundColor(this.inModal && AppPrompt.systemMaterialSupported()
-      ? $r('app.color.modal_card_background') : ThemeTokens.CARD_BACKGROUND)
+    .backgroundColor(this.surfaceColor ?? (this.inModal && AppPrompt.systemMaterialSupported()
+      ? $r('app.color.modal_card_background') : ThemeTokens.CARD_BACKGROUND))
     .id(this.accessibilityId)
   }
 }

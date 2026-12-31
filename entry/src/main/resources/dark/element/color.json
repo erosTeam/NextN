@@ -1,5 +1,7 @@
 {
   "color": [
+    { "name": "reader_floating_fill", "value": "#CC383838" },
+    { "name": "gallery_detail_card_background", "value": "#73191919" },
     { "name": "page_bookmark_danger", "value": "#F2B8B5" },
     { "name": "start_window_background", "value": "#303A44" },
     { "name": "surface", "value": "#121212" },

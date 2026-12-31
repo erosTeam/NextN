@@ -5281,6 +5281,34 @@
       "value": "エクスポート中 {0} / {1} 件"
     },
     {
+      "name": "download_export_zip",
+      "value": "ZIP としてエクスポート"
+    },
+    {
+      "name": "download_export_cbz",
+      "value": "CBZ としてエクスポート"
+    },
+    {
+      "name": "download_export_epub",
+      "value": "EPUB としてエクスポート"
+    },
+    {
+      "name": "download_export_htmlz",
+      "value": "HTMLZ としてエクスポート"
+    },
+    {
+      "name": "download_export_pdf",
+      "value": "PDF としてエクスポート"
+    },
+    {
+      "name": "download_export_started",
+      "value": "エクスポート中"
+    },
+    {
+      "name": "download_export",
+      "value": "エクスポート"
+    },
+    {
       "name": "download_export_selected",
       "value": "選択項目をエクスポート"
     },
@@ -5479,6 +5507,10 @@
     {
       "name": "reader_preset_applied",
       "value": "プリセットを適用しました"
+    },
+    {
+      "name": "settings_reader_preferences_save_failed",
+      "value": "読書設定を保存できませんでした"
     },
     {
       "name": "reader_preset_failed",
@@ -6597,12 +6629,20 @@
       "value": "前のページ"
     },
     {
+      "name": "reader_manual_crop_show_frame_short",
+      "value": "枠を表示"
+    },
+    {
       "name": "reader_manual_crop_show_frame",
       "value": "枠を表示"
     },
     {
       "name": "reader_manual_crop_show_original",
       "value": "原画像"
+    },
+    {
+      "name": "reader_manual_crop_stage_gallery_short",
+      "value": "全ページ"
     },
     {
       "name": "reader_manual_crop_stage_gallery",
@@ -6699,6 +6739,10 @@
     {
       "name": "settings_row_reader_smart_key_title",
       "value": "スマートキーページフリップ"
+    },
+    {
+      "name": "settings_reader_volume_key_reversed_hint",
+      "value": "音量ダウン/アップで前/次のページへ移動"
     },
     {
       "name": "settings_row_reader_volume_key_behavior_title",

@@ -345,6 +345,9 @@ export class BackupService {
       const rollbackPreferences: SettingsMap = await BackupPreferencesAdapter.exportPreferences(context)
       failedSection = 'localData'
       const rollbackLocalData: BackupLocalDataSection = await BackupLocalDataAdapter.exportSection(context)
+      // Never import the portable active list during rollback. It loses deletion
+      // times and would advance the clock even for backups with no bookmarks.
+      rollbackLocalData.pageBookmarks = undefined
       failedSection = 'secrets'
       const rollbackSecrets: SettingsMap = await BackupSecretsAdapter.exportSecrets(context, false)
       if (fromEncrypted) {
@@ -397,6 +400,7 @@ export class BackupService {
         // a complete rollback until the live models have also been rehydrated.
         let reverted = true
         try { await BackupPreferencesAdapter.replace(context, rollbackPreferences, false) } catch (_) { reverted = false }
+        try { await PageBookmarkRepository.rollbackRestore(context) } catch (_) { reverted = false }
         try { await BackupLocalDataAdapter.restoreSection(context, rollbackLocalData) } catch (_) { reverted = false }
         try { await BackupSecretsAdapter.restoreSecrets(context, rollbackSecrets, true) } catch (_) { reverted = false }
         try { await BackupPreferencesAdapter.reapply(context) } catch (_) { reverted = false }

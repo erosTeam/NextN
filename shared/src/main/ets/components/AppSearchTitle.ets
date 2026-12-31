@@ -2,6 +2,8 @@ import { ComponentContent, UIContext } from '@kit.ArkUI'
 import { BottomBuilderParams, BottomBuilderShowType } from '@kit.UIDesignKit'
 import { AppSearchField } from './AppSearchField'
 import { AppStrings } from '../i18n/AppStrings'
+import { connectLayoutSafeArea, LayoutSafeAreaState } from '../state/LayoutSafeAreaState'
+import { ContentSidePadding, CutoutRect, viewportFromArea } from '../utils/ContentCutout'
 import { ThemeTokens } from '../theme/ThemeTokens'
 
 export const SEARCH_TITLE_HEIGHT: number = ThemeTokens.TITLE_BAR_HEIGHT + ThemeTokens.SPACE_SM
@@ -53,6 +55,8 @@ export class AppSearchTitleState {
 struct AppSearchTitleField {
   @Param fieldState: AppSearchTitleState = new AppSearchTitleState();
   @Local private fieldText: string = '';
+  @Local private layout: LayoutSafeAreaState = connectLayoutSafeArea();
+  @Local private viewport: CutoutRect | undefined = undefined;
 
   aboutToAppear(): void {
     this.fieldText = this.fieldState.keyword
@@ -61,6 +65,11 @@ struct AppSearchTitleField {
   @Monitor('fieldState.seedSeq')
   onSeed(): void {
     this.fieldText = this.fieldState.keyword
+  }
+
+  private sides(): ContentSidePadding {
+    const base: number = ThemeTokens.SPACE_LG
+    return this.viewport ? this.layout.sidePadding(base, this.viewport, false) : { left: base, right: base }
   }
 
   build() {
@@ -87,10 +96,11 @@ struct AppSearchTitleField {
     .height(SEARCH_TITLE_HEIGHT)
     .alignItems(VerticalAlign.Center)
     .padding({
-      left: ThemeTokens.SPACE_LG,
-      right: ThemeTokens.SPACE_LG,
+      left: this.sides().left,
+      right: this.sides().right,
       bottom: ThemeTokens.SPACE_SM,
     })
+    .onAreaChange((_old: Area, area: Area) => { this.viewport = viewportFromArea(area) })
   }
 }
 @Builder

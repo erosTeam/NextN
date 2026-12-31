@@ -5281,6 +5281,34 @@
       "value": "Exporting item {0} of {1}"
     },
     {
+      "name": "download_export_zip",
+      "value": "Export ZIP"
+    },
+    {
+      "name": "download_export_cbz",
+      "value": "Export CBZ"
+    },
+    {
+      "name": "download_export_epub",
+      "value": "Export EPUB"
+    },
+    {
+      "name": "download_export_htmlz",
+      "value": "Export HTMLZ"
+    },
+    {
+      "name": "download_export_pdf",
+      "value": "Export PDF"
+    },
+    {
+      "name": "download_export_started",
+      "value": "Exporting"
+    },
+    {
+      "name": "download_export",
+      "value": "Export"
+    },
+    {
       "name": "download_export_selected",
       "value": "Export selected"
     },
@@ -5479,6 +5507,10 @@
     {
       "name": "reader_preset_applied",
       "value": "Preset applied"
+    },
+    {
+      "name": "settings_reader_preferences_save_failed",
+      "value": "Could not save reading preferences"
     },
     {
       "name": "reader_preset_failed",
@@ -6597,12 +6629,20 @@
       "value": "Previous"
     },
     {
+      "name": "reader_manual_crop_show_frame_short",
+      "value": "Frame"
+    },
+    {
       "name": "reader_manual_crop_show_frame",
       "value": "Show frame"
     },
     {
       "name": "reader_manual_crop_show_original",
       "value": "Original"
+    },
+    {
+      "name": "reader_manual_crop_stage_gallery_short",
+      "value": "Gallery"
     },
     {
       "name": "reader_manual_crop_stage_gallery",
@@ -6699,6 +6739,10 @@
     {
       "name": "settings_row_reader_smart_key_title",
       "value": "Smart key page turn"
+    },
+    {
+      "name": "settings_reader_volume_key_reversed_hint",
+      "value": "Use volume down/up for previous/next page"
     },
     {
       "name": "settings_row_reader_volume_key_behavior_title",

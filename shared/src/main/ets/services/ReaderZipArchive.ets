@@ -23,10 +23,31 @@ export class ReaderZipArchive {
   }
 
   static async openExport(context: common.UIAbilityContext, task: NhDownloadTask): Promise<ReaderArchiveSource> {
-    const path = NhDownloadExportCacheService.latestArchive(context, task.galleryId)
-    if (!path || !task.isComplete()) throw new Error('archive_unavailable')
-    const source = await ReaderZipArchive.index(path, (name: string): boolean =>
-      /^(?:page-)?[0-9]+\.[a-zA-Z0-9]{1,8}$/.test(name))
+    if (!task.isComplete()) throw new Error('archive_unavailable')
+    const paths = NhDownloadExportCacheService.archives(context, task.galleryId)
+    for (let index = 0; index < paths.length; index++) {
+      try {
+        // Snapshot only this task's older candidates. Opening a gallery must
+        // never read image payloads, regardless of how many exports exist.
+        const source = await ReaderZipArchive.checkedIndex(paths[index], task)
+        return new ReaderArchiveSource(source.filePath, source.entries, source.size, source.modifiedAt,
+          source.directoryOffset, paths.slice(index + 1))
+      } catch (_) {
+        // Keep the failed copy intact and try only this gallery's older files.
+      }
+    }
+    throw new Error('archive_unavailable')
+  }
+
+  private static exportIndex(path: string): Promise<ReaderArchiveSource> {
+    // Both NH writers emit an empty ZIP comment. A missing footer means
+    // truncation here, so never scan backwards into the last image.
+    return ReaderZipArchive.index(path, (name: string): boolean =>
+      /^(?:page-)?[0-9]+\.[a-zA-Z0-9]{1,8}$/.test(name), false)
+  }
+
+  private static async checkedIndex(path: string, task: NhDownloadTask): Promise<ReaderArchiveSource> {
+    const source = await ReaderZipArchive.exportIndex(path)
     if (source.entries.length !== task.pageCount) throw new Error('archive_count')
     for (let i = 0; i < task.pageCount; i++) {
       const name = source.entries[i].name.toLowerCase()
@@ -42,6 +63,10 @@ export class ReaderZipArchive {
     if (!entry) throw new Error('archive_page_missing')
     const path = source.filePath + '.p' + index + entry.name.substring(entry.name.lastIndexOf('.')).toLowerCase()
     const bytes = await ReaderZipArchive.page(source, entry)
+    // remove() can reclaim this gallery while read, CRC or close is pending.
+    // Recheck the owner after the last await, before creating even a .part.
+    const owner = fileIo.statSync(source.filePath)
+    if (owner.size !== source.size || owner.mtime !== source.modifiedAt) throw new Error('archive changed')
     const temporary = path + '.part'
     try {
       const file = fileIo.openSync(temporary, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC)
@@ -58,13 +83,21 @@ export class ReaderZipArchive {
     }
   }
 
-  static async index(filePath: string, isImage: (path: string) => boolean): Promise<ReaderArchiveSource> {
+  static async index(filePath: string, isImage: (path: string) => boolean,
+    allowComment: boolean = true): Promise<ReaderArchiveSource> {
     const file = await fileIo.open(filePath, fileIo.OpenMode.READ_ONLY)
     try {
       const stat = await fileIo.stat(file.fd)
       if (stat.size < ZIP_END_SIZE) throw new Error('ZIP footer missing')
-      const tailBytes = Math.min(stat.size, ZIP_MAX_COMMENT_BYTES + ZIP_END_SIZE)
-      const tail = new DataView(await ReaderZipArchive.read(file.fd, stat.size - tailBytes, tailBytes))
+      // NH exports have no ZIP comment. Read only the footer for this common
+      // case, including small archives whose whole file fits inside 64 KiB.
+      let tailBytes = ZIP_END_SIZE
+      let tail = new DataView(await ReaderZipArchive.read(file.fd, stat.size - tailBytes, tailBytes))
+      if (tail.getUint32(0, true) !== ZIP_END_SIGNATURE || tail.getUint16(20, true) !== 0) {
+        if (!allowComment) throw new Error('ZIP footer missing')
+        tailBytes = Math.min(stat.size, ZIP_MAX_COMMENT_BYTES + ZIP_END_SIZE)
+        tail = new DataView(await ReaderZipArchive.read(file.fd, stat.size - tailBytes, tailBytes))
+      }
       const footer = ReaderZipArchive.findFooter(tail)
       const count = tail.getUint16(footer + 10, true)
       const directoryBytes = tail.getUint32(footer + 12, true)
@@ -85,6 +118,36 @@ export class ReaderZipArchive {
   }
 
   static async page(source: ReaderArchiveSource, entry: ReaderZipEntry): Promise<ArrayBuffer> {
+    try {
+      return await ReaderZipArchive.readPage(source, entry)
+    } catch (error) {
+      const index = source.entries.indexOf(entry)
+      if (index < 0) throw error as Error
+      for (const path of source.fallbackPaths) {
+        try {
+          const candidate = await ReaderZipArchive.exportIndex(path)
+          if (!ReaderZipArchive.samePages(source, candidate)) continue
+          return await ReaderZipArchive.readPage(candidate, candidate.entries[index])
+        } catch (_) {
+          // Try another matching copy for this page only. Never change the route.
+        }
+      }
+      throw error as Error
+    }
+  }
+
+  private static samePages(source: ReaderArchiveSource, candidate: ReaderArchiveSource): boolean {
+    // Old CBZ exports prefix names with "page-". Compare every source identity
+    // in order, without decoding or prefetching any neighbouring page.
+    return candidate.entries.length === source.entries.length &&
+      candidate.entries.every((item: ReaderZipEntry, index: number): boolean => {
+        const expected = source.entries[index]
+        return item.name.toLowerCase().replace(/^page-/, '') === expected.name.toLowerCase().replace(/^page-/, '') &&
+          item.bytes === expected.bytes && item.crc === expected.crc
+      })
+  }
+
+  private static async readPage(source: ReaderArchiveSource, entry: ReaderZipEntry): Promise<ArrayBuffer> {
     const file = await fileIo.open(source.filePath, fileIo.OpenMode.READ_ONLY)
     try {
       const stat = await fileIo.stat(file.fd)

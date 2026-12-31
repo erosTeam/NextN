@@ -15,7 +15,7 @@ const MAX_ARCHIVE_BYTES: number = 2 * 1024 * 1024 * 1024
 const MAX_ZIP_ENTRY_COUNT: number = 0xffff
 const ZIP_MIN_BYTES: number = 22
 
-class CbzSourceEntry {
+export class CbzSourceEntry {
   entryName: string = ''
   sourcePath: string = ''
   byteSize: number = 0
@@ -259,7 +259,9 @@ export class NhDownloadCbzExportService {
       .map((entry: CbzSourceEntry): string => entry.sourcePath)
   }
 
-  private static verifiedEntries(context: common.UIAbilityContext, task: NhDownloadTask): CbzSourceEntry[] {
+  // All writers must retain these sizes. A later stat can already describe
+  // a truncated page, even when both ZIP passes agree with each other.
+  static verifiedEntries(context: common.UIAbilityContext, task: NhDownloadTask): CbzSourceEntry[] {
     if (task.pageCount <= 0 || task.pageCount > MAX_ZIP_ENTRY_COUNT ||
       task.pageExtensions.length !== task.pageCount) {
       throw new Error('This local download cannot be exported')

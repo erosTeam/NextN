@@ -34,6 +34,9 @@ export struct LlmSourceManagerPage {
   }
 
   private openSource(sourceProfileId: string): void {
+    if (this.sources.loading || this.sources.loadFailed) {
+      return
+    }
     const params: LlmSourceDetailRouteParams = new LlmSourceDetailRouteParams()
     params.sourceProfileId = sourceProfileId
     this.stack.pushPathByName('llmSourceDetail', params)
@@ -99,6 +102,7 @@ export struct LlmSourceManagerPage {
                   ConciseListRow({
                     title: this.sourceDisplayName(profile.sourceProfileId),
                     wrapTitle: true,
+                    isEnabled: !this.sources.loading && !this.sources.loadFailed,
                     prefixActsAsLeading: true,
                     prefixPaddingLeft: ThemeTokens.SPACE_MD,
                     prefixBuilderParam: () => {

@@ -22,7 +22,13 @@ function validPageKey(gid: string, key: string): boolean {
   return typeof key === 'string' && key.startsWith(gid + ':') && /^[0-9]+$/.test(key.slice(gid.length + 1))
 }
 
+// Local rollback only. Portable backups deliberately omit tombstones and private paths.
+interface StoredBookmark extends PageBookmark {
+  deletedAt: number
+}
+
 export class PageBookmarkRepository {
+  private static beforeReplace: StoredBookmark[] | null = null
   private static operations: Promise<void> = Promise.resolve()
   private static obsolete: PageBookmark[] = []
   static restoreRevision: number = 0
@@ -40,6 +46,7 @@ export class PageBookmarkRepository {
     if (success) {
       for (const mark of PageBookmarkRepository.obsolete) removeBookmarkImage(context.filesDir, mark)
     }
+    PageBookmarkRepository.beforeReplace = null
     PageBookmarkRepository.obsolete = []
     pageBookmarkChanges.restoring = false
     pageBookmarkChanges.revision++
@@ -52,6 +59,15 @@ export class PageBookmarkRepository {
 
   private static snapshot(context: common.UIAbilityContext, gid: string = ''): Promise<PageBookmark[]> {
     return PageBookmarkRepository.ordered(async (): Promise<PageBookmark[]> => {
+      // Until the entire import commits, readers still see the last published generation.
+      const previous = PageBookmarkRepository.beforeReplace
+      if (previous !== null) {
+        return previous.filter((row: StoredBookmark): boolean => !row.deletedAt && (!gid || row.gid === gid))
+          .map((row: StoredBookmark): PageBookmark => {
+            return { gid: row.gid, pageIndex: row.pageIndex, pageKey: row.pageKey,
+              updatedAt: row.updatedAt, thumbPath: row.thumbPath }
+          })
+      }
       return PageBookmarkRepository.read(await LocalDataStore.open(context), gid)
     })
   }
@@ -110,11 +126,21 @@ export class PageBookmarkRepository {
     const store = await LocalDataStore.open(context)
     store.beginTransaction()
     try {
+      const previous = await LocalDataStore.readQuery<StoredBookmark[]>(store,
+        "SELECT gid,page_index,page_key,updated_at,thumb_path,deleted_at FROM reader_page_bookmarks " +
+          "WHERE scope_key='global' ORDER BY gid,page_index", [], (cursor: relationalStore.ResultSet): StoredBookmark[] => {
+          const rows: StoredBookmark[] = []
+          while (cursor.goToNextRow()) {
+            rows.push({ gid: cursor.getString(0), pageIndex: cursor.getDouble(1), pageKey: cursor.getString(2),
+              updatedAt: cursor.getDouble(3), thumbPath: cursor.getString(4), deletedAt: cursor.getDouble(5) })
+          }
+          if (rows.length !== cursor.rowCount) throw new Error('Incomplete bookmark rollback snapshot')
+          return rows
+        })
       const old = new Map<string, PageBookmark>()
-      for (const mark of await PageBookmarkRepository.read(store)) old.set(mark.gid + ':' + mark.pageIndex, mark)
-      // A later section can fail after this transaction. During rollback the original
-      // thumbnails are still private files, even for rows removed from the active set.
-      for (const mark of PageBookmarkRepository.obsolete) old.set(mark.gid + ':' + mark.pageIndex, mark)
+      for (const mark of previous) {
+        if (!mark.deletedAt) old.set(mark.gid + ':' + mark.pageIndex, mark)
+      }
       const now = await PageBookmarkRepository.clock(store)
       await store.executeSql("UPDATE reader_page_bookmarks SET deleted_at=?,updated_at=?,thumb_path='' " +
         "WHERE scope_key='global' AND deleted_at=0", [now, now])
@@ -129,12 +155,35 @@ export class PageBookmarkRepository {
         await store.executeSql(SAVE, [entry.gid, entry.pageIndex, entry.pageKey, Math.max(now, entry.updatedAt), thumb])
       }
       store.commit()
+      PageBookmarkRepository.beforeReplace = previous
       // Secrets and live settings can still fail. Only BackupService knows when rollback is impossible.
       PageBookmarkRepository.obsolete = Array.from(old.values())
     } catch (error) {
       store.rollBack()
       throw error as Error
     }
+  }
+
+  static async rollbackRestore(context: common.UIAbilityContext): Promise<void> {
+    await PageBookmarkRepository.ordered(async (): Promise<void> => {
+      const rows = PageBookmarkRepository.beforeReplace
+      // Legacy and preference-only imports never touched this table.
+      if (rows === null || !pageBookmarkChanges.restoring) return
+      const store = await LocalDataStore.open(context)
+      store.beginTransaction()
+      try {
+        await store.executeSql("DELETE FROM reader_page_bookmarks WHERE scope_key='global'")
+        for (const row of rows) {
+          await store.executeSql("INSERT INTO reader_page_bookmarks " +
+            "(scope_key,gid,page_index,page_key,updated_at,thumb_path,deleted_at) VALUES ('global',?,?,?,?,?,?)",
+            [row.gid, row.pageIndex, row.pageKey, row.updatedAt, row.thumbPath, row.deletedAt])
+        }
+        store.commit()
+      } catch (error) {
+        store.rollBack()
+        throw error as Error
+      }
+    })
   }
 
   // A late encode must not join an in-flight edit transaction on the same RDB handle.

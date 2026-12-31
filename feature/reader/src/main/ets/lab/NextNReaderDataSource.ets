@@ -15,6 +15,7 @@ export interface NextNReaderDataSource {
   openDetail(galleryId: number, cancellation: ReaderCancellation): Promise<NhGalleryDetail>
   localPageUri(detail: NhGalleryDetail, pageIndex: number): string
   archivePage?(pageIndex: number): Promise<string>
+  archiveBookmarkUri?(pageIndex: number): string | undefined
 }
 
 /** Debug/Lab behavior: no production route seed and no download ownership. */
@@ -40,6 +41,7 @@ export class NextNProductionReaderDataSource implements NextNReaderDataSource {
 
   private archive: ReaderArchiveSource | null
   private pending: Map<number, Promise<string>> = new Map<number, Promise<string>>()
+  private materialized: Map<number, string> = new Map<number, string>()
 
   constructor(context: common.UIAbilityContext, detailSeed: NhGalleryDetail | null,
     archive: ReaderArchiveSource | null = null) {
@@ -77,6 +79,12 @@ export class NextNProductionReaderDataSource implements NextNReaderDataSource {
     return DownloadQueueService.localPageUri(this.context, detail.id, pageIndex, page.extension)
   }
 
+  // An unopened archive page has no thumbnail source. Only non-archive
+  // routes may fall through to the separate download directory.
+  archiveBookmarkUri(index: number): string | undefined {
+    return this.archive === null ? undefined : this.materialized.get(index) ?? ''
+  }
+
   async archivePage(index: number): Promise<string> {
     if (this.archive === null) return ''
     const existing = this.pending.get(index)
@@ -84,7 +92,9 @@ export class NextNProductionReaderDataSource implements NextNReaderDataSource {
     const job = ReaderZipArchive.materialize(this.archive, index)
     this.pending.set(index, job)
     try {
-      return await job
+      const uri = await job
+      this.materialized.set(index, uri)
+      return uri
     } finally {
       this.pending.delete(index)
     }

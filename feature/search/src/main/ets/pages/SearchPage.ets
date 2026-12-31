@@ -2226,6 +2226,7 @@ export struct SearchPage {
             })
           } else {
             GalleryCollectionBody({
+              populationKey: this.activeLanguageFilter + ':' + this.activeSearchSort + ':' + this.activeQuery,
               active: this.searchVisible,
               galleries: this.galleries,
               isInitialLoading: this.isInitialLoading,

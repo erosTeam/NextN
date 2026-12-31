@@ -3,6 +3,7 @@ import { ThemeTokens } from '../theme/ThemeTokens'
 /** Standard full-width labeled text field used inside settings cards. */
 @ComponentV2
 export struct SettingsTextField {
+  @Param inputId: string | undefined = undefined
   @Param label: ResourceStr = ''
   @Param value: string = ''
   @Param placeholder: ResourceStr = ''
@@ -34,6 +35,7 @@ export struct SettingsTextField {
         .fontColor(ThemeTokens.TEXT_SECONDARY)
         .width('100%')
       TextInput({ text: this.fieldText, placeholder: this.placeholder })
+        .id(this.inputId)
         .type(this.inputType)
         .width('100%')
         .height(this.inputHeight)

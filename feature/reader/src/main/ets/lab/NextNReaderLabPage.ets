@@ -16,7 +16,7 @@ import { ReaderEnhancementModelsState, ReaderSuperResolutionModelService, connec
 import { NextNReaderSuperResolutionViewport } from './NextNReaderSuperResolutionViewport'
 import { NextNReaderStatusBarContrast, sampleReaderStatusBarLightIcons } from './NextNReaderStatusBarContrast'
 import { BusinessError } from '@kit.BasicServicesKit'
-import { PageBookmark, PageBookmarkChanges, pageBookmarkChanges, PageBookmarkRepository, PageBookmarkThumbnail,
+import { SafeModeState, connectSafeMode, PageBookmark, PageBookmarkChanges, pageBookmarkChanges, PageBookmarkRepository, PageBookmarkThumbnail,
   PageBookmarkGallery } from 'shared'
 import { ReaderChromeAppearance, DEFAULT_READER_CHROME_APPEARANCE } from '@reader-kit/ui'
 import { ReaderImageMenuTarget, ReaderPagedSnapshot } from '@reader-kit/core'
@@ -170,6 +170,7 @@ class NextNHostActions extends ReaderHostActions {
 
 @ComponentV2
 export struct NextNReaderLabPage {
+  @Local private safeMode: SafeModeState = connectSafeMode()
   @Local private bookmarkSheetShown: boolean = false
   @Local private bookmarkChanges: PageBookmarkChanges = pageBookmarkChanges
   @Local private pageBookmarks: PageBookmark[] = []
@@ -1058,17 +1059,20 @@ export struct NextNReaderLabPage {
     const session = this.session
     if (!session || !this.request.productionSources || !this.request.progressReadWrite ||
       this.bookmarkChanges.restoring) return
+    const gid = this.request.work
     const restore = PageBookmarkRepository.restoreRevision
+    const current = (): boolean => session === this.session && this.request.work === gid &&
+      !this.volumeDisposed && !this.hostClosing && !this.closeRequested &&
+      !this.bookmarkChanges.restoring && restore === PageBookmarkRepository.restoreRevision
     try {
-      const rows = await PageBookmarkRepository.list(this.getUIContext().getHostContext() as common.UIAbilityContext,
-        this.request.work)
-      if (session !== this.session || this.bookmarkChanges.restoring || restore !== PageBookmarkRepository.restoreRevision) return
+      const rows = await PageBookmarkRepository.list(this.getUIContext().getHostContext() as common.UIAbilityContext, gid)
+      if (!current()) return
       this.pageBookmarks = rows
       this.bookmarksLoaded = true
       const position = session.snapshot().observedPosition()
       if (position) this.fillBookmarkImages(position)
     } catch (_) {
-      this.bookmarkError()
+      if (current()) this.bookmarkError()
     }
   }
 
@@ -1077,7 +1081,8 @@ export struct NextNReaderLabPage {
   }
 
   private writableBookmarks(): boolean {
-    return this.request.productionSources === true && this.request.progressReadWrite && !this.bookmarkChanges.restoring &&
+    return !this.safeMode.restricted() && this.request.productionSources === true &&
+      this.request.progressReadWrite && !this.bookmarkChanges.restoring &&
       this.hostRouteActive() && this.labVisibility.foreground && !this.closeRequested && !this.hostClosing && !this.volumeDisposed
   }
 
@@ -1190,12 +1195,11 @@ export struct NextNReaderLabPage {
         const uri = this.bookmarkSource(frame)
         await PageBookmarkRepository.add(context, source.work, pageIndex, frame.part.pageKey,
           (mark: PageBookmark): void => { void PageBookmarkThumbnail.fill(context, mark, uri) })
-        // Wait for at most one queued read. Other galleries and thumbnail writes
-        // must not keep this reader busy while a global revision keeps changing.
-        if (session === this.session && !this.pageBookmarks.some((mark: PageBookmark): boolean =>
-          mark.pageIndex === pageIndex)) {
-          await this.loadPageBookmarks()
-        }
+      }
+      // The observer may have delivered an earlier snapshot. Read once behind
+      // the committed edit, including removal. Unrelated revisions cannot delay exit.
+      if (session === this.session && revision === PageBookmarkRepository.restoreRevision) {
+        await this.loadPageBookmarks()
       }
     } catch (_) {
       this.bookmarkError()
@@ -1205,12 +1209,13 @@ export struct NextNReaderLabPage {
   @Builder
   private BookmarkSheet() {
     PageBookmarkGallery({
+      active: this.bookmarkSheetShown && this.writableBookmarks(),
       blurEnabled: this.readerPresentation.readerControlBlur,
       marks: this.pageBookmarks,
-      missingImage: (mark: PageBookmark): void => {
+      missingImage: (mark: PageBookmark, visible: () => boolean): void => {
         const session = this.session
         const unit = this.unitKey
-        const active = (): boolean => this.bookmarkSheetShown && this.writableBookmarks() &&
+        const active = (): boolean => visible() && this.bookmarkSheetShown && this.writableBookmarks() &&
           session === this.session && mark.gid === this.request.work && session?.snapshot().unit?.key.equals(unit) === true
         if (!active()) return
         const uri = this.adapter?.bookmarkFile(unit, mark.pageIndex, mark.pageKey)
@@ -1220,7 +1225,7 @@ export struct NextNReaderLabPage {
       close: (): void => { this.bookmarkSheetShown = false },
       openPage: (mark: PageBookmark): void => {
         const state = this.session?.snapshot()
-        if (state && mark.gid === this.request.work && this.writableBookmarks() &&
+        if (state && this.bookmarkSheetShown && mark.gid === this.request.work && this.writableBookmarks() &&
           this.session?.seekSource(mark.pageIndex, this.unitKey, state.navigationRevision)) {
           this.bookmarkSheetShown = false
         } else {
@@ -1311,12 +1316,13 @@ export struct NextNReaderLabPage {
 
   private handleHostAction(id: string, source: ReaderUnitKey, navigation: number, sourceIndex: number,
     target?: ReaderImageMenuTarget): void {
+    if (this.request.readingChrome && (!this.readerInputActive() || this.safeMode.restricted())) return
     if (id === 'copy-page') {
       void this.copyPage(source, navigation, sourceIndex, target)
     } else if (id === 'bookmark-page') {
       void this.togglePageBookmark(source, navigation, sourceIndex, target)
     } else if (id === 'page-bookmarks') {
-      if (this.writableBookmarks() && this.currentTranslationTarget(source, navigation, sourceIndex)) {
+      if (!this.bookmarkBusy && this.writableBookmarks() && this.currentTranslationTarget(source, navigation, sourceIndex)) {
         this.bookmarkSheetShown = true
         void this.loadPageBookmarks()
       }
@@ -1558,17 +1564,16 @@ export struct NextNReaderLabPage {
   }
 
   @Monitor('routeActive', 'externalRouteActive', 'labVisibility.foreground', 'entryPhase', 'readerPresentation.volumeKeyTurn',
-    'readerPresentation.volumeKeyReverse', 'readerPresentation.smartKeyPageTurn', 'manualCropTarget', 'turnAssistMenuShown',
+    'readerPresentation.volumeKeyReverse', 'readerPresentation.smartKeyPageTurn', 'manualCropTarget', 'turnAssistMenuShown', 'copyBusy', 'bookmarkBusy',
     'presentationReady', 'closeRequested', 'hostClosing', 'readerSettingsSheetShown', 'bookmarkSheetShown', 'session')
   syncReaderActivity(): void {
-    const active = this.readerInputActive()
     this.session?.setProcessingActive(this.request.readingChrome && !this.volumeDisposed &&
       !this.closeRequested && !this.hostClosing && this.hostRouteActive() && this.manualCropTarget === null &&
       this.labVisibility.foreground && !this.readerSettingsSheetShown && !this.bookmarkSheetShown)
     this.syncKeepScreenOn()
     const enabled = this.labRequest?.volumeKeysOverride ??
       (this.presentationReady && this.readerPresentation.volumeKeyTurn)
-    this.volumeKeys.setActive(active && enabled && !this.turnAssistMenuShown, this.readerPresentation.volumeKeyReverse)
+    this.volumeKeys.setActive(this.turnInputActive() && enabled, this.readerPresentation.volumeKeyReverse)
     this.smartKey.setActive(this.smartKeyAdmitted())
     this.syncEyeGazePageTurn()
     if (!this.hostRouteActive() || !this.labVisibility.foreground) this.autoScrollEnabled = false
@@ -1626,10 +1631,16 @@ export struct NextNReaderLabPage {
     if (this.smartKeyAdmitted()) this.input.move(next ? 'next' : 'previous')
   })
   private gazePageTurn: GazePageTurnController = new GazePageTurnController(
-    (): boolean => !this.turnAssistMenuShown && this.input.move('next'), (): boolean => this.gazeAdmitted())
+    (): boolean => this.turnInputActive() && this.input.move('next'), (): boolean => this.gazeAdmitted())
+
+  // Koma keeps tracking through the assist menu. Suppress turns at the
+  // input boundary without restarting camera tracking or calibration.
+  private turnInputActive(): boolean {
+    return this.readerInputActive() && !this.turnAssistMenuShown && !this.copyBusy && !this.bookmarkBusy
+  }
 
   private smartKeyAdmitted(): boolean {
-    return this.presentationReady && this.readerInputActive() && !this.turnAssistMenuShown &&
+    return this.presentationReady && this.turnInputActive() &&
       this.readerPresentation.smartKeyPageTurn
   }
 
@@ -1866,6 +1877,7 @@ export struct NextNReaderLabPage {
 
   @Builder private ManualCropOverlay(target: ReaderPagedSnapshot, unit: ReaderUnit, adapter: NextNReaderLabAdapter) {
     ReaderCropEditor({
+      blurEnabled: this.readerPresentation.readerControlBlur,
       pageIndex: target.anchor!.sourceIndexHint, pageCount: unit.pageCount,
       saved: this.manualCrop, saving: this.manualCropSaving, canvasColor: this.readerCanvasBackground(),
       canvasInk: this.readerCanvasForeground(),

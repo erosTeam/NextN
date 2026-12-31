@@ -236,6 +236,7 @@ export struct PopularPage {
 
   build() {
     GalleryCollectionBody({
+      populationKey: SafeModeGate.safeCacheScope('popular:' + this.sourceKey),
       active: this.isActive(),
       galleries: this.galleries,
       // Only the retained Home source receives its own NextE-style profile

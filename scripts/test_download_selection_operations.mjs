@@ -11,7 +11,7 @@ const taskSource = readFileSync(new URL('../shared/src/main/ets/model/NhDownload
 vm.runInNewContext(ts.transpileModule(taskSource, { compilerOptions: {
   target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, experimentalDecorators: true,
 } }).outputText, { exports: taskModule, ObservedV2: type => type, Trace() {} })
-const names = ['deleteSelected', 'publishSelection', 'selectAll', 'setSelected', 'beginSelection', 'selectionTouch', 'handleSelectionClick', 'applyVisibleBatch']
+const names = ['canBatch', 'deleteSelected', 'publishSelection', 'selectAll', 'setSelected', 'beginSelection', 'selectionTouch', 'handleSelectionClick', 'applyVisibleBatch']
 const methods = names.map(name => {
   const match = source.match(new RegExp(`^  private (?:async )?${name}\\(`, 'm'))
   assert(match, name)
@@ -20,7 +20,8 @@ const methods = names.map(name => {
 function setup() {
   const service = {}
   const toasts = []
-  const runtime = { DownloadQueueService: service, AppStrings: { get: () => '%1$s/%2$s/%s' }, TouchType: { Down: 0 },
+  const runtime = { NhDownloadTaskStatus: taskModule.NhDownloadTaskStatus,
+    DownloadQueueActionBridge: { reportVisibleEligibility() {} }, DownloadQueueService: service, AppStrings: { get: () => '%1$s/%2$s/%s' }, TouchType: { Down: 0 },
     AppPrompt: { showToast: (context, message) => context.getPromptAction().showToast({ message }) },
     DownloadBatchResult: class { requestedCount=0; succeededCount=0; failedCount=0; hasPartialSuccess() { return this.succeededCount>0 && this.failedCount>0 } } }
   vm.runInNewContext(ts.transpileModule(`class Page {${methods.join('\n')}};this.Page=Page`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, runtime)
@@ -33,12 +34,9 @@ function setup() {
       galleryId: index + 1, status, pageCount: 2, completedPages: status === 'complete' ? 2 : 0,
     }))
   page.visibleTasks = () => page.tasks
-  page.visiblePausableIds = () => page.tasks.filter(t=>t.status==='queued').map(t=>t.galleryId)
-  page.visibleResumableIds = () => page.tasks.filter(t=>t.status==='paused').map(t=>t.galleryId)
   page.context = () => ({})
   page.rebuildTaskProjection = () => page.publishSelection()
   page.getUIContext = () => ({ getPromptAction: () => ({ showToast: ({ message }) => toasts.push(message) }) })
-  page.reportVisibleEligibility = () => {}
   page.batchOutcomeMessage = () => 'batch failed'
   service.snapshot = () => page.tasks
   service.cancelSelectedStarts = () => {}

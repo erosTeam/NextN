@@ -1,8 +1,8 @@
 import { ReaderArchiveSource, ReaderZipArchive } from 'shared'
-import { DownloadExportService, DownloadBatchExportResult } from 'shared'
+import { DownloadExportFormat, DownloadExportService, DownloadBatchExportResult } from 'shared'
 import { common } from '@kit.AbilityKit'
 import { image } from '@kit.ImageKit'
-import { FrameCallback, UIUtils, SymbolGlyphModifier } from '@kit.ArkUI'
+import { FrameCallback, UIUtils, SymbolGlyphModifier, LoadingDialogV2 } from '@kit.ArkUI'
 import {
   AppPrompt,
   appMotion,
@@ -22,7 +22,6 @@ import {
   DownloadQueueActionBridge,
   DownloadQueueActionState,
   DownloadBatchResult,
-  NhDownloadCbzExportService,
   DownloadQueueService,
   DownloadQueueSignalState,
   DownloadQueueState,
@@ -41,7 +40,7 @@ import {
   connectDownloadQueue,
   connectDownloadQueueSignal,
 } from 'shared'
-import { appMenuOptions } from 'shared'
+import { appMenuOptions, appSheetOptions, NextNModalScaffold, NextNListRow, NextNGroupedListSection, ListRowDivider } from 'shared'
 import {
   DOWNLOAD_TITLE_SEARCH_HEIGHT,
 } from '../components/DownloadTitleBar'
@@ -49,8 +48,46 @@ import {
   DownloadPinnedGroupHeaderState,
   DOWNLOAD_PINNED_GROUP_HEADER_HEIGHT,
   connectDownloadPinnedGroupHeader,
-  downloadTaskGroupTitle,
+  DownloadGroupCaption,
 } from '../components/DownloadPinnedGroupHeader'
+
+// Only NH gallery formats. Keep the native submenu builder alive until ArkUI
+// expands it, and bind its callbacks to the task which opened this menu.
+const GALLERY_FORMATS: string[] = [DownloadExportFormat.CBZ, DownloadExportFormat.ZIP,
+  DownloadExportFormat.EPUB, DownloadExportFormat.HTMLZ, DownloadExportFormat.PDF]
+
+@ComponentV2
+struct DownloadActionMenu {
+  @Require @Param task: NhDownloadTask
+  @Param readable: boolean = false
+  @Event read: (task: NhDownloadTask) => void = () => {}
+  @Event remove: (task: NhDownloadTask) => void = () => {}
+  @Event exportFile: (task: NhDownloadTask, format: string) => void = () => {}
+
+  @Builder
+  private Formats() {
+    Menu() {
+      ForEach(GALLERY_FORMATS, (format: string) => {
+        MenuItem({ content: AppStrings.get('download_export_' + format) })
+          .onClick((): void => { this.exportFile(this.task, format) })
+      }, (format: string): string => format)
+    }
+  }
+
+  build() {
+    Menu() {
+      if (this.readable) {
+        MenuItem({ content: AppStrings.get('download_read_export') })
+          .onClick((): void => { this.read(this.task) })
+      }
+      if (this.task.isComplete()) {
+        MenuItem({ content: AppStrings.get('download_export'), builder: () => { this.Formats() } })
+      }
+      MenuItem({ content: AppStrings.get('download_delete_task') })
+        .onClick((): void => { this.remove(this.task) })
+    }.subMenuExpandingMode(SubMenuExpandingMode.STACK_EXPAND)
+  }
+}
 
 class DownloadReorderFrame extends FrameCallback {
   private run: () => void
@@ -126,9 +163,8 @@ class DownloadQueueUiErrorCode {
 
 /**
  * The real fifth root: app-private downloads only appear after the queue
- * exists. It uses the same HDS grouped-list grammar as NextE's queue while
- * deliberately keeping export to one verified local CBZ share action. It does
- * not expose a remote archive lane or mutate the download worker.
+ * exists. Single tasks use a native submenu. Batch export uses the grouped
+ * format sheet and starts only after the native sheet has disappeared.
  */
 @ComponentV2
 export struct DownloadQueuePage {
@@ -155,8 +191,11 @@ export struct DownloadQueuePage {
   @Local sortMode: string = NhDownloadSortMode.ADDED_DESC
   @Local sortMenuShown: boolean = false
   @Local taskActionMenuGalleryId: number = 0
-  @Local exportProgress: string = ''
-  @Local exportingGalleryId: number = 0
+  @Local private batchExportSheetShown: boolean = false
+  private mounted: boolean = false
+  private pendingFormat: string = ''
+  @Local private exportProgress: string = ''
+  private exportDialogId: number = -1
   @Local titleActions: DownloadQueueActionState = connectDownloadQueueActions()
   @Local private pinnedGroupHeader: DownloadPinnedGroupHeaderState = connectDownloadPinnedGroupHeader()
   /**
@@ -180,14 +219,18 @@ export struct DownloadQueuePage {
   private queueSnapshotPending: boolean = false
 
   aboutToAppear(): void {
+    this.mounted = true
     // Do not replay an old retained title command when this page is recreated.
     this.handledTitleActionSeq = this.titleActions.commandSeq
-    this.reportVisibleEligibility()
+    this.publishSelection()
     this.resetPinnedGroupHeader()
     this.ensureQueueForAppearance()
   }
 
   aboutToDisappear(): void {
+    this.mounted = false
+    this.pendingFormat = ''
+    this.closeExportProgress()
     if (this.projectionTimer !== -1) clearTimeout(this.projectionTimer)
     this.projectionTimer = -1
     this.queueSnapshotPending = false
@@ -339,7 +382,6 @@ export struct DownloadQueuePage {
     // Invalidate staged offsets. The next publication measures the live List
     // from its folded membership, so there is no cached baseline to replay.
     this.reorderSeq++
-    this.reportVisibleEligibility()
     this.publishSelection()
     this.schedulePinnedGroupSync()
   }
@@ -361,7 +403,11 @@ export struct DownloadQueuePage {
     if (this.titleActions.command === DownloadQueueAction.SELECT_ALL) this.selectAll()
     if (this.titleActions.command === DownloadQueueAction.PAUSE_SELECTED) this.applyVisibleBatch(true, true)
     if (this.titleActions.command === DownloadQueueAction.RESUME_SELECTED) this.applyVisibleBatch(false, true)
-    if (this.titleActions.command === DownloadQueueAction.EXPORT_SELECTED) void this.chooseExportFormat()
+    if (this.titleActions.command === DownloadQueueAction.EXPORT_SELECTED &&
+      this.titleActions.selectionMode && this.titleActions.selectedExportable > 0) {
+      if (this.batchExportSheetShown || this.pendingFormat) return
+      this.batchExportSheetShown = true
+    }
     if (this.titleActions.command === DownloadQueueAction.DELETE_SELECTED) this.confirmDeleteSelected()
     if (this.titleActions.command === DownloadQueueAction.TOGGLE_SEARCH) {
       this.toggleSearch()
@@ -383,24 +429,51 @@ export struct DownloadQueuePage {
   @Monitor('titleActions.selectionMode')
   private onSelectionChanged(): void {
     if (!this.titleActions.selectionMode) {
+      this.pendingFormat = ''
+      this.batchExportSheetShown = false
       this.selectedIds = new Set<number>()
       this.suppressedSelectionId = 0
       this.publishSelection()
     }
   }
 
+  // Count and execute against the same projection. A folded or filtered
+  // task must not survive as an invisible selection in the title bar.
+  private canBatch(task: NhDownloadTask, pause: boolean): boolean {
+    return pause ? task.status === NhDownloadTaskStatus.DOWNLOADING || task.status === NhDownloadTaskStatus.QUEUED :
+      task.status === NhDownloadTaskStatus.PAUSED || task.status === NhDownloadTaskStatus.ERROR
+  }
+
   private publishSelection(): void {
-    const visible: NhDownloadTask[] = this.visibleTasks()
-    const ids: number[] = visible.map((task: NhDownloadTask) => task.galleryId)
-    const kept: number[] = Array.from(this.selectedIds).filter((id: number) => ids.includes(id))
-    if (kept.length !== this.selectedIds.size) this.selectedIds = new Set<number>(kept)
-    this.titleActions.visibleCount = ids.length
-    this.titleActions.selectedCount = kept.length
-    this.titleActions.selectedExportable = visible.filter((task: NhDownloadTask): boolean =>
-      task.isComplete() && this.selectedIds.has(task.galleryId)).length
-    this.titleActions.allSelected = ids.length > 0 && kept.length === ids.length
-    this.titleActions.selectedPausable = this.visiblePausableIds().filter((id: number) => this.selectedIds.has(id)).length
-    this.titleActions.selectedResumable = this.visibleResumableIds().filter((id: number) => this.selectedIds.has(id)).length
+    const visible = this.visibleTasks()
+    const kept = new Set<number>()
+    let pausable = 0
+    let resumable = 0
+    let selectedPausable = 0
+    let selectedResumable = 0
+    let exportable = 0
+    for (const task of visible) {
+      const pause = this.canBatch(task, true)
+      const resume = this.canBatch(task, false)
+      if (pause) pausable++
+      if (resume) resumable++
+      if (!this.selectedIds.has(task.galleryId)) continue
+      kept.add(task.galleryId)
+      if (pause) selectedPausable++
+      if (resume) selectedResumable++
+      if (task.isComplete()) exportable++
+    }
+    // 删除按点选先后处理。重新分组只剔除隐藏项，不能用列表顺序重建选中集合。
+    if (kept.size !== this.selectedIds.size) {
+      this.selectedIds = new Set<number>(Array.from(this.selectedIds).filter((id: number) => kept.has(id)))
+    }
+    this.titleActions.visibleCount = visible.length
+    this.titleActions.selectedCount = kept.size
+    this.titleActions.selectedExportable = exportable
+    this.titleActions.allSelected = visible.length > 0 && kept.size === visible.length
+    this.titleActions.selectedPausable = selectedPausable
+    this.titleActions.selectedResumable = selectedResumable
+    DownloadQueueActionBridge.reportVisibleEligibility(pausable, resumable)
   }
 
   private beginSelection(id: number = 0): void {
@@ -578,72 +651,103 @@ export struct DownloadQueuePage {
     }
   }
 
-  private async chooseExportFormat(): Promise<void> {
-    if (this.titleActions.batchBusy || !this.titleActions.selectionMode || !this.titleActions.selectedExportable) return
-    const formats: string[] = ['cbz', 'zip', 'epub', 'htmlz', 'pdf']
-    let index: number
-    try {
-      const action = await this.getUIContext().getPromptAction().showActionMenu({
-        title: AppStrings.get('download_export_selected'),
-        buttons: [
-          { text: 'CBZ', color: $r('sys.color.font_primary') },
-          { text: 'ZIP', color: $r('sys.color.font_primary') },
-          { text: 'EPUB', color: $r('sys.color.font_primary') },
-          { text: 'HTMLZ', color: $r('sys.color.font_primary') },
-          { text: 'PDF', color: $r('sys.color.font_primary') },
-        ],
-      })
-      index = action.index
-    } catch (_) {
-      return
+  // Only a format choice starts an export. Closing or swiping the sheet discards it.
+  @Builder
+  private BatchExportSheet() {
+    NextNModalScaffold({
+      title: AppStrings.get('download_export_selected'),
+      onClose: (): void => { this.batchExportSheetShown = false },
+    }) {
+      ListItem() {
+        NextNGroupedListSection({ inModal: true }) {
+          ForEach(GALLERY_FORMATS, (format: string, index: number) => {
+            if (index > 0) ListRowDivider()
+            NextNListRow({
+              title: AppStrings.get('download_export_' + format), showChevron: false,
+              onAction: (): void => {
+                if (!this.batchExportSheetShown || this.pendingFormat) return
+                this.pendingFormat = format
+                this.batchExportSheetShown = false
+              },
+            })
+          }, (format: string): string => format)
+        }
+      }
     }
-    if (index >= 0 && index < formats.length) await this.exportSelected(formats[index])
   }
 
-  private async exportSelected(format: string): Promise<void> {
-    if (this.titleActions.batchBusy || this.exportingGalleryId !== 0 || !this.titleActions.selectionMode) return
+  @Builder
+  private ExportLoadingDialog() {
+    LoadingDialogV2({ content: this.exportProgress })
+  }
+
+  private async showExportProgress(): Promise<void> {
+    this.exportProgress = AppStrings.get('download_export_started')
+    try {
+      this.exportDialogId = await this.getUIContext().getPromptAction().openCustomDialog({
+        builder: (): void => { this.ExportLoadingDialog() },
+        alignment: DialogAlignment.Center, autoCancel: false,
+        onWillDismiss: (_action: DismissDialogAction): void => {},
+      })
+    } catch (_) {
+      if (this.mounted) AppPrompt.showToast(this.getUIContext(), this.exportProgress)
+    }
+  }
+
+  private closeExportProgress(): void {
+    const id = this.exportDialogId
+    this.exportDialogId = -1
+    if (id < 0) return
+    try {
+      this.getUIContext().getPromptAction().closeCustomDialog(id)
+    } catch (_) {
+      console.warn('[DownloadQueue] export_dialog_close_failed')
+    }
+  }
+
+  // Both entry points re-resolve visible, completed NH tasks before taking
+  // a snapshot. The service validates local pages and owns each gallery lease.
+  private async exportTasks(format: string, single?: NhDownloadTask): Promise<void> {
+    if (!this.mounted || !this.active || this.titleActions.batchBusy ||
+      this.titleActions.selectionMode !== (single === undefined) || !GALLERY_FORMATS.includes(format)) return
     const tasks = this.visibleTasks().filter((task: NhDownloadTask): boolean =>
-      this.selectedIds.has(task.galleryId) && task.isComplete()).map((task: NhDownloadTask): NhDownloadTask => task.copy())
-    const skipped = this.selectedIds.size - tasks.length
+      task.isComplete() && (single ? task.galleryId === single.galleryId && task.mediaId === single.mediaId :
+        this.selectedIds.has(task.galleryId))).map((task: NhDownloadTask): NhDownloadTask => task.copy())
+    const skipped = single ? 0 : this.selectedIds.size - tasks.length
     if (!tasks.length) return
     this.titleActions.batchBusy = true
     let result: DownloadBatchExportResult
     try {
+      await this.showExportProgress()
+      if (!this.mounted || !this.active) return
       result = await DownloadExportService.exportBatch(this.context(), tasks, format,
         (current: number, total: number): void => {
-          this.exportProgress = AppStrings.format('download_batch_export_progress', [String(current), String(total)])
+          if (!single && this.mounted) {
+            this.exportProgress = AppStrings.format('download_batch_export_progress', [String(current), String(total)])
+          }
         })
     } catch (_) {
       AppPrompt.showToast(this.getUIContext(), this.queueErrorMessage(DownloadQueueUiErrorCode.EXPORT_FAILED))
       return
     } finally {
+      this.closeExportProgress()
       this.exportProgress = ''
       this.titleActions.batchBusy = false
-      this.publishSelection()
+      if (this.mounted) this.publishSelection()
     }
-    AppPrompt.showToast(this.getUIContext(), AppStrings.format('download_batch_export_result',
-      [String(result.files.length), String(result.failed), String(skipped)]))
+    if (!this.mounted || !this.active) return
+    if (!single) {
+      AppPrompt.showToast(this.getUIContext(), AppStrings.format('download_batch_export_result',
+        [String(result.files.length), String(result.failed), String(skipped)]))
+    } else if (!result.files.length) {
+      AppPrompt.showToast(this.getUIContext(), this.queueErrorMessage(DownloadQueueUiErrorCode.EXPORT_FAILED))
+    }
     if (result.files.length === 0) return
     try {
       await DownloadExportService.shareFiles(this.context(), result.files)
     } catch (_) {
       // ShareKit can reject its own payload after the temporary files have been written.
       AppPrompt.showToast(this.getUIContext(), AppStrings.get('download_batch_export_saved'))
-    }
-  }
-
-  private async exportTask(task: NhDownloadTask): Promise<void> {
-    if (!task.isComplete() || this.exportingGalleryId !== 0) {
-      return
-    }
-    this.exportingGalleryId = task.galleryId
-    try {
-      const shared: boolean = await NhDownloadCbzExportService.exportAndShare(this.context(), task)
-      if (!shared) {
-        AppPrompt.showToast(this.getUIContext(), this.queueErrorMessage(DownloadQueueUiErrorCode.EXPORT_FAILED))
-      }
-    } finally {
-      this.exportingGalleryId = 0
     }
   }
 
@@ -850,7 +954,6 @@ export struct DownloadQueuePage {
     } else {
       publish()
     }
-    this.reportVisibleEligibility()
     this.publishSelection()
     this.schedulePinnedGroupSync()
   }
@@ -870,34 +973,12 @@ export struct DownloadQueuePage {
     return visible
   }
 
-  private visiblePausableIds(): number[] {
-    return this.visibleTasks()
-      .filter((task: NhDownloadTask): boolean => {
-        return task.status === NhDownloadTaskStatus.DOWNLOADING || task.status === NhDownloadTaskStatus.QUEUED
-      })
-      .map((task: NhDownloadTask): number => task.galleryId)
-  }
-
-  private visibleResumableIds(): number[] {
-    return this.visibleTasks()
-      .filter((task: NhDownloadTask): boolean => {
-        return task.status === NhDownloadTaskStatus.PAUSED || task.status === NhDownloadTaskStatus.ERROR
-      })
-      .map((task: NhDownloadTask): number => task.galleryId)
-  }
-
-  private reportVisibleEligibility(): void {
-    DownloadQueueActionBridge.reportVisibleEligibility(
-      this.visiblePausableIds().length,
-      this.visibleResumableIds().length,
-    )
-  }
-
   private async applyVisibleBatch(pause: boolean, selected: boolean = false): Promise<void> {
-    const galleryIds: number[] = (pause ? this.visiblePausableIds() : this.visibleResumableIds())
-      .filter((id: number) => !selected || this.selectedIds.has(id))
+    const galleryIds = this.visibleTasks().filter((task: NhDownloadTask): boolean =>
+      this.canBatch(task, pause) && (!selected || this.selectedIds.has(task.galleryId)))
+      .map((task: NhDownloadTask): number => task.galleryId)
     if (galleryIds.length === 0) {
-      this.reportVisibleEligibility()
+      this.publishSelection()
       return
     }
     this.titleActions.batchBusy = true
@@ -968,10 +1049,6 @@ export struct DownloadQueuePage {
   private setSortMode(sortMode: string): void {
     this.sortMode = sortMode
     this.sortMenuShown = false
-  }
-
-  private taskGroupTitle(group: number): string {
-    return downloadTaskGroupTitle(group)
   }
 
   private visibleGroupIndexes(): number[] {
@@ -1156,12 +1233,6 @@ export struct DownloadQueuePage {
     return AppStrings.get('download_action_resume')
   }
 
-  private taskExportLabel(task: NhDownloadTask): string {
-    return this.exportingGalleryId === task.galleryId
-      ? AppStrings.get('download_action_exporting')
-      : AppStrings.get('download_action_export_cbz')
-  }
-
   private taskAccessibilityLabel(task: NhDownloadTask): string {
     return AppStrings.get('download_task_accessibility')
       .replace('%1$s', task.title)
@@ -1231,54 +1302,21 @@ export struct DownloadQueuePage {
     }
   }
 
-  private activeTaskActionMenuTask(): NhDownloadTask | null {
-    for (let index: number = 0; index < this.tasks.length; index += 1) {
-      if (this.tasks[index].galleryId === this.taskActionMenuGalleryId) {
-        return this.tasks[index]
-      }
-    }
-    return null
-  }
-
-  private activeTaskCanExport(): boolean {
-    const task: NhDownloadTask | null = this.activeTaskActionMenuTask()
-    return task !== null && task.isComplete()
-  }
-
-  private activeTaskExportLabel(): string {
-    const task: NhDownloadTask | null = this.activeTaskActionMenuTask()
-    return task === null ? AppStrings.get('download_action_export_cbz') : this.taskExportLabel(task)
-  }
-
   private closeTaskActionMenu(): void {
     this.taskActionMenuGalleryId = 0
   }
 
-  private exportActiveTask(): void {
-    const task: NhDownloadTask | null = this.activeTaskActionMenuTask()
+  private takeMenuTask(source: NhDownloadTask): NhDownloadTask | undefined {
+    if (!this.mounted || !this.active || this.titleActions.selectionMode || this.titleActions.batchBusy ||
+      source.galleryId !== this.taskActionMenuGalleryId) return undefined
     this.closeTaskActionMenu()
-    if (task !== null) {
-      this.exportTask(task)
-    }
+    return this.visibleTasks().find((current: NhDownloadTask): boolean =>
+      current.galleryId === source.galleryId && current.mediaId === source.mediaId)?.copy()
   }
 
-  private confirmDeleteActiveTask(): void {
-    const task: NhDownloadTask | null = this.activeTaskActionMenuTask()
-    this.closeTaskActionMenu()
-    if (task !== null) {
-      this.confirmDeleteTask(task)
-    }
-  }
-
-  private canReadExport(): boolean {
-    const task = this.activeTaskActionMenuTask()
-    return task !== null && ReaderZipArchive.available(this.context(), task)
-  }
-
-  private async readExport(): Promise<void> {
-    const task = this.activeTaskActionMenuTask()?.copy()
-    this.closeTaskActionMenu()
-    if (!task || !this.active) return
+  private async readExport(source: NhDownloadTask): Promise<void> {
+    const task = this.takeMenuTask(source)
+    if (!task || !ReaderZipArchive.available(this.context(), task)) return
     try {
       const archive = await ReaderZipArchive.openExport(this.context(), task)
       if (this.active && this.visibleTasks().some((current: NhDownloadTask): boolean =>
@@ -1291,26 +1329,19 @@ export struct DownloadQueuePage {
   }
 
   @Builder
-  private TaskActionMenu() {
-    Menu() {
-      if (this.canReadExport()) {
-        MenuItem({ content: AppStrings.get('download_read_export') })
-          .onClick((): void => { void this.readExport() })
-      }
-      if (this.activeTaskCanExport()) {
-        MenuItem({ content: this.activeTaskExportLabel() })
-          .onClick((): void => {
-            this.exportActiveTask()
-          })
-      }
-      if (this.activeTaskActionMenuTask() !== null) {
-        MenuItem({ content: AppStrings.get('download_delete_task') })
-          .onClick((): void => {
-            this.confirmDeleteActiveTask()
-          })
-      }
-    }
-    .backgroundColor(ThemeTokens.CARD_BACKGROUND)
+  private TaskActionMenu(task: NhDownloadTask) {
+    DownloadActionMenu({
+      task: task, readable: ReaderZipArchive.available(this.context(), task),
+      read: (source: NhDownloadTask): void => { void this.readExport(source) },
+      remove: (source: NhDownloadTask): void => {
+        const current = this.takeMenuTask(source)
+        if (current) this.confirmDeleteTask(current)
+      },
+      exportFile: (source: NhDownloadTask, format: string): void => {
+        const current = this.takeMenuTask(source)
+        if (current) void this.exportTasks(format, current)
+      },
+    })
   }
 
   @Builder
@@ -1325,9 +1356,9 @@ export struct DownloadQueuePage {
       .backgroundColor(Color.Transparent)
       .accessibilityText(AppStrings.get('download_action_more'))
       .onClick((): void => {
-        this.taskActionMenuGalleryId = task.galleryId
+        if (!this.titleActions.batchBusy && !this.titleActions.selectionMode) this.taskActionMenuGalleryId = task.galleryId
       })
-      .bindMenu(this.taskActionMenuGalleryId === task.galleryId, this.TaskActionMenu, appMenuOptions({
+      .bindMenu(this.taskActionMenuGalleryId === task.galleryId, this.TaskActionMenu(task), appMenuOptions({
         placement: Placement.BottomRight,
         onDisappear: (): void => {
           if (this.taskActionMenuGalleryId === task.galleryId) {
@@ -1438,40 +1469,13 @@ export struct DownloadQueuePage {
 
   @Builder
   private QueueGroupHeader(group: number) {
-    Row({ space: ThemeTokens.SPACE_XS }) {
-        Text(this.taskGroupTitle(group))
-          .fontSize(ThemeTokens.FONT_SIZE_BODY)
-          .fontColor(ThemeTokens.BRAND)
-          .fontWeight(FontWeight.Medium)
-        Text(`${this.taskGroups[group].length}`)
-          .fontSize(ThemeTokens.FONT_SIZE_TINY)
-          .fontColor(ThemeTokens.TEXT_ON_BRAND)
-          .fontWeight(FontWeight.Medium)
-          .padding({
-            left: ThemeTokens.SPACE_XS,
-            right: ThemeTokens.SPACE_XS,
-            top: ThemeTokens.SPACE_XS / 2,
-            bottom: ThemeTokens.SPACE_XS / 2,
-          })
-          .borderRadius(ThemeTokens.RADIUS_ROUND)
-          .backgroundColor(ThemeTokens.BRAND)
-        Blank()
-        SymbolGlyph($r('sys.symbol.chevron_down'))
-          .fontSize(ThemeTokens.FONT_SIZE_BODY)
-          .fontColor([ThemeTokens.BRAND])
-          .rotate({ angle: this.pinnedGroupHeader.isFolded(group) ? -90 : 0 })
+    Row() {
+      DownloadGroupCaption({ state: this.pinnedGroupHeader, group: group, count: this.taskGroups[group].length })
     }
-    .accessibilityGroup(true)
-    .accessibilityRole(AccessibilityRoleType.BUTTON)
-    .accessibilityDescription(this.pinnedGroupHeader.isFolded(group) ?
-      $r('app.string.download_group_expand') : $r('app.string.download_group_collapse'))
-    .onClick((): void => { this.pinnedGroupHeader.toggle(group, this.getUIContext()) })
     .width('100%')
     .height(DOWNLOAD_PINNED_GROUP_HEADER_HEIGHT)
     .id(this.headerKey(group))
     .attributeModifier(this.listReorder.modifierFor(this.headerKey(group)))
-    .padding({ left: ThemeTokens.SPACE_SM, right: ThemeTokens.SPACE_SM })
-    .alignItems(VerticalAlign.Center)
   }
 
   @Builder
@@ -1599,15 +1603,6 @@ export struct DownloadQueuePage {
       .height('100%')
       .id(this.transitionScope)
       .opacity(this.emptyOpacity)
-      if (this.exportProgress.length > 0) {
-        Stack() {
-          Row({ space: ThemeTokens.SPACE_MD }) {
-            LoadingProgress().width(28).height(28)
-            Text(this.exportProgress)
-          }.padding(24).borderRadius(24).backgroundColor($r('sys.color.ohos_id_color_dialog_bg'))
-        }.width('100%').height('100%').backgroundColor($r('sys.color.ohos_id_color_mask_thin'))
-          .hitTestBehavior(HitTestMode.Block)
-      }
       // The page owns the native sort menu and only opens it when the root
       // HDS action bridge requests the command.
       Row()
@@ -1624,6 +1619,16 @@ export struct DownloadQueuePage {
     .width('100%')
     .height('100%')
     .backgroundColor(ThemeTokens.SURFACE)
+    .bindSheet(this.batchExportSheetShown, this.BatchExportSheet(), appSheetOptions({
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      showClose: false,
+      onDisappear: (): void => {
+        const format = this.pendingFormat
+        this.pendingFormat = ''
+        this.batchExportSheetShown = false
+        if (format && this.mounted && this.active) void this.exportTasks(format)
+      },
+    }))
     .id('nextn-download-queue-root')
   }
 }

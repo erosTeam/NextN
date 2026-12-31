@@ -23,13 +23,15 @@ export class ReaderArchiveSource {
   readonly size: number
   readonly modifiedAt: number
   readonly directoryOffset: number
+  readonly fallbackPaths: string[]
 
   constructor(filePath: string, entries: ReaderZipEntry[], size: number,
-    modifiedAt: number, directoryOffset: number) {
+    modifiedAt: number, directoryOffset: number, fallbackPaths: string[] = []) {
     this.filePath = filePath
     this.entries = entries
     this.size = size
     this.modifiedAt = modifiedAt
     this.directoryOffset = directoryOffset
+    this.fallbackPaths = fallbackPaths
   }
 }

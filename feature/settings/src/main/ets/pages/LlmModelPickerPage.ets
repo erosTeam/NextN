@@ -4,9 +4,7 @@ import {
   AppSearchTitleState,
   AppStrings,
   CardEmptyState,
-  ComicTranslationModelCatalogService,
   ConciseListRow,
-  DefaultComicModelCatalogHttpTransport,
   GroupedListItemSection,
   GroupedListSection,
   LLM_SOURCE_TYPE_CODEX_OAUTH_EXPERIMENTAL,
@@ -15,6 +13,7 @@ import {
   LlmSourceConnection,
   LlmSourceProfile,
   LlmSourceProfileContract,
+  LlmSourceProfileRepository,
   LlmSourceProfilesState,
   LlmSourceSecretStore,
   MAX_LLM_MODEL_ID_CHARS,
@@ -27,7 +26,7 @@ import {
   immersiveTitleBarWithSearch,
   connectLlmSourceProfiles,
 } from 'shared'
-import { LlmModelPickerRouteParams } from './LlmProviderUiHelper'
+import { LlmModelDirectory, LlmModelPickerRouteParams } from './LlmProviderUiHelper'
 
 @ComponentV2
 export struct LlmModelPickerPage {
@@ -36,14 +35,11 @@ export struct LlmModelPickerPage {
   @Local private selectedModelId: string = '';
   @Local private requireImage: boolean = false;
   @Local private manualRequested: boolean = false;
-  @Local private catalogLoading: boolean = false;
+  private directory: LlmModelDirectory = new LlmModelDirectory();
   @Local private loadingConnection: boolean = false;
   @Local private connectionLoadFailed: boolean = false;
   @Local private selecting: boolean = false;
   private sourceProfileId: string = '';
-  @Local private showSpinner: boolean = false;
-  @Local private catalogModels: string[] = [];
-  @Local private catalogStatus: string = '';
   private onSelect: (modelId: string, profile: LlmSourceProfile) => Promise<boolean> = async () => false;
   @Param hideBackButton: boolean = false
   private scroller: Scroller = new Scroller();
@@ -54,8 +50,6 @@ export struct LlmModelPickerPage {
     },
   );
   @Param stack: NavPathStack = new NavPathStack()
-  private loadingTimer: number = -1;
-  private catalogGeneration: number = 0;
   private active: boolean = false;
 
   aboutToAppear(): void {
@@ -65,40 +59,21 @@ export struct LlmModelPickerPage {
   aboutToDisappear(): void {
     this.active = false
     this.search.dispose()
-    clearTimeout(this.loadingTimer)
-    this.catalogGeneration++
+    this.directory.dispose()
   }
 
   private ctx(): common.UIAbilityContext {
     return this.getUIContext().getHostContext() as common.UIAbilityContext
   }
 
-  private isCodex(): boolean {
-    return this.connection.profile.sourceType === LLM_SOURCE_TYPE_CODEX_OAUTH_EXPERIMENTAL
-  }
-
   private choiceProblem(id: string): string {
-    const p: LlmSourceProfile = this.connection.profile
-    if (p.modelDisabled(id)) {
-      return 'llm_model_blocked'
-    }
-    if (this.isCodex()) {
-      return ''
-    }
-    const api: string = LlmModelRoutes.api(p, id)
-    if (api.length === 0) {
-      return 'llm_no_model_api'
-    }
-    if (this.requireImage && !LlmModelRoutes.acceptsImage(p, id)) {
-      return 'llm_no_vision_models'
-    }
-    return ''
+    return LlmModelDirectory.choiceProblem(this.connection.profile, id, this.requireImage)
   }
 
   @Computed
   get visibleModels(): string[] {
     const q: string = this.search.keyword.trim().toLowerCase()
-    return this.catalogModels.filter((id: string): boolean =>
+    return this.directory.models.filter((id: string): boolean =>
       this.choiceProblem(id).length === 0 && id.toLowerCase().includes(q))
   }
 
@@ -106,7 +81,7 @@ export struct LlmModelPickerPage {
   get proposedManualId(): string {
     const modelId: string = LlmSourceProfileContract.canonicalText(this.search.keyword, MAX_LLM_MODEL_ID_CHARS)
     // A directory match already gives the exact ID its own action.
-    return this.connection.profile.sourceProfileId.length > 0 && !this.catalogLoading &&
+    return this.connection.profile.sourceProfileId.length > 0 && !this.directory.loading &&
       !this.visibleModels.includes(modelId) ? modelId : ''
   }
 
@@ -122,10 +97,20 @@ export struct LlmModelPickerPage {
     }
     this.loadingConnection = true
     this.connectionLoadFailed = false
-    const profile: LlmSourceProfile | null = this.sources.findById(this.sourceProfileId)
     try {
+      if (this.sources.loadFailed || this.sources.loading) {
+        await LlmSourceProfileRepository.restore(this.ctx())
+        if (!this.active) {
+          return
+        }
+        if (this.sources.loadFailed) {
+          this.connectionLoadFailed = true
+          return
+        }
+      }
+      const profile = this.sources.findById(this.sourceProfileId)
       if (profile === null) {
-        this.catalogStatus = 'llm_source_missing'
+        this.directory.status = 'llm_source_missing'
         return
       }
       const connection: LlmSourceConnection = new LlmSourceConnection()
@@ -150,86 +135,46 @@ export struct LlmModelPickerPage {
     await this.fetchCatalog(false)
   }
 
-  private pendingCatalog?: Promise<void>
-
   private fetchCatalog(pull: boolean = false): Promise<void> {
-    if (this.pendingCatalog === undefined) {
-      this.pendingCatalog = this.readCatalog(pull).finally(() => {
-        this.pendingCatalog = undefined
-      })
+    if (this.connectionLoadFailed) {
+      return this.loadAndFetch()
     }
-    return this.pendingCatalog
-  }
-
-  private async readCatalog(pull: boolean = false): Promise<void> {
-    const profile: LlmSourceProfile = this.connection.profile
-    if (profile.sourceProfileId.length === 0) {
-      return
+    if (this.loadingConnection || this.connection.profile.sourceProfileId.length === 0) {
+      return Promise.resolve()
     }
-    if (!profile.capabilities.modelCatalog) {
-      this.catalogStatus = 'llm_manual_id'
-      return
-    }
-    const generation: number = ++this.catalogGeneration
-    this.catalogStatus = ''
-    this.catalogLoading = true
-    if (!pull && this.catalogModels.length === 0) {
-      this.loadingTimer = setTimeout(() => {
-        if (this.active && this.catalogGeneration === generation && this.catalogLoading) {
-          this.showSpinner = true
-        }
-      }, 250)
-    }
-    try {
-      const models: string[] = this.isCodex()
-        ? await ComicTranslationModelCatalogService.fetchSource(this.ctx(), profile.sourceProfileId)
-        : await ComicTranslationModelCatalogService.fetchDraftApi(
-          this.connection,
-          new DefaultComicModelCatalogHttpTransport(),
-          this.ctx(),
-        )
-      if (!this.active || generation !== this.catalogGeneration) {
+    return this.directory.refresh(this.ctx(), this.connection, pull, (models: string[]) => {
+      if (!models.length || models.some((id: string): boolean => !this.choiceProblem(id))) {
         return
       }
-      this.catalogModels = models
-      if (models.length === 0) {
-        this.catalogStatus = 'comment_translation_models_empty'
-      } else if (!models.some((id: string): boolean => this.choiceProblem(id).length === 0)) {
-        const remaining: string[] = models.filter((id: string): boolean => !profile.modelDisabled(id))
-        this.catalogStatus = remaining.length === 0
-          ? 'llm_model_blocked'
-          : (remaining.some((id: string): boolean => this.choiceProblem(id) === 'llm_no_vision_models')
-            ? 'llm_no_vision_models'
-            : 'llm_no_model_api')
-      }
-    } catch (_) {
-      if (!this.active || generation !== this.catalogGeneration) {
-        return
-      }
-      this.catalogStatus = 'reader_translation_model_catalog_failed'
-      if (this.catalogModels.length > 0 || this.visibleModels.length > 0) {
+      const remaining = models.filter((id: string): boolean => !this.connection.profile.modelDisabled(id))
+      this.directory.status = remaining.length === 0
+        ? 'llm_model_blocked'
+        : (remaining.some((id: string): boolean => this.choiceProblem(id) === 'llm_no_vision_models')
+          ? 'llm_no_vision_models' : 'llm_no_model_api')
+    }, () => {
+      if (this.visibleModels.length > 0) {
         this.getUIContext().getPromptAction().showToast({
           message: $r('app.string.reader_translation_model_catalog_failed'),
         })
       }
-    } finally {
-      if (generation === this.catalogGeneration) {
-        clearTimeout(this.loadingTimer)
-        this.showSpinner = false
-        this.catalogLoading = false
-      }
-    }
+    })
   }
 
   private async pickModel(modelId: string): Promise<void> {
     const trimmed: string = modelId.trim()
-    if (this.selecting || this.choiceProblem(trimmed).length > 0) {
+    if (!this.active || this.selecting || !trimmed || this.choiceProblem(trimmed).length > 0) {
       return
     }
     this.selecting = true
     try {
       if (await this.onSelect(trimmed, this.connection.profile) && this.active) {
         this.stack.pop()
+      }
+    } catch (error) {
+      if (this.active) {
+        this.getUIContext().getPromptAction().showToast({
+          message: $r('app.string.llm_binding_save_failed', (error as Error).message),
+        })
       }
     } finally {
       this.selecting = false
@@ -241,12 +186,14 @@ export struct LlmModelPickerPage {
     if (this.choiceProblem(id).length > 0) {
       ConciseListRow({
         title: AppStrings.get(this.choiceProblem(id)),
+        isEnabled: false,
         wrapTitle: true,
         showChevron: false,
       })
     } else {
       ConciseListRow({
         title: id,
+        isEnabled: !this.selecting,
         wrapTitle: true,
         showChevron: false,
         trailingIcon: this.selectedModelId === id ? $r('sys.symbol.checkmark') : undefined,
@@ -291,29 +238,25 @@ export struct LlmModelPickerPage {
             GroupedListItemSection({ content: () => {
               this.ModelRows()
             } })
-          } else if (this.showSpinner || this.loadingConnection) {
+          } else if (this.directory.showSpinner || this.loadingConnection) {
             ListItem() {
               ProviderLoadingState({ expand: false })
             }
-          } else if (this.connectionLoadFailed || this.catalogStatus === 'reader_translation_model_catalog_failed') {
+          } else if (this.connectionLoadFailed || this.directory.status === 'reader_translation_model_catalog_failed') {
             ListItem() {
               ProviderErrorState({
                 message: this.connectionLoadFailed
-                  ? $r('app.string.reader_translation_settings_load_failed') : AppStrings.get(this.catalogStatus),
+                  ? $r('app.string.reader_translation_settings_load_failed') : AppStrings.get(this.directory.status),
                 retryLabel: $r('app.string.common_retry'),
                 expand: false,
                 retryAction: () => {
-                  if (this.connectionLoadFailed) {
-                    void this.loadAndFetch()
-                  } else {
-                    void this.fetchCatalog(false)
-                  }
+                  void this.fetchCatalog(false)
                 },
               })
             }
-          } else if (!this.catalogLoading && this.catalogStatus.length > 0 && this.search.keyword.trim().length === 0) {
+          } else if (!this.directory.loading && this.directory.status.length > 0 && this.search.keyword.trim().length === 0) {
             ListItem() {
-              CardEmptyState({ message: AppStrings.get(this.catalogStatus), expand: false })
+              CardEmptyState({ message: AppStrings.get(this.directory.status), expand: false })
             }
           }
           if (this.proposedManualId.length > 0 || this.manualModelIds.length > 0) {

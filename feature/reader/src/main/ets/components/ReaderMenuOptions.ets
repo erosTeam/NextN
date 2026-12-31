@@ -1,12 +1,24 @@
-import { uiMaterial } from '@kit.ArkUI'
+import { UIContext, uiMaterial } from '@kit.ArkUI'
 import { deviceInfo } from '@kit.BasicServicesKit'
-import { AppPrompt } from 'shared'
+import { AppPrompt, ThemeTokens } from 'shared'
 
-// Preserve the native popup's lifecycle and haptic callbacks in either material.
+// Koma 的菜单在弹出前取宿主前景色。原生菜单及其子菜单有独立主题，
+// 直接把动态资源传进去会在弹层内重新解析。
+export function readerMenuTextColor(ui: UIContext, blur: boolean): ResourceColor {
+  if (!blur) return ThemeTokens.TEXT_PRIMARY
+  try {
+    return ui.getHostContext()?.resourceManager.getColorSync($r('sys.color.font_primary').id) ??
+      ThemeTokens.TEXT_PRIMARY
+  } catch {
+    return ThemeTokens.TEXT_PRIMARY
+  }
+}
+
+// 原生菜单和长按菜单共用阅读器偏好，保留调用方的定位、触感和生命周期。
 export function applyReaderMaterial(options: ContextMenuOptions, blur: boolean): void {
   if (deviceInfo.apiAvailable('26.0.0')) {
-    options.systemMaterial = blur ? AppPrompt.surfaceSystemMaterial() : uiMaterial.Material.empty
     options.colorMode = AnchoredColorMode.FOLLOW_TARGET
+    options.systemMaterial = blur ? AppPrompt.surfaceSystemMaterial() : uiMaterial.Material.empty
   }
   if (!blur) {
     options.backgroundBlurStyle = BlurStyle.NONE
@@ -19,7 +31,24 @@ export function readerMenuOptions(options: MenuOptions, blur: boolean): MenuOpti
   return options
 }
 
-// Keep the native information dialog defaults unless the reader explicitly disables blur.
+// 原生堆叠子菜单不会继承父菜单的底板。恢复模糊时也要清除旧的纯色填充。
+export class ReaderSubmenuMaterial implements AttributeModifier<MenuAttribute> {
+  private readonly blur: boolean
+
+  constructor(blur: boolean) {
+    this.blur = blur
+  }
+
+  applyNormalAttribute(menu: MenuAttribute): void {
+    const surface = readerMenuOptions({}, this.blur)
+    menu.backgroundColor(surface.backgroundColor)
+    menu.backgroundBlurStyle(surface.backgroundBlurStyle, surface.backgroundBlurStyleOptions)
+    if (deviceInfo.apiAvailable('26.0.0')) {
+      menu.systemMaterial(surface.systemMaterial)
+    }
+  }
+}
+
 export function applyReaderInformationMaterial(options: AlertDialogParam, blur: boolean): void {
   if (blur) return
   if (deviceInfo.apiAvailable('26.0.0')) options.systemMaterial = uiMaterial.Material.empty

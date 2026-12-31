@@ -5281,6 +5281,34 @@
       "value": "正在导出第 {0} / {1} 项"
     },
     {
+      "name": "download_export_zip",
+      "value": "导出 ZIP"
+    },
+    {
+      "name": "download_export_cbz",
+      "value": "导出 CBZ"
+    },
+    {
+      "name": "download_export_epub",
+      "value": "导出 EPUB"
+    },
+    {
+      "name": "download_export_htmlz",
+      "value": "导出 HTMLZ"
+    },
+    {
+      "name": "download_export_pdf",
+      "value": "导出 PDF"
+    },
+    {
+      "name": "download_export_started",
+      "value": "正在导出"
+    },
+    {
+      "name": "download_export",
+      "value": "导出"
+    },
+    {
       "name": "download_export_selected",
       "value": "导出所选"
     },
@@ -5479,6 +5507,10 @@
     {
       "name": "reader_preset_applied",
       "value": "已套用预设"
+    },
+    {
+      "name": "settings_reader_preferences_save_failed",
+      "value": "无法保存阅读偏好"
     },
     {
       "name": "reader_preset_failed",
@@ -6597,12 +6629,20 @@
       "value": "上一页"
     },
     {
+      "name": "reader_manual_crop_show_frame_short",
+      "value": "显示裁框"
+    },
+    {
       "name": "reader_manual_crop_show_frame",
       "value": "显示裁框"
     },
     {
       "name": "reader_manual_crop_show_original",
       "value": "查看原图"
+    },
+    {
+      "name": "reader_manual_crop_stage_gallery_short",
+      "value": "套用画廊"
     },
     {
       "name": "reader_manual_crop_stage_gallery",
@@ -6699,6 +6739,10 @@
     {
       "name": "settings_row_reader_smart_key_title",
       "value": "智控键翻页"
+    },
+    {
+      "name": "settings_reader_volume_key_reversed_hint",
+      "value": "音量减/加对应上一页/下一页"
     },
     {
       "name": "settings_row_reader_volume_key_behavior_title",

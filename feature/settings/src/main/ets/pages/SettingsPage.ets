@@ -1,3 +1,4 @@
+import { ReaderPreferenceRow } from './ReaderPreferenceRow'
 import { supportsReaderSmartKeyNavigation } from 'shared'
 import { appDateTime } from 'shared'
 import { ReaderContinuationSettingsState } from 'shared'
@@ -214,10 +215,6 @@ export enum SettingsSurface {
  * hierarchy and actions, while the surrounding sections only explain the
  * capability boundary. No setting here implies an unavailable remote action.
  */
-const SCALE_LABELS: string[] = ['reader_scale_fit', 'reader_scale_fill', 'reader_scale_width',
-  'reader_scale_height', 'reader_scale_original', 'reader_scale_smart']
-const START_LABELS: string[] = ['reader_zoom_auto', 'reader_zoom_left', 'reader_zoom_right', 'reader_zoom_center']
-const DOUBLE_TAP_INTERVALS: number[] = [150, 200, 250, 300, 400, 500]
 const LAYOUT_SETTING_KEYS: string[] = [
   'settings_reader_direction',
 ]
@@ -229,10 +226,10 @@ const PAGED_MODE_SETTING_KEYS: string[] = [
   'paged-settings_reader_tap_zone_invert',
   'paged-reader_crop_borders',
   'paged-settings_reader_crop_strength',
+  'reader_manual_crop',
   'paged-settings_reader_page_gap',
   'reader_image_scale_type',
   'reader_zoom_start',
-  'reader_manual_crop',
 ]
 const CONTINUOUS_MODE_SETTING_KEYS: string[] = [
   'continuous-settings_reader_tap_zones',
@@ -260,9 +257,9 @@ const IMAGE_ENHANCEMENT_SETTING_KEYS: string[] = [
 const CONTROLS_SETTING_KEYS: string[] = [
   'settings_reader_auto_page_interval',
   'settings_reader_volume_key',
+  'settings_row_reader_volume_key_behavior_title',
   'reader_double_tap_zoom_title',
   'reader_double_tap_interval_title',
-  'settings_row_reader_volume_key_behavior_title',
   'settings_row_reader_eye_gaze_page_turn_title',
   'settings_row_reader_smart_key_title',
 ]
@@ -3649,7 +3646,7 @@ export struct SettingsPage {
   private ReaderLayoutGroup(favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_layout') })
-      NextNGroupedListSection() {
+      NextNGroupedListSection({ inModal: this.sheetPresentation }) {
         ForEach(this.readerOptionKeys(LAYOUT_SETTING_KEYS, favorite), (key: string, index: number) => {
           if (index > 0) { this.RowDivider() }
           ReaderSettingOption({ settingKey: key, favoriteList: favorite,
@@ -3682,7 +3679,7 @@ export struct SettingsPage {
   private ReaderPagedModeGroup(favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_paged_mode') })
-      NextNGroupedListSection() {
+      NextNGroupedListSection({ inModal: this.sheetPresentation }) {
         ForEach(this.readerOptionKeys(PAGED_MODE_SETTING_KEYS, favorite), (key: string, index: number) => {
           if (index > 0) { this.RowDivider() }
           ReaderSettingOption({ settingKey: key, favoriteList: favorite,
@@ -3806,13 +3803,12 @@ export struct SettingsPage {
       })
     } else if (key === 'paged-settings_reader_page_gap') {
       this.GapRow(false)
-    } else if (key === 'reader_image_scale_type') {
-      this.ReaderChoice(key, SCALE_LABELS, (): number => this.readerPresentation.imageScaleType, (selected: number): void => {
-        this.updateReaderOption((value: NhReaderPresentation): void => { value.imageScaleType = selected })
-      })
-    } else if (key === 'reader_zoom_start') {
-      this.ReaderChoice(key, START_LABELS, (): number => this.readerPresentation.zoomStart, (selected: number): void => {
-        this.updateReaderOption((value: NhReaderPresentation): void => { value.zoomStart = selected })
+    } else if (key === 'reader_image_scale_type' || key === 'reader_zoom_start') {
+      ReaderPreferenceRow({
+        setting: key,
+        preferences: this.readerPresentation,
+        gallery: this.gallerySettings,
+        onFailure: (): void => { this.readerWriteFailed() },
       })
     } else if (key === 'reader_manual_crop') {
       NextNListRow({ title: AppStrings.get(key), onAction: (): void => { this.gallerySettings?.openManualCrop?.() } })
@@ -3823,7 +3819,7 @@ export struct SettingsPage {
   private ReaderContinuousModeGroup(favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_continuous_mode') })
-      NextNGroupedListSection() {
+      NextNGroupedListSection({ inModal: this.sheetPresentation }) {
         ForEach(this.readerOptionKeys(CONTINUOUS_MODE_SETTING_KEYS, favorite), (key: string, index: number) => {
           if (index > 0) { this.RowDivider() }
           ReaderSettingOption({ settingKey: key, favoriteList: favorite,
@@ -3919,7 +3915,7 @@ export struct SettingsPage {
   private ReaderDisplayGroup(favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_display') })
-      NextNGroupedListSection() {
+      NextNGroupedListSection({ inModal: this.sheetPresentation }) {
         ForEach(this.readerOptionKeys(DISPLAY_SETTING_KEYS, favorite), (key: string, index: number) => {
           if (index > 0) { this.RowDivider() }
           ReaderSettingOption({ settingKey: key, favoriteList: favorite,
@@ -3995,8 +3991,11 @@ export struct SettingsPage {
         },
       })
     } else if (key === 'reader_control_blur') {
-      this.ReaderSwitch(key, (): boolean => this.readerPresentation.readerControlBlur, (checked: boolean): void => {
-        this.updateReaderOption((value: NhReaderPresentation): void => { value.readerControlBlur = checked })
+      ReaderPreferenceRow({
+        setting: key,
+        preferences: this.readerPresentation,
+        gallery: this.gallerySettings,
+        onFailure: (): void => { this.readerWriteFailed() },
       })
     }
   }
@@ -4005,7 +4004,7 @@ export struct SettingsPage {
   private ReaderEnhancementGroup(favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_image_enhancement') })
-      NextNGroupedListSection() {
+      NextNGroupedListSection({ inModal: this.sheetPresentation }) {
         ForEach(this.readerOptionKeys(IMAGE_ENHANCEMENT_SETTING_KEYS, favorite), (key: string, index: number) => {
           if (index > 0) { this.RowDivider() }
           ReaderSettingOption({ settingKey: key, favoriteList: favorite,
@@ -4091,16 +4090,16 @@ export struct SettingsPage {
   }
 
   @Builder
-  private ReaderControlsGroup(favorite: boolean = false) {
+  private ReaderActionGroup(keys: string[], title: string, favorite: boolean = false) {
     Column({ space: ThemeTokens.SPACE_XS }) {
-      NextNSectionHeader({ title: AppStrings.get('settings_reader_group_controls') })
-      NextNGroupedListSection() {
-        ForEach(this.readerOptionKeys(CONTROLS_SETTING_KEYS, favorite), (key: string, index: number) => {
+      NextNSectionHeader({ title: AppStrings.get(title) })
+      NextNGroupedListSection({ inModal: this.sheetPresentation }) {
+        ForEach(this.readerOptionKeys(keys, favorite), (key: string, index: number) => {
           if (index > 0) { this.RowDivider() }
           ReaderSettingOption({ settingKey: key, favoriteList: favorite,
             longPressEnabled: this.gallerySettings !== null,
             onFavorite: (id: string): void => { this.toggleFavorite(id) } }) {
-            this.ReaderControlsOption(key)
+            this.ReaderActionOption(key)
           }
         }, (key: string): string => key)
       }
@@ -4108,7 +4107,7 @@ export struct SettingsPage {
   }
 
   @Builder
-  private ReaderControlsOption(key: string) {
+  private ReaderActionOption(key: string) {
     if (key === 'settings_reader_auto_page_interval') {
       NextNListRow({
         title: AppStrings.get('settings_reader_auto_advance_interval'),
@@ -4125,7 +4124,8 @@ export struct SettingsPage {
     } else if (key === 'settings_reader_volume_key') {
       NextNListRow({
         title: AppStrings.get('settings_reader_volume_keys_turn_pages'),
-        subtitle: AppStrings.get('settings_reader_volume_keys_turn_pages_hint'),
+        subtitle: AppStrings.get(this.readerPresentation.volumeKeyReverse ?
+          'settings_reader_volume_key_reversed_hint' : 'settings_reader_volume_keys_turn_pages_hint'),
         subtitleMaxLines: 3,
         hasSwitch: true,
         checked: this.readerPresentation.volumeKeyTurn,
@@ -4140,26 +4140,24 @@ export struct SettingsPage {
           this.saveReaderVolumeKeyTurn(value)
         },
       })
-    } else if (key === 'reader_double_tap_zoom_title') {
-      this.ReaderSwitch(key, (): boolean => this.readerPresentation.doubleTapZoomEnabled, (checked: boolean): void => {
-        this.updateReaderOption((value: NhReaderPresentation): void => { value.doubleTapZoomEnabled = checked })
+    } else if (key === 'settings_reader_preload_pages') {
+      NextNListRow({
+        title: AppStrings.get('settings_reader_preload_pages'),
+        trailingText: this.readerPreloadLabel(),
+        trailingDropdown: true,
+        dropdownMenuEnabled: true,
+        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
+          this.ReaderPreloadMenu(select)
+        },
+        accessibilityLabel: AppStrings.format('settings_reader_preload_pages_a11y', [this.readerPreloadLabel()]),
       })
-    } else if (key === 'reader_double_tap_interval_title') {
-      this.ReaderChoice(key, [], (): number => this.readerPresentation.doubleTapIntervalMs, (selected: number): void => {
-        this.updateReaderOption((value: NhReaderPresentation): void => { value.doubleTapIntervalMs = selected })
+    } else {
+      ReaderPreferenceRow({
+        setting: key,
+        preferences: this.readerPresentation,
+        gallery: this.gallerySettings,
+        onFailure: (): void => { this.readerWriteFailed() },
       })
-    } else if (key === 'settings_row_reader_volume_key_behavior_title') {
-      this.ReaderSwitch(key, (): boolean => this.readerPresentation.volumeKeyReverse, (checked: boolean): void => {
-        this.updateReaderOption((value: NhReaderPresentation): void => { value.volumeKeyReverse = checked })
-      }, '', (): boolean => this.readerPresentation.volumeKeyTurn)
-    } else if (key === 'settings_row_reader_eye_gaze_page_turn_title') {
-      this.ReaderSwitch(key, (): boolean => this.readerPresentation.eyeGazePageTurn, (checked: boolean): void => {
-        this.updateReaderOption((value: NhReaderPresentation): void => { value.eyeGazePageTurn = checked })
-      }, 'settings_row_reader_eye_gaze_page_turn_detail')
-    } else if (key === 'settings_row_reader_smart_key_title') {
-      this.ReaderSwitch(key, (): boolean => this.readerPresentation.smartKeyPageTurn, (checked: boolean): void => {
-        this.updateReaderOption((value: NhReaderPresentation): void => { value.smartKeyPageTurn = checked })
-      }, 'settings_row_reader_smart_key_detail')
     }
   }
 
@@ -4167,7 +4165,7 @@ export struct SettingsPage {
   private ReaderImplementationGroup() {
     Column({ space: ThemeTokens.SPACE_XS }) {
       NextNSectionHeader({ title: AppStrings.get('settings_reader_group_implementation') })
-      NextNGroupedListSection({ accessibilityId: 'nextn-reader-implementation-group' }) {
+      NextNGroupedListSection({ inModal: this.sheetPresentation, accessibilityId: 'nextn-reader-implementation-group' }) {
         SettingsChoiceRow({
           title: AppStrings.get('settings_reader_backend'),
           value: this.readerPresentation.readerImplementation,
@@ -4188,84 +4186,8 @@ export struct SettingsPage {
     }
   }
 
-  @Builder
-  private ReaderLoadingGroup(favorite: boolean = false) {
-    Column({ space: ThemeTokens.SPACE_XS }) {
-      NextNSectionHeader({ title: AppStrings.get('settings_reader_group_loading') })
-      NextNGroupedListSection() {
-        ForEach(this.readerOptionKeys(LOADING_SETTING_KEYS, favorite), (key: string, index: number) => {
-          if (index > 0) { this.RowDivider() }
-          ReaderSettingOption({ settingKey: key, favoriteList: favorite,
-            longPressEnabled: this.gallerySettings !== null,
-            onFavorite: (id: string): void => { this.toggleFavorite(id) } }) {
-            this.ReaderLoadingOption(key)
-          }
-        }, (key: string): string => key)
-      }
-    }
-  }
-
-  @Builder
-  private ReaderLoadingOption(key: string) {
-    if (key === 'settings_reader_preload_pages') {
-      NextNListRow({
-        title: AppStrings.get('settings_reader_preload_pages'),
-        trailingText: this.readerPreloadLabel(),
-        trailingDropdown: true,
-        dropdownMenuEnabled: true,
-        dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-          this.ReaderPreloadMenu(select)
-        },
-        accessibilityLabel: AppStrings.format('settings_reader_preload_pages_a11y', [this.readerPreloadLabel()]),
-      })
-    } else if (key === 'reader_preload_wifi_title') {
-      this.ReaderSwitch(key, (): boolean => this.readerPresentation.preloadWifiOnly, (checked: boolean): void => {
-        this.updateReaderOption((value: NhReaderPresentation): void => { value.preloadWifiOnly = checked })
-      }, 'reader_preload_wifi_detail')
-    }
-  }
-
-  /** Shared content for the routed Settings surface and the Reader-owned sheet. */
   private readerWriteFailed(): void {
-    this.getUIContext().getPromptAction().showToast({ message: AppStrings.get('reader_preset_failed') })
-  }
-
-  private updateReaderOption(change: (value: NhReaderPresentation) => void): void {
-    ReaderPresentationService.setExtra(this.context(), this.gallerySettings, change)
-      .catch((): void => { this.readerWriteFailed() })
-  }
-
-  // @Builder 的普通值参数只保留建行时的值。控件、菜单和事件都要读同一份实时状态，
-  // 包括跟随全局后的回填，以及音量翻页开关对反转行的即时影响。
-  @Builder
-  private ReaderSwitch(key: string, checkedNow: () => boolean, change: (checked: boolean) => void,
-    detail: string = '', available: () => boolean = (): boolean => true) {
-    NextNListRow({ title: AppStrings.get(key), subtitle: detail ? AppStrings.get(detail) : '',
-      subtitleMaxLines: 3, checked: checkedNow(), hasSwitch: true, isEnabled: available(), showChevron: false,
-      onAction: (): void => { if (available()) change(!checkedNow()) },
-      onSwitchChange: (checked: boolean): void => { if (available() && checkedNow() !== checked) change(checked) } })
-  }
-
-  @Builder
-  private ReaderChoiceMenu(labels: string[], current: () => number, change: (value: number) => void,
-    select: (action: () => void) => void) {
-    Menu() {
-      ForEach(labels.length ? labels.map((_label: string, i: number): number => i + 1) : DOUBLE_TAP_INTERVALS,
-        (value: number) => {
-          MenuItem({ content: labels.length ? AppStrings.get(labels[value - 1]) : value + ' ms',
-            symbolEndIcon: current() === value ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined })
-            .onClick((): void => { select((): void => { if (current() !== value) change(value) }) })
-        }, (value: number): string => value.toString())
-    }
-  }
-
-  @Builder
-  private ReaderChoice(key: string, labels: string[], current: () => number, change: (value: number) => void) {
-    NextNListRow({ title: AppStrings.get(key), trailingDropdown: true, dropdownMenuEnabled: true,
-      trailingText: labels.length ? AppStrings.get(labels[current() - 1]) : current() + ' ms',
-      dropdownMenuBuilder: (select: (action: () => void) => void): void => {
-        this.ReaderChoiceMenu(labels, current, change, select)
-      } })
+    this.toast(AppStrings.get('settings_reader_preferences_save_failed'))
   }
 
   private readerOptionKeys(keys: string[], favorite: boolean): string[] {
@@ -4380,14 +4302,14 @@ export struct SettingsPage {
       ListItem() { this.ReaderEnhancementGroup(true) }
     }
     if (this.readerOptionKeys(CONTROLS_SETTING_KEYS, true).length > 0) {
-      ListItem() { this.ReaderControlsGroup(true) }
+      ListItem() { this.ReaderActionGroup(CONTROLS_SETTING_KEYS, 'settings_reader_group_controls', true) }
     }
     if (this.readerOptionKeys(LOADING_SETTING_KEYS, true).length > 0) {
-      ListItem() { this.ReaderLoadingGroup(true) }
+      ListItem() { this.ReaderActionGroup(LOADING_SETTING_KEYS, 'settings_reader_group_loading', true) }
     }
     ForEach(READER_INDICATOR_OPTIONS, (option: ReaderIndicatorOption) => {
       if (this.gallerySettings?.favoriteKeys.includes(option.rowKey)) {
-        ListItem() { NextNGroupedListSection() { this.IndicatorRow(option, true) } }
+        ListItem() { NextNGroupedListSection({ inModal: this.sheetPresentation }) { this.IndicatorRow(option, true) } }
       }
     })
     ListItem() {
@@ -4401,7 +4323,7 @@ export struct SettingsPage {
   private ModeSettingsListItems() {
     if (this.gallerySettings) {
       ListItem() {
-        NextNGroupedListSection() {
+        NextNGroupedListSection({ inModal: this.sheetPresentation }) {
           NextNListRow({ title: AppStrings.get('reader_series_override_reset'),
             subtitle: AppStrings.get(this.gallerySettings?.hasOverrides ?
               'reader_series_override_different' : 'reader_series_override_inherited'),
@@ -4413,7 +4335,7 @@ export struct SettingsPage {
       ListItem() { ReaderPresetPanel({ gallery: this.gallerySettings }) }
     } else if (!this.sheetPresentation) {
       ListItem() {
-        NextNGroupedListSection() {
+        NextNGroupedListSection({ inModal: this.sheetPresentation }) {
           NextNListRow({ title: AppStrings.get('reader_presets'),
             trailingText: this.presetCount < 0 ? '' : this.presetCount === 0 ?
               AppStrings.get('reader_preset_none') : String(this.presetCount),
@@ -4439,7 +4361,7 @@ export struct SettingsPage {
   @Builder
   private GeneralSettingsListItems() {
     ListItem() {
-      NextNGroupedListSection() {
+      NextNGroupedListSection({ inModal: this.sheetPresentation }) {
         NextNListRow({ title: AppStrings.get('reader_continuation'), subtitle: AppStrings.get('reader_continuation_hint'),
           hasSwitch: true, checked: this.continuation.enabled, showChevron: false,
           onAction: (): void => { this.updateContinuation(!this.continuation.enabled) },
@@ -4454,7 +4376,7 @@ export struct SettingsPage {
     ListItem() {
       Column({ space: ThemeTokens.SPACE_XS }) {
         NextNSectionHeader({ title: AppStrings.get('settings_reader_group_indicators') })
-        NextNGroupedListSection() {
+        NextNGroupedListSection({ inModal: this.sheetPresentation }) {
           ForEach(READER_INDICATOR_OPTIONS, (option: ReaderIndicatorOption, index: number) => {
             if (index > 0) { this.RowDivider() }
             this.IndicatorRow(option, false)
@@ -4466,10 +4388,10 @@ export struct SettingsPage {
       this.ReaderEnhancementGroup()
     }
     ListItem() {
-      this.ReaderControlsGroup()
+      this.ReaderActionGroup(CONTROLS_SETTING_KEYS, 'settings_reader_group_controls')
     }
     ListItem() {
-      this.ReaderLoadingGroup()
+      this.ReaderActionGroup(LOADING_SETTING_KEYS, 'settings_reader_group_loading')
     }
     ListItem() {
       this.ReaderImplementationGroup()

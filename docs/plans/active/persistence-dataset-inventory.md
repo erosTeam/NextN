@@ -196,6 +196,7 @@ backup. Cache/output exclusions are intentional, not omissions.
 | --- | --- | --- | --- | --- |
 | `entry/src/ohosTest/ets/test/ReaderProductionBackendTrial.test.ets` | temporary | excluded | excluded | Test-only Reader state snapshot in the app cache directory |
 | `feature/reader/src/main/ets/lab/NextNReaderLabAdapter.ets` | temporary | excluded | excluded | Lab fixture staging files |
+| `feature/reader/src/main/ets/lab/NextNReaderLabPage.ets` | temporary | excluded | excluded | Temporary staging files read when copying a page image to the local pasteboard |
 | `shared/src/main/ets/diagnostics/DiagnosticsLogFileSink.ets` | diagnostics | excluded | excluded | Device-local logs |
 | `shared/src/main/ets/services/ComicLocalVisualBackend.ets` | temporary | excluded | excluded | Derived work files |
 | `shared/src/main/ets/services/ComicRenderedPageRepository.ets` | cache | excluded | excluded | Regenerable rendered pages |

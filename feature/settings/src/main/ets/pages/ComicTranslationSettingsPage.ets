@@ -45,6 +45,8 @@ import {
   MangaTranslatorUiAccountStore,
   MangaTranslatorUiSessionService,
   MangaTranslatorUiWholePageBackend,
+  ProviderErrorState,
+  ProviderLoadingState,
   SecondaryListScaffold,
   SectionHeader,
   SettingsTextField,
@@ -111,6 +113,9 @@ export struct ComicTranslationSettingsPage {
   @Local private toriiLiveEvaluationRunning: boolean = false;
   @Local private toriiLiveEvaluationReport: ToriiWholePageLiveEvaluationReport | null = null;
   @Local private visualSettingsLoaded: boolean = false;
+  @Local private visualLoadFailed: boolean = false;
+  private editorRevision: number = 0;
+  private saveRevision: number = 0;
   @Local private localDetectorInstalled: boolean = false;
   @Local private localDetectorBusy: boolean = false;
   @Local private guideShown: boolean = false;
@@ -127,9 +132,10 @@ export struct ComicTranslationSettingsPage {
   }
 
   aboutToDisappear(): void {
-    if (this.visualSettingsLoaded) {
+    if (this.visualSettingsLoaded && !this.configBusy) {
       void this.persistVisualSettings(false)
     }
+    this.editorRevision++
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET)
   }
 
@@ -138,19 +144,38 @@ export struct ComicTranslationSettingsPage {
   }
 
   private async loadVisualSettings(): Promise<void> {
+    const revision = ++this.editorRevision
+    const context = this.ctx()
+    this.visualLoadFailed = false
+    this.visualSettingsLoaded = false
+    this.selfHostedChecking = false
+    this.koharuChecking = false
+    this.toriiCreditsRefreshing = false
+    this.liveEvaluationRunning = false
+    this.toriiLiveEvaluationRunning = false
     try {
+      if (this.llmSources.loading || this.llmSources.loadFailed) {
+        await LlmSourceProfileRepository.restore(context)
+        if (this.llmSources.loadFailed) {
+          throw new Error('LLM source restore failed')
+        }
+      }
       const configs: ComicTranslationConfigurationsSnapshot =
-        await ComicTranslationConfigurations.load(this.ctx())
-      this.configSnapshot = configs
+        await ComicTranslationConfigurations.load(context)
       const snapshot: ComicVisualProviderSettingsSnapshot =
-        await ComicVisualProviderSettings.load(this.ctx())
+        await ComicVisualProviderSettings.load(context)
       const credential: ToriiWholePageCredential =
-        await ToriiWholePageSecretStore.read(this.ctx())
+        await ToriiWholePageSecretStore.read(context)
       const selfHostedSettings: MangaWebSettingsSnapshot =
-        await MangaWebSettings.load(this.ctx())
+        await MangaWebSettings.load(context)
       const selfHostedAccount: MangaTranslatorUiAccount =
-        await MangaTranslatorUiAccountStore.read(this.ctx())
-      const koharuToken: string = await ComicVisualProviderSettings.readKoharuToken(this.ctx())
+        await MangaTranslatorUiAccountStore.read(context)
+      const koharuToken: string = await ComicVisualProviderSettings.readKoharuToken(context)
+      const credits = await ToriiCreditsService.cached(context, credential.toriiApiKey)
+      if (this.editorRevision !== revision) {
+        return
+      }
+      this.configSnapshot = configs
       this.visualRoute = snapshot.route
       this.sourceLanguageDraft = snapshot.sourceLanguage
       this.targetLanguageDraft = snapshot.targetLanguage
@@ -170,10 +195,7 @@ export struct ComicTranslationSettingsPage {
         snapshot.targetLanguage,
       )
       this.toriiApiKeyDraft = credential.toriiApiKey
-      this.toriiCredits = await ToriiCreditsService.cached(
-        this.ctx(),
-        credential.toriiApiKey,
-      )
+      this.toriiCredits = credits
       this.liveEvaluationReport = null
       this.toriiLiveEvaluationReport = null
       this.visualSettingsLoaded = true
@@ -181,13 +203,15 @@ export struct ComicTranslationSettingsPage {
         this.refreshToriiCredits()
       }
     } catch (error) {
-      this.visualSettingsLoaded = false
+      if (this.editorRevision !== revision) {
+        return
+      }
+      this.visualLoadFailed = true
       ComicTranslationDiagnosticLogger.warn(
         'comic-translation',
         'visual_settings_load_failed',
         (error as Error).message,
       )
-      this.toast($r('app.string.comic_torii_save_failed', (error as Error).message))
     }
   }
 
@@ -205,76 +229,54 @@ export struct ComicTranslationSettingsPage {
     snapshot.toriiModelId = this.toriiModelId
     snapshot.toriiFontId = this.toriiFontId
     snapshot.koharuUrl = this.koharuUrlDraft.trim()
-    const credential: ToriiWholePageCredential = new ToriiWholePageCredential()
-    credential.toriiApiKey = this.toriiApiKeyDraft.trim()
+    // Capture the complete editor before the first await. Completion of an older
+    // save must not clear a newer edit or move credentials to a different profile.
+    const revision = this.editorRevision
+    const request = ++this.saveRevision
+    const torii = this.toriiApiKeyDraft
+    const address = this.selfHostedUrlDraft
+    const username = this.selfHostedUsernameDraft
+    const password = this.selfHostedPasswordDraft
+    const web = this.selfHostedUrlDirty ? new MangaWebSettingsSnapshot() : undefined
+    if (web) {
+      web.baseUrl = address.trim()
+    }
+    const changingAccount = this.selfHostedCredentialDirty
     try {
-      await ComicTranslationConfigurations.load(this.ctx())
-      await ComicVisualProviderSettings.save(this.ctx(), snapshot)
-      await ComicVisualProviderSettings.saveKoharuToken(this.ctx(), this.koharuTokenDraft)
-      await ToriiWholePageSecretStore.save(this.ctx(), credential)
-      this.toriiApiKeyDraft = credential.toriiApiKey
+      const account = changingAccount ? this.selfHostedDraftAccount() : undefined
+      const saved = await ComicTranslationConfigurations.saveActive(
+        this.ctx(), this.configSnapshot.activeId, snapshot, this.koharuTokenDraft, torii, web, account,
+      )
+      if (account) {
+        MangaTranslatorUiSessionService.clearCachedSessions()
+      }
+      if (this.editorRevision !== revision || this.saveRevision !== request) {
+        return false
+      }
+      this.configSnapshot = saved
+      if (this.toriiApiKeyDraft === torii) {
+        this.toriiApiKeyDraft = torii.trim()
+      }
+      if (web && this.selfHostedUrlDraft === address) {
+        this.selfHostedUrlDraft = saved.active().selfHostedUrl
+        this.selfHostedUrlDirty = false
+      }
+      if (account && this.selfHostedUsernameDraft === username && this.selfHostedPasswordDraft === password) {
+        this.selfHostedUsernameDraft = account.username
+        this.selfHostedPasswordDraft = account.password
+        this.selfHostedCredentialDirty = false
+      }
+      return true
     } catch (error) {
       ComicTranslationDiagnosticLogger.warn(
         'comic-translation',
         'visual_settings_save_failed',
         (error as Error).message,
       )
-      if (showFailureToast) {
-        this.toast($r('app.string.comic_torii_save_failed', (error as Error).message))
-      }
-      return false
-    }
-    if (!await this.persistSelfHostedDrafts(showFailureToast)) {
-      return false
-    }
-    try {
-      await ComicTranslationConfigurations.syncActive(this.ctx())
-      this.configSnapshot = await ComicTranslationConfigurations.load(this.ctx())
-    } catch (error) {
-      ComicTranslationDiagnosticLogger.warn(
-        'comic-translation',
-        'visual_settings_sync_failed',
-        (error as Error).message,
-      )
-      if (showFailureToast) {
-        this.toast($r('app.string.comic_torii_save_failed', (error as Error).message))
-      }
-      return false
-    }
-    return true
-  }
-
-  private async persistSelfHostedDrafts(showFailureToast: boolean): Promise<boolean> {
-    if (!this.visualSettingsLoaded ||
-      (!this.selfHostedUrlDirty && !this.selfHostedCredentialDirty)) {
-      return true
-    }
-    try {
-      const snapshot: MangaWebSettingsSnapshot =
-        new MangaWebSettingsSnapshot()
-      snapshot.baseUrl = this.selfHostedUrlDraft.trim()
-      await MangaWebSettings.save(this.ctx(), snapshot)
-      if (this.selfHostedCredentialDirty) {
-        const account: MangaTranslatorUiAccount = this.selfHostedDraftAccount()
-        await MangaTranslatorUiAccountStore.save(this.ctx(), account)
-        MangaTranslatorUiSessionService.clearCachedSessions()
-        this.selfHostedUsernameDraft = account.username
-        this.selfHostedPasswordDraft = account.password
-      }
-      this.selfHostedUrlDirty = false
-      this.selfHostedCredentialDirty = false
-      const stored: MangaWebSettingsSnapshot =
-        await MangaWebSettings.load(this.ctx())
-      this.selfHostedUrlDraft = stored.baseUrl
-      return true
-    } catch (error) {
-      ComicTranslationDiagnosticLogger.warn(
-        'comic-translation',
-        'render_service_save_failed',
-        (error as Error).message,
-      )
-      if (showFailureToast) {
-        this.toast($r('app.string.comic_render_service_save_failed', (error as Error).message))
+      if (showFailureToast && this.editorRevision === revision && this.saveRevision === request) {
+        this.toast(web || changingAccount
+          ? $r('app.string.comic_render_service_save_failed', (error as Error).message)
+          : $r('app.string.comic_torii_save_failed', (error as Error).message))
       }
       return false
     }
@@ -410,10 +412,10 @@ export struct ComicTranslationSettingsPage {
     }
     this.configBusy = true
     try {
-      if (this.visualSettingsLoaded && !(await this.persistVisualSettings(true))) {
+      if (!await this.persistVisualSettings(true)) {
         return
       }
-      this.configSnapshot = await ComicTranslationConfigurations.switchTo(this.ctx(), targetId)
+      await ComicTranslationConfigurations.switchTo(this.ctx(), targetId)
       this.liveEvaluationReport = null
       this.toriiLiveEvaluationReport = null
       this.koharuStatus = ''
@@ -445,10 +447,10 @@ export struct ComicTranslationSettingsPage {
     this.configBusy = true
     try {
       if (this.configNameCreating) {
-        if (this.visualSettingsLoaded && !(await this.persistVisualSettings(true))) {
+        if (!await this.persistVisualSettings(true)) {
           return
         }
-        this.configSnapshot = await ComicTranslationConfigurations.create(this.ctx(), name)
+        await ComicTranslationConfigurations.create(this.ctx(), name)
         this.liveEvaluationReport = null
         this.toriiLiveEvaluationReport = null
         this.koharuStatus = ''
@@ -495,7 +497,7 @@ export struct ComicTranslationSettingsPage {
     }
     this.configBusy = true
     try {
-      this.configSnapshot = await ComicTranslationConfigurations.remove(this.ctx(), id)
+      await ComicTranslationConfigurations.remove(this.ctx(), id)
       this.liveEvaluationReport = null
       this.toriiLiveEvaluationReport = null
       this.koharuStatus = ''
@@ -602,62 +604,67 @@ export struct ComicTranslationSettingsPage {
   }
 
   private async checkSelfHostedConnection(): Promise<void> {
-    if (this.selfHostedChecking || this.selfHostedUrlDraft.trim().length === 0 ||
-      this.selfHostedUsernameDraft.length === 0 || this.selfHostedPasswordDraft.length === 0) {
+    if (this.selfHostedChecking || !this.selfHostedUrlDraft.trim() ||
+      !this.selfHostedUsernameDraft.trim() || !this.selfHostedPasswordDraft) {
       return
     }
-    if (!await this.persistVisualSettings(true)) {
-      return
-    }
+    const revision = this.editorRevision
     this.selfHostedChecking = true
-    this.selfHostedStatus = AppStrings.get('comic_render_service_check_running')
     try {
-      const backend: MangaTranslatorUiWholePageBackend = new MangaTranslatorUiWholePageBackend(
-        this.ctx(),
-        this.selfHostedUrlDraft.trim(),
-        this.selfHostedUsernameDraft.trim(),
-        this.selfHostedPasswordDraft,
-      )
+      if (!await this.persistVisualSettings(true) || !this.selfHostedChecking ||
+        this.selfHostedUrlDirty || this.selfHostedCredentialDirty ||
+        this.visualRoute !== COMIC_VISUAL_ROUTE_MANGA_WEB) {
+        return
+      }
+      const url = this.selfHostedUrlDraft.trim()
+      const user = this.selfHostedUsernameDraft.trim()
+      const password = this.selfHostedPasswordDraft
+      this.selfHostedStatus = AppStrings.get('comic_render_service_check_running')
+      const backend = new MangaTranslatorUiWholePageBackend(this.ctx(), url, user, password)
       await backend.checkConnection()
-      this.selfHostedStatus = AppStrings.get('comic_render_service_check_success')
+      if (revision === this.editorRevision && this.selfHostedStatus.length > 0) {
+        this.selfHostedStatus = AppStrings.get('comic_render_service_check_success')
+      }
     } catch (error) {
-      ComicTranslationDiagnosticLogger.warn(
-        'comic-translation',
-        'render_service_check_failed',
-        (error as Error).message,
-      )
-      this.selfHostedStatus = AppStrings.get('comic_render_service_check_failed')
+      ComicTranslationDiagnosticLogger.warn('comic-translation', 'render_service_check_failed', (error as Error).message)
+      if (revision === this.editorRevision && this.selfHostedStatus.length > 0) {
+        this.selfHostedStatus = AppStrings.get('comic_render_service_check_failed')
+      }
     } finally {
-      this.selfHostedChecking = false
+      if (revision === this.editorRevision) {
+        this.selfHostedChecking = false
+      }
     }
   }
 
   private async checkKoharuConnection(): Promise<void> {
-    if (this.koharuChecking || this.koharuUrlDraft.trim().length === 0) {
+    const url = this.koharuUrlDraft.trim()
+    const token = this.koharuTokenDraft.trim()
+    if (this.koharuChecking || !url) {
       return
     }
-    if (!await this.persistVisualSettings(true)) {
-      return
-    }
+    const revision = this.editorRevision
     this.koharuChecking = true
-    this.koharuStatus = AppStrings.get('comic_koharu_checking')
     try {
-      const backend: KoharuWholePageRenderBackend = new KoharuWholePageRenderBackend(
-        this.ctx(),
-        this.koharuUrlDraft.trim(),
-        this.koharuTokenDraft.trim(),
-      )
+      if (!await this.persistVisualSettings(true) || this.visualRoute !== COMIC_VISUAL_ROUTE_KOHARU ||
+        this.koharuUrlDraft.trim() !== url || this.koharuTokenDraft.trim() !== token) {
+        return
+      }
+      this.koharuStatus = AppStrings.get('comic_koharu_checking')
+      const backend = new KoharuWholePageRenderBackend(this.ctx(), url, token)
       await backend.checkConnection()
-      this.koharuStatus = AppStrings.get('comic_koharu_check_success')
+      if (revision === this.editorRevision && this.koharuStatus.length > 0) {
+        this.koharuStatus = AppStrings.get('comic_koharu_check_success')
+      }
     } catch (error) {
-      ComicTranslationDiagnosticLogger.warn(
-        'comic-translation',
-        'koharu_connection_failed',
-        (error as Error).message,
-      )
-      this.koharuStatus = AppStrings.get('comic_render_service_check_failed')
+      ComicTranslationDiagnosticLogger.warn('comic-translation', 'koharu_connection_failed', (error as Error).message)
+      if (revision === this.editorRevision && this.koharuStatus.length > 0) {
+        this.koharuStatus = AppStrings.get('comic_render_service_check_failed')
+      }
     } finally {
-      this.koharuChecking = false
+      if (revision === this.editorRevision) {
+        this.koharuChecking = false
+      }
     }
   }
 
@@ -810,10 +817,11 @@ export struct ComicTranslationSettingsPage {
     if (apiKey.length === 0 || this.toriiCreditsRefreshing) {
       return
     }
+    const revision = this.editorRevision
     this.toriiCreditsRefreshing = true
     ToriiCreditsService.fetch(apiKey)
       .then((snapshot: ToriiCreditsSnapshot): Promise<void> => {
-        if (this.toriiApiKeyDraft.trim() !== apiKey) {
+        if (revision !== this.editorRevision || this.toriiApiKeyDraft.trim() !== apiKey) {
           return Promise.resolve()
         }
         this.toriiCredits = snapshot
@@ -825,12 +833,14 @@ export struct ComicTranslationSettingsPage {
           'torii_credits_failed',
           error.message,
         )
-        if (this.toriiApiKeyDraft.trim() === apiKey) {
+        if (revision === this.editorRevision && this.toriiApiKeyDraft.trim() === apiKey) {
           this.toast($r('app.string.comic_torii_credits_failed'))
         }
       })
       .finally(() => {
-        this.toriiCreditsRefreshing = false
+        if (revision === this.editorRevision) {
+          this.toriiCreditsRefreshing = false
+        }
       })
   }
 
@@ -901,6 +911,8 @@ export struct ComicTranslationSettingsPage {
     if (this.toriiLiveEvaluationRunning || !this.toriiReady()) {
       return
     }
+    const revision = this.editorRevision
+    const key = this.toriiApiKeyDraft.trim()
     this.toriiLiveEvaluationRunning = true
     this.toriiLiveEvaluationReport = null
     try {
@@ -909,6 +921,10 @@ export struct ComicTranslationSettingsPage {
       }
       const report: ToriiWholePageLiveEvaluationReport =
         await ToriiWholePageLiveEvaluationService.run(this.ctx())
+      if (revision !== this.editorRevision || this.visualRoute !== COMIC_VISUAL_ROUTE_TORII ||
+        key !== this.toriiApiKeyDraft.trim()) {
+        return
+      }
       this.toriiLiveEvaluationReport = report
       this.refreshToriiCredits()
       if (report.passed()) {
@@ -925,9 +941,13 @@ export struct ComicTranslationSettingsPage {
         'torii_live_evaluation_failed',
         (error as Error).message,
       )
-      this.toast($r('app.string.comic_translation_live_evaluation_not_passed'))
+      if (revision === this.editorRevision) {
+        this.toast($r('app.string.comic_translation_live_evaluation_not_passed'))
+      }
     } finally {
-      this.toriiLiveEvaluationRunning = false
+      if (revision === this.editorRevision) {
+        this.toriiLiveEvaluationRunning = false
+      }
     }
   }
 
@@ -1017,6 +1037,33 @@ export struct ComicTranslationSettingsPage {
       : reasoningEffort
   }
 
+  private async saveModelBinding(
+    binding: LlmConsumerBinding,
+    selected?: LlmSourceProfile,
+  ): Promise<boolean> {
+    if (!this.visualSettingsLoaded || this.configBusy) {
+      return false
+    }
+    const revision = this.editorRevision
+    try {
+      const saved = await ComicTranslationConfigurations.saveActiveBinding(
+        this.ctx(), this.configSnapshot.activeId, binding, selected,
+      )
+      if (revision !== this.editorRevision) {
+        return false
+      }
+      this.configSnapshot = saved
+      this.liveEvaluationReport = null
+      this.toriiLiveEvaluationReport = null
+      return true
+    } catch (error) {
+      if (revision === this.editorRevision) {
+        this.toast($r('app.string.llm_binding_save_failed', (error as Error).message))
+      }
+      return false
+    }
+  }
+
   private selectSource(sourceProfileId: string): void {
     if (sourceProfileId === this.currentBinding().sourceProfileId) {
       return
@@ -1029,11 +1076,7 @@ export struct ComicTranslationSettingsPage {
     binding.sourceProfileId = sourceProfileId
     binding.modelId = ''
     binding.reasoningEffort = this.currentBinding().reasoningEffort
-    LlmSourceProfileRepository.saveBinding(this.ctx(), binding)
-      .then(() => this.persistVisualSettings(false))
-      .catch((error: Error) => {
-        this.toast($r('app.string.llm_binding_save_failed', error.message))
-      })
+    void this.saveModelBinding(binding)
   }
 
   private openModelPicker(): void {
@@ -1061,16 +1104,7 @@ export struct ComicTranslationSettingsPage {
       binding.sourceProfileId = sourceProfileId
       binding.modelId = modelId
       binding.reasoningEffort = this.currentBinding().reasoningEffort
-      try {
-        await LlmSourceProfileRepository.saveBinding(this.ctx(), binding, selected)
-        this.liveEvaluationReport = null
-        this.toriiLiveEvaluationReport = null
-        void this.persistVisualSettings(false)
-        return true
-      } catch (error) {
-        this.toast($r('app.string.llm_binding_save_failed', (error as Error).message))
-        return false
-      }
+      return this.saveModelBinding(binding, selected)
     }
     this.stack.pushPathByName('llmModelPicker', params)
   }
@@ -1104,19 +1138,12 @@ export struct ComicTranslationSettingsPage {
     }
     const binding: LlmConsumerBinding = current.copy()
     binding.reasoningEffort = reasoningEffort
-    LlmSourceProfileRepository.saveBinding(this.ctx(), binding)
-      .then(() => {
-        this.liveEvaluationReport = null
-        void this.persistVisualSettings(false)
-      })
-      .catch((error: Error) => {
-        this.toast($r('app.string.llm_binding_save_failed', error.message))
-      })
+    void this.saveModelBinding(binding)
   }
 
   private liveEvaluationAvailable(): boolean {
-    return this.llmSources.mangaBinding.configured() &&
-      this.llmSources.findById(this.llmSources.mangaBinding.sourceProfileId) !== null
+    return this.visualSettingsLoaded && !this.configBusy &&
+      this.currentBinding().configured() && this.bindingHint() === ''
   }
 
   private liveEvaluationSubtitle(): ResourceStr {
@@ -1181,19 +1208,29 @@ export struct ComicTranslationSettingsPage {
     if (!this.liveEvaluationAvailable() || this.liveEvaluationRunning) {
       return
     }
+    const revision = this.editorRevision
+    const binding = this.currentBinding()
     this.liveEvaluationRunning = true
     try {
       const report: ComicTranslationLiveEvaluationReport =
         await ComicTranslationLiveEvaluationService.run(this.ctx())
+      if (revision !== this.editorRevision || this.visualRoute !== COMIC_VISUAL_ROUTE_LOCAL ||
+        binding !== this.currentBinding() || !this.liveEvaluationAvailable()) {
+        return
+      }
       this.liveEvaluationReport = report
       this.toast(report.passed()
         ? $r('app.string.comic_translation_live_evaluation_passed')
         : $r('app.string.comic_translation_live_evaluation_not_passed'))
     } catch (error) {
       ComicTranslationDiagnosticLogger.warn('comic-translation', 'live_evaluation_failed', (error as Error).message)
-      this.toast($r('app.string.comic_translation_live_evaluation_not_passed'))
+      if (revision === this.editorRevision) {
+        this.toast($r('app.string.comic_translation_live_evaluation_not_passed'))
+      }
     } finally {
-      this.liveEvaluationRunning = false
+      if (revision === this.editorRevision) {
+        this.liveEvaluationRunning = false
+      }
     }
   }
 
@@ -1809,44 +1846,54 @@ export struct ComicTranslationSettingsPage {
   build() {
     HdsNavDestination() {
       Column() {
-        SecondaryListScaffold({
-          scroller: this.scroller,
-          bottomPadding: ThemeTokens.SPACE_XL,
-          alwaysEnableEdgeSpring: true,
-        }) {
-          this.Configurations()
-          this.RouteAndLanguages()
-          if (this.visualRoute === COMIC_VISUAL_ROUTE_LOCAL) {
-            this.ModelBinding()
-            this.DetectorSettings()
-          } else if (this.visualRoute === COMIC_VISUAL_ROUTE_SELF_HOSTED) {
-            ListItem() {
-              GroupedListSection() {
-                ConciseListRow({
-                  title: $r('app.string.settings_manga_rendering_service'),
-                  leadingIcon: $r('sys.symbol.cloud'),
-                  action: () => {
-                    this.stack.pushPathByName('mangaRenderingService', null)
-                  },
-                })
+        if (this.visualLoadFailed) {
+          ProviderErrorState({
+            message: $r('app.string.reader_translation_settings_load_failed'),
+            retryAction: () => { void this.loadVisualSettings() },
+          })
+        } else if (!this.visualSettingsLoaded) {
+          ProviderLoadingState()
+        } else {
+          SecondaryListScaffold({
+            scroller: this.scroller,
+            bottomPadding: ThemeTokens.SPACE_XL,
+            alwaysEnableEdgeSpring: true,
+          }) {
+            this.Configurations()
+            this.RouteAndLanguages()
+            if (this.visualRoute === COMIC_VISUAL_ROUTE_LOCAL) {
+              this.ModelBinding()
+              this.DetectorSettings()
+            } else if (this.visualRoute === COMIC_VISUAL_ROUTE_SELF_HOSTED) {
+              ListItem() {
+                GroupedListSection() {
+                  ConciseListRow({
+                    title: $r('app.string.settings_manga_rendering_service'),
+                    leadingIcon: $r('sys.symbol.cloud'),
+                    action: () => {
+                      this.stack.pushPathByName('mangaRenderingService', null)
+                    },
+                  })
+                }
               }
+              this.ModelBinding()
+            } else if (this.visualRoute === COMIC_VISUAL_ROUTE_MANGA_WEB) {
+              this.MtuSettings()
+            } else if (this.visualRoute === COMIC_VISUAL_ROUTE_KOHARU) {
+              this.KoharuSettings()
+            } else if (this.visualRoute === COMIC_VISUAL_ROUTE_TORII) {
+              this.ToriiSettings()
             }
-            this.ModelBinding()
-          } else if (this.visualRoute === COMIC_VISUAL_ROUTE_MANGA_WEB) {
-            this.MtuSettings()
-          } else if (this.visualRoute === COMIC_VISUAL_ROUTE_KOHARU) {
-            this.KoharuSettings()
-          } else if (this.visualRoute === COMIC_VISUAL_ROUTE_TORII) {
-            this.ToriiSettings()
-          }
-          if ((this.visualRoute === COMIC_VISUAL_ROUTE_LOCAL &&
-            this.multimodalTranslationEnabled &&
-            this.liveEvaluationAvailable()) ||
-            (this.visualRoute === COMIC_VISUAL_ROUTE_TORII && this.toriiReady())) {
-            this.ProviderEvaluation()
+            if ((this.visualRoute === COMIC_VISUAL_ROUTE_LOCAL &&
+              this.multimodalTranslationEnabled &&
+              this.liveEvaluationAvailable()) ||
+              (this.visualRoute === COMIC_VISUAL_ROUTE_TORII && this.toriiReady())) {
+              this.ProviderEvaluation()
+            }
           }
         }
       }
+      .enabled(!this.configBusy)
       .width('100%')
       .height('100%')
       .bindSheet($$this.configNameSheetShown, this.ConfigurationNameSheet, appSheetOptions({

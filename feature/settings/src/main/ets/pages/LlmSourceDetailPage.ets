@@ -101,7 +101,7 @@ export struct LlmSourceDetailPage {
   private pasteTimer: number = -1;
   private editorLifetime: number = 0;
   private active: boolean = false;
-  private backSaveInFlight: boolean = false;
+  @Local private backSaveInFlight: boolean = false;
   private suppressDisappearSave: boolean = false;
   @Param hideBackButton: boolean = false
   private scroller: Scroller = new Scroller();
@@ -120,7 +120,7 @@ export struct LlmSourceDetailPage {
     this.active = false
     this.providerSearch.dispose()
     this.stopProbe()
-    if (!this.deleting && !this.suppressDisappearSave) {
+    if (!this.deleting && !this.suppressDisappearSave && !this.backSaveInFlight) {
       void this.persistDrafts(false)
     }
     this.resetQuota()
@@ -239,7 +239,7 @@ export struct LlmSourceDetailPage {
   }
 
   private chooseProvider(preset?: LlmProviderPreset, codex: boolean = false): void {
-    if (this.deleting || this.codexLoginBusy) {
+    if (this.deleting || this.codexLoginBusy || this.backSaveInFlight) {
       return
     }
     this.getUIContext().getFocusController().clearFocus()
@@ -377,7 +377,7 @@ export struct LlmSourceDetailPage {
       return true
     } catch (error) {
       ComicTranslationDiagnosticLogger.warn('llm-source', 'profile_save_failed', (error as Error).message)
-      if (showFailureToast) {
+      if (showFailureToast && this.editorCurrent(id, lifetime)) {
         if ((error as Error).message === 'llm_source_edit_conflict') {
           this.showEditConflict()
         } else {
@@ -413,26 +413,25 @@ export struct LlmSourceDetailPage {
     if (!this.loaded || this.deleting) {
       return false
     }
-    if (this.isNew && !this.canPersistDraft()) {
-      this.suppressDisappearSave = true
-      this.stack.pop()
-      return true
-    }
     if (this.backSaveInFlight) {
       return true
     }
     if (!this.canPersistDraft()) {
-      this.toast(this.isPreset() && this.editing.apiKey.trim().length === 0
-        ? $r('app.string.llm_check_missing')
-        : $r('app.string.llm_check_invalid'))
+      if (!this.isNew) {
+        this.toast(this.isPreset() && this.editing.apiKey.trim().length === 0
+          ? $r('app.string.llm_check_missing')
+          : $r('app.string.llm_check_invalid'))
+      }
       this.suppressDisappearSave = true
       this.stack.pop()
       return true
     }
+    const id = this.editing.profile.sourceProfileId
+    const lifetime = this.editorLifetime
     this.backSaveInFlight = true
     this.persistDrafts(true)
       .then((saved: boolean) => {
-        if (saved) {
+        if (saved && this.editorCurrent(id, lifetime)) {
           this.suppressDisappearSave = true
           this.stack.pop()
         }
@@ -1466,6 +1465,7 @@ export struct LlmSourceDetailPage {
       }
       .width('100%')
       .height('100%')
+      .enabled(!this.backSaveInFlight)
       .bindSheet($$this.providerSheet, this.ProviderPicker, appSheetOptions({
         height: SheetSize.LARGE,
         showClose: false,
